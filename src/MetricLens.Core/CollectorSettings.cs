@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 
 namespace MetricLens
@@ -57,10 +58,14 @@ namespace MetricLens
         public List<BenchmarkRule> Benchmarks { get; set; } = DefaultBenchmarks();
 
         // ---------- storage ----------
+        // Where sessions, captures and kept recordings go; "" = the data folder (%ProgramData%\MetricLens, Paths.Root).
+        // settings.json is writable by administrators only, so this cannot be used to make the SYSTEM service write
+        // somewhere an ordinary user chose. It is still checked (CheckRecordingsFolder) because the service writes there.
+        public string RecordingsFolder { get; set; } = "";
         public int KeepSessionsDays { get; set; } = 30;
         public int MaxSessionsMB { get; set; } = 4096;
-        // 0 = keep captures until you delete them.
-        public int KeepCapturesDays { get; set; } = 0;
+        // Captures older than this are deleted; 0 = keep them until you delete them. Kept recordings are never deleted.
+        public int KeepCapturesDays { get; set; } = 90;
 
         public static List<string> DefaultTypes()
         {
@@ -113,6 +118,7 @@ namespace MetricLens
             if (Include == null) Include = new List<string>();
             if (Exclude == null) Exclude = new List<string>();
             if (Benchmarks == null) Benchmarks = DefaultBenchmarks();
+            RecordingsFolder = (RecordingsFolder ?? "").Trim();
             Benchmarks.RemoveAll(b => b == null);
             foreach (var b in Benchmarks)
             {
@@ -144,6 +150,182 @@ namespace MetricLens
             return HardwareKey() + "|" + Derived + "|" + string.Join(",", AutoTypes.OrderBy(x => x, StringComparer.OrdinalIgnoreCase))
                 + "|" + string.Join(",", Include.OrderBy(x => x, StringComparer.OrdinalIgnoreCase))
                 + "|" + string.Join(",", Exclude.OrderBy(x => x, StringComparer.OrdinalIgnoreCase));
+        }
+
+        // Rough size of one day of recording, for choosing the interval: the time and separators take about 24 bytes per sample,
+        // a value about 6 (most readings are short numbers like "45.1" or "3800").
+        public static long EstimateBytesPerDay(int columns, int intervalMs)
+        {
+            if (intervalMs < 1) intervalMs = 1;
+            if (columns < 0) columns = 0;
+            long samples = 24L * 3600 * 1000 / intervalMs;
+            return samples * (24 + 6L * columns);
+        }
+
+        // ---------- recordings folder ----------
+
+        // Whether a folder may hold the recordings. "" (the data folder) is always fine. Anything else must be a full local
+        // path to a folder that is not a drive root, not in Windows or Program Files and not a user profile itself.
+        // why: a short sentence for the Settings window. Never throws.
+        public static bool CheckRecordingsFolder(string path, out string why)
+        {
+            why = "";
+            try
+            {
+                string p = (path ?? "").Trim();
+                if (p.Length == 0) return true;
+                bool slash0 = p[0] == '\\' || p[0] == '/', slash1 = p.Length > 1 && (p[1] == '\\' || p[1] == '/');
+                if (slash0 && slash1 && p.Length > 2 && (p[2] == '?' || p[2] == '.'))
+                {
+                    why = "Device paths are not allowed. Choose a folder on a local drive.";
+                    return false;
+                }
+                if (slash0 && slash1)
+                {
+                    why = "Network folders are not allowed. Choose a folder on a local drive.";
+                    return false;
+                }
+                string error;
+                string full = FolderKey(p, out error);
+                if (full == null) { why = error; return false; }
+                if (IsRoot(full))
+                {
+                    why = "Choose a folder, not the root of a drive. For example D:\\MetricLens.";
+                    return false;
+                }
+                foreach (var sys in new[] { Environment.SpecialFolder.Windows, Environment.SpecialFolder.ProgramFiles, Environment.SpecialFolder.ProgramFilesX86 })
+                {
+                    string dir = Special(sys);
+                    if (dir != null && IsSameOrInside(full, dir))
+                    {
+                        why = sys == Environment.SpecialFolder.Windows ? "The Windows folder cannot hold recordings." : "Program Files cannot hold recordings.";
+                        return false;
+                    }
+                }
+                foreach (var profiles in ProfileFolders())
+                    if (string.Equals(full, profiles, StringComparison.OrdinalIgnoreCase) || string.Equals(Parent(full), profiles, StringComparison.OrdinalIgnoreCase))
+                    {
+                        why = "Choose a folder inside a user profile (such as Documents), not the profile itself.";
+                        return false;
+                    }
+                string home = Special(Environment.SpecialFolder.UserProfile);
+                if (home != null && string.Equals(full, home, StringComparison.OrdinalIgnoreCase))
+                {
+                    why = "Choose a folder inside a user profile (such as Documents), not the profile itself.";
+                    return false;
+                }
+                // The data folder itself is the default; a folder inside it would mix recordings with settings and commands.
+                string data = FolderKey(Paths.Root, out error);
+                if (data != null && !string.Equals(full, data, StringComparison.OrdinalIgnoreCase) && IsSameOrInside(full, data))
+                {
+                    why = "Choose a folder outside the MetricLens data folder.";
+                    return false;
+                }
+                if (File.Exists(p))
+                {
+                    why = "This is a file, not a folder.";
+                    return false;
+                }
+                if (Paths.HasLink(p))
+                {
+                    why = "This folder is a link to another place. Choose the real folder.";
+                    return false;
+                }
+                return true;
+            }
+            catch (Exception ex)
+            {
+                why = "This folder cannot be used: " + ex.Message;
+                return false;
+            }
+        }
+
+        // A full path written one way: "D:/Logs/./x/" -> "D:\Logs\x", "/tmp//a" -> "/tmp/a". Null (with the reason) when the
+        // path is relative or has characters or parts Windows does not allow. Done by hand rather than with Path.GetFullPath
+        // so a Windows path is read the same way on Linux (tests) and nothing depends on the current directory.
+        internal static string FolderKey(string path, out string error)
+        {
+            error = "";
+            string p = (path ?? "").Trim();
+            bool drive = p.Length >= 3 && IsAsciiLetter(p[0]) && p[1] == ':' && (p[2] == '\\' || p[2] == '/');
+            // "/x" is a full path on Linux (tests); on Windows it means "on the current drive", so it is refused there.
+            bool unix = !OperatingSystem.IsWindows() && p.Length >= 1 && p[0] == '/' && (p.Length == 1 || (p[1] != '/' && p[1] != '\\'));
+            if (!drive && !unix)
+            {
+                error = "Use a full path, such as D:\\MetricLens.";
+                return null;
+            }
+            string rest = drive ? p.Substring(3) : p.Substring(1);
+            foreach (char ch in rest)
+                if (ch < 32 || "<>:\"|?*".IndexOf(ch) >= 0)
+                {
+                    error = "The path has characters that are not allowed in folder names.";
+                    return null;
+                }
+            var parts = new List<string>();
+            foreach (var raw in rest.Split('\\', '/'))
+            {
+                if (raw.Length == 0 || raw == ".") continue;
+                if (raw == "..")
+                {
+                    error = "The path must not contain \"..\".";
+                    return null;
+                }
+                // Windows drops trailing dots and spaces, so "Logs." would name another folder than it shows.
+                if (raw[raw.Length - 1] == '.' || raw[raw.Length - 1] == ' ')
+                {
+                    error = "Folder names must not end with a dot or a space.";
+                    return null;
+                }
+                parts.Add(raw);
+            }
+            return drive
+                ? char.ToUpperInvariant(p[0]) + ":\\" + string.Join("\\", parts)
+                : "/" + string.Join("/", parts);
+        }
+
+        static bool IsAsciiLetter(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); }
+
+        static bool IsRoot(string key) { return key == "/" || (key.Length == 3 && key[1] == ':'); }
+
+        static char Sep(string key) { return key.Length > 0 && key[0] == '/' ? '/' : '\\'; }
+
+        static string Parent(string key)
+        {
+            if (IsRoot(key)) return null;
+            int at = key.LastIndexOf(Sep(key));
+            if (at < 0) return null;
+            return at == 0 ? "/" : at == 2 && key[1] == ':' ? key.Substring(0, 3) : key.Substring(0, at);
+        }
+
+        internal static bool IsSameOrInside(string key, string dir)
+        {
+            if (string.Equals(key, dir, StringComparison.OrdinalIgnoreCase)) return true;
+            string prefix = IsRoot(dir) ? dir : dir + Sep(dir);
+            return key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
+        }
+
+        // A special folder as a key, or null when it is unknown (Linux) or a drive root (never block a whole drive).
+        static string Special(Environment.SpecialFolder f)
+        {
+            string dir;
+            try { dir = Environment.GetFolderPath(f); } catch { return null; }
+            if (string.IsNullOrWhiteSpace(dir)) return null;
+            string error;
+            string key = FolderKey(dir, out error);
+            return key == null || IsRoot(key) ? null : key;
+        }
+
+        // Folders that hold user profiles (C:\Users): the parent of this user's profile and of the public profile.
+        // The service runs as SYSTEM, whose profile is in the Windows folder, so the public one is what it finds.
+        static List<string> ProfileFolders()
+        {
+            var list = new List<string>();
+            string home = Special(Environment.SpecialFolder.UserProfile);
+            string pub = Special(Environment.SpecialFolder.CommonDocuments);
+            foreach (var p in new[] { home != null ? Parent(home) : null, pub != null ? Parent(Parent(pub) ?? "/") : null })
+                if (p != null && !IsRoot(p) && !list.Contains(p, StringComparer.OrdinalIgnoreCase)) list.Add(p);
+            return list;
         }
 
         public static CollectorSettings Load()
