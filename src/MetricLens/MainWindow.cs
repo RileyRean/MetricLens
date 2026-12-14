@@ -10,18 +10,22 @@ using Microsoft.Win32;
 
 namespace MetricLens.Viewer
 {
-    // Toolbar on top; below it the runs/recordings/sensors column, the graphs, and the values table.
+    // The main window: RogControl's title bar (logo, collector status, update, settings, window buttons), a toolbar with
+    // the commands in groups (open, layout and zoom, collector actions, export), then three columns: runs with the
+    // recordings and sensors tabs, the graphs, and the values table. A status bar at the bottom shows messages and how
+    // the mouse works on the graphs.
     public sealed class MainWindow : Window
     {
         public readonly Workspace Workspace = new Workspace();
         public readonly Updater Updater;
-        readonly Button _update = Ui.Button("Update", "A newer MetricLens is available.");
+        readonly Button _update = new Button { Visibility = Visibility.Collapsed, Margin = new Thickness(0, 0, 8, 0), ToolTip = "A newer MetricLens is available." };
         readonly SidePanel _side;
         readonly ChartsPanel _charts;
         readonly ReadoutPanel _readout;
-        readonly TextBlock _collector = new TextBlock { Foreground = Ui.Muted, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+        readonly TextBlock _collectorText = new TextBlock { VerticalAlignment = VerticalAlignment.Center, FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 420 };
+        readonly System.Windows.Shapes.Ellipse _collectorDot = new System.Windows.Shapes.Ellipse { Width = 8, Height = 8, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
         readonly TextBlock _message = new TextBlock { Foreground = Ui.Muted, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(14, 0, 14, 0) };
-        readonly Button _capture = Ui.Button("Start capture", "Save a capture now (until you stop it), for a test no benchmark rule catches.");
+        readonly Button _capture;
         readonly DispatcherTimer _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
         CollectorState _state;
 
@@ -29,8 +33,8 @@ namespace MetricLens.Viewer
         {
             Title = "MetricLens";
             Background = Ui.Page;
-            Width = Math.Max(1000, Workspace.S.Width);
-            Height = Math.Max(640, Workspace.S.Height);
+            Width = Math.Max(1100, Workspace.S.Width);
+            Height = Math.Max(680, Workspace.S.Height);
             MinWidth = 1000;
             MinHeight = 600;
             if (Workspace.S.Maximized) WindowState = WindowState.Maximized;
@@ -41,68 +45,100 @@ namespace MetricLens.Viewer
             _charts = new ChartsPanel(Workspace);
             _readout = new ReadoutPanel(Workspace);
 
-            // ---------- toolbar ----------
-            var overlay = new RadioButton { Content = "Overlay", GroupName = "layout", VerticalAlignment = VerticalAlignment.Center, ToolTip = "All runs in one graph; runs differ by line style." };
-            var stacked = new RadioButton { Content = "Side by side", GroupName = "layout", VerticalAlignment = VerticalAlignment.Center, ToolTip = "One graph per run, one above the other, on the same scales." };
-            overlay.IsChecked = !Workspace.S.Stacked;
+            // ---------- toolbar: open | layout and zoom | collector | export ----------
+            var open = Ui.Tool(Ui.GlyphOpen, "Open", "Open log files (Ctrl+O): MetricLens, RogControl, HWiNFO or CSV. You can also drop files on the window.");
+            var live = Ui.Tool(Ui.GlyphLive, "Live", "Follow what the collector records right now.");
+            var stacked = new RadioButton { Content = "Side by side", ToolTip = "One graph per run, one above the other, on the same scales." };
+            var overlay = new RadioButton { Content = "Overlay", ToolTip = "All runs in one graph; runs differ by line style." };
             stacked.IsChecked = Workspace.S.Stacked;
-            overlay.Checked += (s, a) => { Workspace.S.Stacked = false; Workspace.S.Save(); Workspace.FireRebuild(); };
+            overlay.IsChecked = !Workspace.S.Stacked;
             stacked.Checked += (s, a) => { Workspace.S.Stacked = true; Workspace.S.Save(); Workspace.FireRebuild(); };
-            var fit = Ui.Button("Show all", "Show every run from start to end (or double-click a graph).");
-            var zoomOut = Ui.Button("Zoom out");
-            var image = Ui.Button("Save image…", "Save the graphs as a PNG picture.");
-            var marker = Ui.Button("Add marker…", "Write a note into the recording now (for example 'side panel open').");
-            var collector = Ui.Button("Settings…", "The collector service, what it records, the PawnIO driver and updates.");
+            overlay.Checked += (s, a) => { Workspace.S.Stacked = false; Workspace.S.Save(); Workspace.FireRebuild(); };
+            var fit = Ui.Tool(Ui.GlyphFit, "All", "Show every run from start to end (or double-click a graph).");
+            var zoomOut = Ui.Tool(Ui.GlyphZoomOut, null, "Zoom out (or turn the mouse wheel down over a graph).");
+            var marker = Ui.Tool(Ui.GlyphMarker, "Marker", "Write a note into the recording now, for example 'side panel off'.");
+            _capture = Ui.Tool(Ui.GlyphRecord, "Capture", "Save a capture now, until you stop it: for a test no benchmark rule catches.");
+            var image = Ui.Tool(Ui.GlyphImage, "Save image", "Save the graphs as a PNG picture.");
+            open.Click += (s, a) => OpenDialog();
+            live.Click += (s, a) => Workspace.OpenLive();
             fit.Click += (s, a) => Workspace.Fit();
             zoomOut.Click += (s, a) => Workspace.Zoom((Workspace.XMin + Workspace.XMax) / 2, 2);
-            image.Click += (s, a) => SaveImage();
             marker.Click += (s, a) => AddMarker();
             _capture.Click += (s, a) => ToggleCapture();
-            collector.Click += (s, a) => { new SettingsWindow(this).ShowDialog(); _side.FillLibrary(); };
+            image.Click += (s, a) => SaveImage();
 
-            var bar = new DockPanel { Margin = new Thickness(14, 10, 14, 0), LastChildFill = true };
-            var left = new StackPanel { Orientation = Orientation.Horizontal };
-            left.Children.Add(new TextBlock { Text = "MetricLens", FontSize = 18, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 22, 0) });
-            left.Children.Add(overlay);
-            left.Children.Add(stacked);
-            _update.Visibility = Visibility.Collapsed;
-            _update.Foreground = Ui.Good;
-            _update.Click += (s, a) => InstallUpdate();
-            foreach (var b in new[] { fit, zoomOut, image, marker, _capture, collector, _update }) { b.Margin = new Thickness(0, 0, 8, 0); left.Children.Add(b); }
-            DockPanel.SetDock(left, Dock.Left);
-            bar.Children.Add(left);
-            _collector.HorizontalAlignment = HorizontalAlignment.Right;
-            bar.Children.Add(_collector);
+            var tools = new StackPanel { Orientation = Orientation.Horizontal };
+            tools.Children.Add(open);
+            tools.Children.Add(live);
+            tools.Children.Add(Ui.Divider());
+            tools.Children.Add(Ui.Segmented("layout", stacked, overlay));
+            tools.Children.Add(new Border { Width = 8 });
+            tools.Children.Add(fit);
+            tools.Children.Add(zoomOut);
+            tools.Children.Add(Ui.Divider());
+            tools.Children.Add(marker);
+            tools.Children.Add(_capture);
+            var toolbar = new DockPanel { Margin = new Thickness(10, 6, 10, 6) };
+            DockPanel.SetDock(image, Dock.Right);
+            toolbar.Children.Add(image);
+            toolbar.Children.Add(tools);
+            var toolbarBox = new Border { Child = toolbar, Background = Ui.Br("#18181C"), BorderBrush = Ui.Br("#2A2A30"), BorderThickness = new Thickness(0, 0, 0, 1) };
 
-            var status = new Border { Background = Ui.Br("#202024"), Padding = new Thickness(0, 5, 0, 5), Child = _message };
+            // ---------- status bar ----------
+            var hint = new TextBlock
+            {
+                Text = "Wheel: zoom   ·   Drag: zoom to a range   ·   Right-drag: move   ·   Click: pin the cursor   ·   Double-click: everything",
+                Foreground = Ui.Muted, FontSize = 11, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 14, 0)
+            };
+            var statusDock = new DockPanel();
+            DockPanel.SetDock(hint, Dock.Right);
+            statusDock.Children.Add(hint);
+            statusDock.Children.Add(_message);
+            var status = new Border { Background = Ui.Br("#141414"), Padding = new Thickness(0, 5, 0, 5), Child = statusDock, BorderBrush = Ui.Br("#2A2A30"), BorderThickness = new Thickness(0, 1, 0, 0) };
 
             // ---------- columns ----------
             var grid = new Grid();
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(340) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(330), MinWidth = 260 });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 400 });
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(360), MinWidth = 260 });
-            var sideScroll = new ScrollViewer { Content = _side, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(370), MinWidth = 260 });
             var chartScroll = new ScrollViewer { Content = _charts, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
             var readScroll = new ScrollViewer { Content = _readout, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto };
             Grid.SetColumn(chartScroll, 1);
             Grid.SetColumn(readScroll, 2);
-            grid.Children.Add(sideScroll);
+            grid.Children.Add(_side);
             grid.Children.Add(chartScroll);
             grid.Children.Add(readScroll);
-            var splitter = new GridSplitter { Width = 4, HorizontalAlignment = HorizontalAlignment.Left, Background = System.Windows.Media.Brushes.Transparent, ResizeBehavior = GridResizeBehavior.PreviousAndCurrent };
-            Grid.SetColumn(splitter, 2);
-            grid.Children.Add(splitter);
+            foreach (int col in new[] { 1, 2 })
+            {
+                var splitter = new GridSplitter { Width = 5, HorizontalAlignment = HorizontalAlignment.Left, Background = System.Windows.Media.Brushes.Transparent, ResizeBehavior = GridResizeBehavior.PreviousAndCurrent, ToolTip = "Drag to resize" };
+                Grid.SetColumn(splitter, col);
+                grid.Children.Add(splitter);
+            }
 
-            var root = new DockPanel();
-            DockPanel.SetDock(bar, Dock.Top);
+            var body = new DockPanel();
+            DockPanel.SetDock(toolbarBox, Dock.Top);
             DockPanel.SetDock(status, Dock.Bottom);
-            root.Children.Add(bar);
-            root.Children.Add(status);
-            root.Children.Add(grid);
-            Content = root;
+            body.Children.Add(toolbarBox);
+            body.Children.Add(status);
+            body.Children.Add(grid);
+
+            // ---------- title bar: collector status, update, settings ----------
+            var pillContent = new StackPanel { Orientation = Orientation.Horizontal };
+            pillContent.Children.Add(_collectorDot);
+            pillContent.Children.Add(_collectorText);
+            var pill = new Border
+            {
+                Child = pillContent, Background = Ui.Br("#1F2129"), CornerRadius = new CornerRadius(11), Padding = new Thickness(10, 3, 12, 3),
+                Margin = new Thickness(0, 0, 10, 0), Cursor = Cursors.Hand, ToolTip = "The collector records in the background from every start of Windows. Click for its settings."
+            };
+            pill.MouseLeftButtonUp += (s, a) => OpenSettings();
+            _update.Click += (s, a) => InstallUpdate();
+            var gear = new Button { Content = Ui.GlyphSettings, ToolTip = "Settings: collector, what it records, storage, PawnIO, updates", Style = (Style)Application.Current.FindResource("CaptionBtn"), FontSize = 14 };
+            gear.Click += (s, a) => OpenSettings();
+            Content = Chrome.Frame(this, "MetricLens", new UIElement[] { pill, _update, gear }, true, body);
 
             Workspace.Message += m => _message.Text = m;
-            _message.Text = "Open recordings to compare: double-click one on the left, press 'Open file…', or drop log files here. Point at a graph to compare the runs at that moment.";
+            _message.Text = "Pick a recording on the left to start. Point at a graph to compare the runs at that moment.";
             Drop += OnDrop;
             PreviewKeyDown += (s, a) =>
             {
@@ -123,12 +159,20 @@ namespace MetricLens.Viewer
             };
         }
 
+        public void OpenSettings()
+        {
+            new SettingsWindow(this).ShowDialog();
+            _side.FillLibrary();
+            ShowCollector();
+        }
+
         void ShowUpdate()
         {
             var u = Updater.Latest;
             bool newer = u != null && u.Newer && u.AssetUrl.Length > 0;
             _update.Visibility = newer ? Visibility.Visible : Visibility.Collapsed;
             if (newer) _update.Content = "Update to " + u.Tag;
+            if (newer) _update.Foreground = Ui.Good;
         }
 
         // Asks, then installs: MetricLens closes, the update script stops the collector service, copies the new version
@@ -163,23 +207,29 @@ namespace MetricLens.Viewer
             foreach (var f in files.Where(File.Exists)) Workspace.OpenFile(f);
         }
 
+        // The pill in the title bar: green dot while collecting, orange when capturing or something needs attention.
         void ShowCollector()
         {
             _state = CollectorState.Load();
             bool alive = _state != null && _state.IsAlive();
             if (!alive)
             {
-                _collector.Text = "Collector not running";
-                _collector.Foreground = Ui.Warn;
+                _collectorText.Text = "Collector not running";
+                _collectorText.Foreground = Ui.Warn;
+                _collectorDot.Fill = Ui.Warn;
                 _capture.IsEnabled = false;
                 return;
             }
-            _collector.Text = "Collecting " + _state.Columns + " sensors every " + (_state.IntervalMs / 1000.0).ToString("0.##") + " s"
-                + (_state.CaptureName.Length > 0 ? "  ·  capturing " + _state.CaptureName : "")
-                + (_state.Message.Length > 0 ? "  ·  " + _state.Message : "");
-            _collector.Foreground = _state.Message.Length > 0 ? Ui.Warn : _state.CaptureName.Length > 0 ? Ui.Good : Ui.Muted;
+            bool capturing = _state.CaptureName.Length > 0;
+            _collectorText.Text = capturing
+                ? "Capturing " + _state.CaptureName
+                : "Recording " + _state.Columns + " sensors every " + (_state.IntervalMs / 1000.0).ToString("0.##") + " s";
+            if (_state.Message.Length > 0) _collectorText.Text += "  ·  " + _state.Message;
+            _collectorText.ToolTip = _state.Message.Length > 0 ? _state.Message : null;
+            _collectorText.Foreground = _state.Message.Length > 0 ? Ui.Warn : Ui.Text;
+            _collectorDot.Fill = _state.Message.Length > 0 || capturing ? Ui.Warn : Ui.Good;
             _capture.IsEnabled = true;
-            _capture.Content = _state.CaptureName.Length > 0 ? "Stop capture" : "Start capture";
+            Ui.SetTool(_capture, capturing ? Ui.GlyphStop : Ui.GlyphRecord, capturing ? "Stop capture" : "Capture");
         }
 
         void ToggleCapture()

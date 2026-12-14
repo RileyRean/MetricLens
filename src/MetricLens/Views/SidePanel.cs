@@ -15,36 +15,48 @@ using Microsoft.Win32;
 
 namespace MetricLens.Viewer
 {
-    // Left column: the runs being compared, the recordings the collector wrote, and the sensors to show.
-    public sealed class SidePanel : StackPanel
+    // Left column: the runs being compared on top; below them two tabs that use the rest of the height:
+    // Recordings (what the collector saved, to open and compare) and Sensors (what the graphs show).
+    public sealed class SidePanel : Grid
     {
         readonly Workspace _ws;
         readonly StackPanel _runs = new StackPanel();
-        readonly ListBox _library = new ListBox { MaxHeight = 320 };
-        readonly ComboBox _filter = new ComboBox { MinWidth = 120 };
-        readonly TextBox _search = new TextBox { Margin = new Thickness(0, 4, 0, 6) };
-        readonly TreeView _tree = new TreeView { MaxHeight = 520 };
+        readonly ListBox _library = new ListBox { SelectionMode = SelectionMode.Extended };
+        readonly ComboBox _filter = new ComboBox { MinWidth = 110 };
+        readonly TextBox _search = new TextBox { Margin = new Thickness(0, 6, 0, 6) };
+        readonly TreeView _tree = new TreeView();
         readonly TextBlock _libStatus = Ui.Status();
+        readonly RadioButton _tabRecordings = new RadioButton { Content = "Recordings" };
+        readonly RadioButton _tabSensors = new RadioButton { Content = "Sensors" };
         readonly DispatcherTimer _searchDelay = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(200) };
         bool _filling;
+        readonly HashSet<string> _treeOpen = new HashSet<string>(), _treeClosed = new HashSet<string>();
 
         public SidePanel(Workspace ws)
         {
             _ws = ws;
-            Margin = new Thickness(14, 12, 0, 12);
+            Margin = new Thickness(12, 12, 4, 12);
+            RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
 
             // ---------- runs ----------
-            var open = Ui.Button("Open file…", "Open a MetricLens, RogControl, HWiNFO or CSV log. You can also drop files on the window.");
-            var live = Ui.Button("Live", "Follow the collector's current session as it is written.");
-            open.Click += (s, a) => OpenDialog();
-            live.Click += (s, a) => _ws.OpenLive();
-            Children.Add(Ui.Card(Ui.Stack(Ui.Title("Runs", open, live), _runs)));
+            var runsScroll = new ScrollViewer { Content = _runs, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MaxHeight = 330 };
+            var runsCard = Ui.Card(Ui.Stack(Ui.Title("Compared runs"), runsScroll), 10);
+            Children.Add(runsCard);
 
-            // ---------- library ----------
+            // ---------- tabs ----------
+            var tabs = Ui.Segmented("sidetab", _tabRecordings, _tabSensors);
+            tabs.HorizontalAlignment = HorizontalAlignment.Left;
+            tabs.Margin = new Thickness(0, 0, 0, 10);
+            SetRow(tabs, 1);
+            Children.Add(tabs);
+
+            // ---------- recordings ----------
             foreach (var f in new[] { "Everything", "Captures", "Sessions" }) _filter.Items.Add(f);
             _filter.SelectedIndex = 0;
             _filter.SelectionChanged += (s, a) => FillLibrary();
-            var add = Ui.Button("Compare", "Add the selected recording to the comparison (or double-click it).");
+            var add = Ui.Button("Compare", "Open the selected recordings side by side (select several with Ctrl+click), or double-click one.");
             var del = Ui.Button("Delete");
             var folder = Ui.Button("Folder");
             var refresh = Ui.Button("Refresh");
@@ -54,12 +66,17 @@ namespace MetricLens.Viewer
             refresh.Click += (s, a) => FillLibrary();
             _library.MouseDoubleClick += (s, a) => AddSelected();
             _library.KeyDown += (s, a) => { if (a.Key == Key.Enter) AddSelected(); else if (a.Key == Key.Delete) DeleteSelected(); };
-            Children.Add(Ui.Card(Ui.Stack(
-                Ui.Title("Recordings", _filter),
-                Ui.Note("Captures are benchmark runs the collector saved by itself, with the minute before and after. Sessions are everything since a start of Windows."),
-                _library,
-                Ui.Buttons(add, del, folder, refresh),
-                _libStatus)));
+            var libTop = Ui.Stack(Ui.Title("Recordings", _filter));
+            var libBottom = Ui.Stack(Ui.Buttons(add, del, folder, refresh), _libStatus);
+            var libDock = new DockPanel();
+            DockPanel.SetDock(libTop, Dock.Top);
+            DockPanel.SetDock(libBottom, Dock.Bottom);
+            libDock.Children.Add(libTop);
+            libDock.Children.Add(libBottom);
+            libDock.Children.Add(_library);
+            var libCard = Ui.Card(libDock, 0);
+            SetRow(libCard, 2);
+            Children.Add(libCard);
 
             // ---------- sensors ----------
             var ess = Ui.Button("Essentials", "Package temperatures, total loads, package powers, fans and average clocks.");
@@ -71,12 +88,29 @@ namespace MetricLens.Viewer
             _search.ToolTip = "Filter the list by name, hardware or type";
             _search.TextChanged += (s, a) => { _searchDelay.Stop(); _searchDelay.Start(); };
             _searchDelay.Tick += (s, a) => { _searchDelay.Stop(); FillTree(); };
-            Children.Add(Ui.Card(Ui.Stack(
+            var senTop = Ui.Stack(
                 Ui.Title("Sensors"),
-                Ui.Note("What the graphs show. A sensor has the same name in every recording, so it shows for every run that has it."),
+                Ui.Note("What the graphs show, grouped like the graphs. A sensor has the same name in every recording, so it shows for every run that has it."),
                 Ui.Buttons(ess, all, none),
-                _search,
-                _tree)));
+                _search);
+            var senDock = new DockPanel();
+            DockPanel.SetDock(senTop, Dock.Top);
+            senDock.Children.Add(senTop);
+            senDock.Children.Add(_tree);
+            var senCard = Ui.Card(senDock, 0);
+            SetRow(senCard, 2);
+            Children.Add(senCard);
+
+            Action showTab = () =>
+            {
+                bool rec = _tabRecordings.IsChecked == true;
+                libCard.Visibility = rec ? Visibility.Visible : Visibility.Collapsed;
+                senCard.Visibility = rec ? Visibility.Collapsed : Visibility.Visible;
+            };
+            _tabRecordings.IsChecked = true;
+            _tabRecordings.Checked += (s, a) => showTab();
+            _tabSensors.Checked += (s, a) => showTab();
+            showTab();
 
             ws.Rebuild += () => { FillRuns(); FillTree(); };
             FillRuns();
@@ -91,7 +125,7 @@ namespace MetricLens.Viewer
             _runs.Children.Clear();
             if (_ws.Runs.Count == 0)
             {
-                _runs.Children.Add(Ui.Note("No run open. Double-click a recording below, press 'Open file…', or 'Live' for what the collector records now."));
+                _runs.Children.Add(Ui.Note("No run open yet. Double-click a recording below, select several and press Compare, or use Open and Live in the toolbar."));
                 return;
             }
             foreach (var r in _ws.Runs) _runs.Children.Add(RunRow(r));
@@ -195,14 +229,19 @@ namespace MetricLens.Viewer
                 : items.Count + " recordings in " + Paths.Root + ".";
         }
 
+        // Opens every selected recording (Ctrl+click or Shift+click to select several), up to four runs.
         void AddSelected()
         {
-            var li = _library.SelectedItem as ListBoxItem;
-            string path = li != null ? li.Tag as string : null;
-            if (path == null) { _ws.Say("Choose a recording first."); return; }
+            var paths = _library.SelectedItems.OfType<ListBoxItem>().Select(li => li.Tag as string).Where(p => p != null).ToList();
+            if (paths.Count == 0) { _ws.Say("Choose a recording first (Ctrl+click to choose several)."); return; }
             var st = CollectorState.Load();
-            bool live = st != null && st.IsAlive() && string.Equals(st.SessionPath, path, StringComparison.OrdinalIgnoreCase);
-            _ws.OpenFile(path, live);
+            int room = Workspace.MaxRuns - _ws.Runs.Count;
+            if (paths.Count > room) _ws.Say("Up to " + Workspace.MaxRuns + " runs can be compared; opening the first " + Math.Max(0, room) + ".");
+            foreach (var path in paths.Take(Math.Max(0, room)))
+            {
+                bool live = st != null && st.IsAlive() && string.Equals(st.SessionPath, path, StringComparison.OrdinalIgnoreCase);
+                _ws.OpenFile(path, live);
+            }
         }
 
         void DeleteSelected()
@@ -250,30 +289,26 @@ namespace MetricLens.Viewer
                     || s.Name.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0
                     || s.Hardware.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0
                     || s.GroupTitle.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0).ToList();
-                foreach (var grp in match.GroupBy(s => s.Group).OrderBy(g => Units.Rank(g.First().Type)).ThenBy(g => g.First().GroupTitle))
+                // The same groups as the graphs (CPU · Load, GPU · Temperatures, ...), with the same short names.
+                foreach (var grp in Group.Build(match))
                 {
-                    var list = grp.ToList();
+                    var list = grp.Series;
                     int on = list.Count(s => _ws.Selected.Contains(s.Id));
-                    var head = new CheckBox { Content = list[0].GroupTitle + "  (" + on + "/" + list.Count + ")", IsChecked = on == 0 ? false : on == list.Count ? (bool?)true : null, IsThreeState = false, FontWeight = FontWeights.SemiBold };
+                    var head = new CheckBox { Content = grp.Title + "  (" + on + "/" + list.Count + ")", IsChecked = on == 0 ? false : on == list.Count ? (bool?)true : null, IsThreeState = false, FontWeight = FontWeights.SemiBold };
                     var ids = list.Select(s => s.Id).ToList();
                     head.Click += (s, a) => _ws.SetSelected(ids, on < list.Count);
-                    var node = new TreeViewItem { Header = head, IsExpanded = q.Length > 0 || on > 0 };
-                    foreach (var hw in list.GroupBy(s => s.Hardware))
+                    // Open groups stay open when the list is built again after a tick.
+                    string key = grp.Key;
+                    bool open = q.Length > 0 || (_treeOpen.Contains(key) || (on > 0 && !_treeClosed.Contains(key)));
+                    var node = new TreeViewItem { Header = head, IsExpanded = open };
+                    node.Expanded += (a, b) => { if (b.OriginalSource == node) { _treeOpen.Add(key); _treeClosed.Remove(key); } };
+                    node.Collapsed += (a, b) => { if (b.OriginalSource == node) { _treeOpen.Remove(key); _treeClosed.Add(key); } };
+                    foreach (var s in list)
                     {
-                        ItemsControl parent = node;
-                        if (list.Select(s => s.Hardware).Distinct().Count() > 1 && hw.Key.Length > 0)
-                        {
-                            var hn = new TreeViewItem { Header = new TextBlock { Text = hw.Key, Foreground = Ui.Muted }, IsExpanded = true };
-                            node.Items.Add(hn);
-                            parent = hn;
-                        }
-                        foreach (var s in hw)
-                        {
-                            var id = s.Id;
-                            var cb = new CheckBox { Content = s.Name, IsChecked = _ws.Selected.Contains(id), ToolTip = s.FullName + (s.Unit.Length > 0 ? " [" + s.Unit + "]" : "") + "\n" + id };
-                            cb.Click += (a, b) => _ws.SetSelected(new[] { id }, cb.IsChecked == true);
-                            parent.Items.Add(new TreeViewItem { Header = cb });
-                        }
+                        var id = s.Id;
+                        var cb = new CheckBox { Content = grp.Label(s), IsChecked = _ws.Selected.Contains(id), ToolTip = s.FullName + (s.Unit.Length > 0 ? " [" + s.Unit + "]" : "") + "\n" + id };
+                        cb.Click += (a, b) => _ws.SetSelected(new[] { id }, cb.IsChecked == true);
+                        node.Items.Add(new TreeViewItem { Header = cb });
                     }
                     _tree.Items.Add(node);
                 }

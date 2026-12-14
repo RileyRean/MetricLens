@@ -31,6 +31,14 @@ namespace MetricLens.Viewer
         readonly Button _pawnInstall = Ui.Button("Install PawnIO", "Installs the PawnIO driver with winget (winget install namazso.PawnIO).");
 
         readonly TextBox _interval = Ui.Number();
+        // Polling choice: three presets and Custom (the box above, in milliseconds).
+        static readonly int[] PresetMs = { 2000, 1000, 500 };
+        readonly RadioButton _light = new RadioButton { Content = "Light · every 2 s", ToolTip = "Least CPU time and disk space. Fine for long sessions." };
+        readonly RadioButton _normal = new RadioButton { Content = "Normal · every 1 s", ToolTip = "The default: enough detail for benchmarks and games." };
+        readonly RadioButton _detailed = new RadioButton { Content = "Detailed · every 0.5 s", ToolTip = "Catches short spikes; twice the disk space of Normal." };
+        readonly RadioButton _custom = new RadioButton { Content = "Custom", ToolTip = "Any interval from 250 ms to 60 s." };
+        readonly StackPanel _customRow = new StackPanel();
+        readonly TextBlock _estimate = Ui.Status();
         readonly TextBox _flush = Ui.Number();
         readonly Dictionary<string, CheckBox> _hw = new Dictionary<string, CheckBox>();
         readonly CheckBox _derived = Ui.Check("Average and fastest core clock (computed from the per-core clocks)");
@@ -102,6 +110,19 @@ namespace MetricLens.Viewer
 
             // ---------- sampling ----------
             _interval.Text = _s.IntervalMs.ToString(CultureInfo.InvariantCulture);
+            int preset = Array.IndexOf(PresetMs, _s.IntervalMs);
+            (preset == 0 ? _light : preset == 1 ? _normal : preset == 2 ? _detailed : _custom).IsChecked = true;
+            Action pollChanged = () =>
+            {
+                int i = _light.IsChecked == true ? 0 : _normal.IsChecked == true ? 1 : _detailed.IsChecked == true ? 2 : -1;
+                if (i >= 0) _interval.Text = PresetMs[i].ToString(CultureInfo.InvariantCulture);
+                _customRow.Visibility = i < 0 ? Visibility.Visible : Visibility.Collapsed;
+                ShowEstimate();
+            };
+            foreach (var rb in new[] { _light, _normal, _detailed, _custom }) rb.Checked += (s, a) => pollChanged();
+            _interval.TextChanged += (s, a) => ShowEstimate();
+            _customRow.Children.Add(Ui.Row("Every", _interval, new TextBlock { Text = "ms (250 to 60000)", Foreground = Ui.Muted, VerticalAlignment = VerticalAlignment.Center }));
+            _customRow.Visibility = preset < 0 ? Visibility.Visible : Visibility.Collapsed;
             _flush.Text = _s.FlushToDiskSeconds.ToString(CultureInfo.InvariantCulture);
             var hw = new WrapPanel();
             for (int i = 0; i < Hardware.Length; i++)
@@ -115,7 +136,10 @@ namespace MetricLens.Viewer
             _derived.IsChecked = _s.Derived;
             page.Children.Add(Ui.Card(Ui.Stack(
                 Ui.Title("Measuring"),
-                Ui.Row("Every", _interval, new TextBlock { Text = "ms (250 to 60000; 1000 = once a second)", Foreground = Ui.Muted, VerticalAlignment = VerticalAlignment.Center }),
+                Ui.Note("How often the collector reads the sensors. Each reading costs a little CPU time and disk space, so choose what you need: shorter intervals catch short spikes, longer ones keep the collector lighter."),
+                Ui.Segmented("poll", _light, _normal, _detailed, _custom),
+                _customRow,
+                _estimate,
                 Ui.Section("Hardware to read"),
                 Ui.Note("Each kind of hardware the collector opens costs a little time at every poll. Motherboard and drive sensors are the slowest."),
                 hw,
@@ -203,7 +227,8 @@ namespace MetricLens.Viewer
             DockPanel.SetDock(bar, Dock.Bottom);
             root.Children.Add(bar);
             root.Children.Add(new ScrollViewer { Content = page, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
-            Content = root;
+            Content = Chrome.Frame(this, "Settings", null, false, root);
+            ShowEstimate();
 
             _timer.Tick += (s, a) => ShowState();
             _timer.Start();
@@ -217,6 +242,17 @@ namespace MetricLens.Viewer
             var u = _up.Latest;
             _upInstall.IsEnabled = u != null && u.Newer && u.AssetUrl.Length > 0;
             _upState.Foreground = _upInstall.IsEnabled ? Ui.Good : Ui.Muted;
+        }
+
+        // "About 40 MB a day for 120 sensors": a sample line is roughly the time plus ~6 characters per sensor.
+        void ShowEstimate()
+        {
+            int ms;
+            if (!int.TryParse(_interval.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out ms) || ms < 250) { _estimate.Text = ""; return; }
+            int cols = _cat != null && _cat.Sensors.Count > 0 ? _cat.Sensors.Count(_s.IsRecorded) : 100;
+            double perDay = (24.0 + cols * 6.0) * (86400000.0 / ms);
+            string size = perDay >= 1024 * 1024 * 1024 ? (perDay / 1024 / 1024 / 1024).ToString("0.0") + " GB" : (perDay / 1024 / 1024).ToString("0") + " MB";
+            _estimate.Text = "About " + size + " a day of recordings for " + cols + " sensors" + (_cat == null ? " (estimate; the sensor list is not known yet)" : "") + ".";
         }
 
         bool GetHw(string key) { return (bool)typeof(CollectorSettings).GetProperty(key).GetValue(_s); }
@@ -295,6 +331,7 @@ namespace MetricLens.Viewer
                     _s.AutoTypes.RemoveAll(x => string.Equals(x, type, StringComparison.OrdinalIgnoreCase));
                     if (cb.IsChecked == true) _s.AutoTypes.Add(type);
                     FillTree();
+                    ShowEstimate();
                 };
                 _types.Children.Add(cb);
             }
@@ -332,6 +369,7 @@ namespace MetricLens.Viewer
                         {
                             _s.SetRecorded(si, cb.IsChecked == true);
                             _count.Text = _cat.Sensors.Count(_s.IsRecorded) + " of " + _cat.Sensors.Count + " sensors are recorded.";
+                            ShowEstimate();
                         };
                         tn.Items.Add(new TreeViewItem { Header = cb });
                     }

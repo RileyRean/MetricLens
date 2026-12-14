@@ -41,10 +41,11 @@ jobs:
             if ($num -notmatch '^\d+(\.\d+){1,3}$') { Write-Error "Tag $env:TAG is not a version like v0.1.0"; exit 1 }
             $ver = @("-p:Version=$v", "-p:AssemblyVersion=$num", "-p:FileVersion=$num")
           }
-          # The viewer (MetricLens.exe) and the collector service (MetricLens.Collector.exe) go into one folder.
-          dotnet publish src/MetricLens/MetricLens.csproj -c Release -r win-x64 --self-contained false @ver -o publish
+          # The viewer (MetricLens.exe) and the collector service (MetricLens.Collector.exe) go into one folder, with .NET
+          # included (self-contained), so nothing has to be installed before MetricLens starts. Both use the same runtime files.
+          dotnet publish src/MetricLens/MetricLens.csproj -c Release -r win-x64 --self-contained true @ver -o publish
           if ($LASTEXITCODE -ne 0) { exit 1 }
-          dotnet publish src/MetricLens.Collector/MetricLens.Collector.csproj -c Release -r win-x64 --self-contained false @ver -o publish
+          dotnet publish src/MetricLens.Collector/MetricLens.Collector.csproj -c Release -r win-x64 --self-contained true @ver -o publish
           if ($LASTEXITCODE -ne 0) { exit 1 }
           foreach ($f in 'MetricLens.exe', 'MetricLens.Collector.exe', 'MetricLens.Core.dll', 'LibreHardwareMonitorLib.dll') {
             if (-not (Test-Path "publish\$f")) { Write-Error "$f is missing from the build"; exit 1 }
