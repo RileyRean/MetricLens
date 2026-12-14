@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
@@ -9,110 +10,260 @@ using MetricLens.Data;
 
 namespace MetricLens.Viewer
 {
-    // The table beside the graphs: one row per shown series, one column per run.
-    //   At the cursor: each run's value at the same moment, and for runs B-D the difference to run A.
-    //   Visible range: each run's average, minimum and maximum over the time span shown, and the average's difference to A.
-    // Pointing at a row highlights that series in the graphs.
+    // The table beside the graphs. Pointing at a sensor's row highlights it in the graphs.
+    //   At the cursor: one line per sensor; a column per run with its value at the same moment, then a column per run B-D
+    //   with its difference to A (▲ higher, ▼ lower).
+    //   Visible range: per sensor a row per run with Min, Avg and Max over the time shown (zoom with the mouse wheel over a
+    //   graph), and a "B vs A" row with the differences (the average also in percent).
     public sealed class ReadoutPanel : StackPanel
     {
+        sealed class CursorRow
+        {
+            public SeriesInfo S;
+            public Group G;
+            public TextBlock[] Values;
+            public TextBlock[] Deltas;
+        }
+
+        sealed class RangeRow
+        {
+            public SeriesInfo S;
+            public Group G;
+            public int Run;
+            // -1: the run's own values; otherwise the run these are compared with (A = 0).
+            public int VersusA;
+            public TextBlock Min, Avg, Max;
+        }
+
+        static readonly Brush HoverBack = Ui.Br("#2E2F36");
+        static readonly Brush Line = Ui.Br("#34353C");
+
         readonly Workspace _ws;
         readonly TextBlock _head = new TextBlock { FontSize = 14, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap };
         readonly TextBlock _sub = new TextBlock { Foreground = Ui.Muted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 8) };
         readonly RadioButton _atCursor = new RadioButton { Content = "At the cursor", GroupName = "readout" };
         readonly RadioButton _range = new RadioButton { Content = "Visible range", GroupName = "readout" };
-        readonly Grid _grid = new Grid();
-        // [row][run] cells, and the series of each row.
-        readonly List<TextBlock[]> _cells = new List<TextBlock[]>();
-        readonly List<SeriesInfo> _rows = new List<SeriesInfo>();
-        readonly List<Group> _rowGroups = new List<Group>();
-        // The runs and groups the table was built for: a redraw for others builds it again instead of reading past its columns.
+        readonly Grid _cursorGrid = new Grid();
+        readonly Grid _rangeGrid = new Grid();
+        readonly List<CursorRow> _cursorRows = new List<CursorRow>();
+        readonly List<RangeRow> _rangeRows = new List<RangeRow>();
+        // The runs and groups the tables were built for: a redraw for others builds them again instead of reading past their columns.
         List<Run> _builtRuns = new List<Run>();
         List<Group> _builtGroups = new List<Group>();
+        // The range statistics are worked out again only when the window, a run's alignment or its data change.
+        string _rangeKey = "";
 
         public ReadoutPanel(Workspace ws)
         {
             _ws = ws;
             Margin = new Thickness(0, 12, 14, 12);
             var card = new StackPanel();
+            card.Children.Add(Ui.Row(null, _atCursor, _range));
             card.Children.Add(_head);
             card.Children.Add(_sub);
-            card.Children.Add(Ui.Row(null, _atCursor, _range));
-            card.Children.Add(_grid);
+            card.Children.Add(_cursorGrid);
+            card.Children.Add(_rangeGrid);
             Children.Add(Ui.Card(card));
             _atCursor.IsChecked = !ws.S.StatsMode;
             _range.IsChecked = ws.S.StatsMode;
             _atCursor.Checked += (s, a) => { ws.S.StatsMode = false; ws.S.Save(); Update(); };
-            _range.Checked += (s, a) => { ws.S.StatsMode = true; ws.S.Save(); Update(); };
+            _range.Checked += (s, a) => { ws.S.StatsMode = true; ws.S.Save(); _rangeKey = ""; Update(); };
             ws.Rebuild += Build;
             ws.Redraw += Update;
             Build();
         }
 
+        // ---------- building ----------
+
         void Build()
         {
             _builtRuns = _ws.Runs.ToList();
             _builtGroups = _ws.Groups;
-            _grid.Children.Clear();
-            _grid.RowDefinitions.Clear();
-            _grid.ColumnDefinitions.Clear();
-            _cells.Clear();
-            _rows.Clear();
-            _rowGroups.Clear();
-            int runs = _ws.Runs.Count;
-            _grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 120 });
-            for (int i = 0; i < runs; i++) _grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto, MinWidth = 70 });
-
-            int row = 0;
-            AddRow();
-            for (int i = 0; i < runs; i++)
-                Put(new TextBlock { Text = _ws.Runs[i].Letter, FontWeight = FontWeights.Bold, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(10, 0, 0, 4) }, row, i + 1);
-            row++;
-            foreach (var g in _ws.Groups)
-            {
-                AddRow();
-                Put(new TextBlock { Text = g.Title, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 10, 0, 2) }, row, 0, runs + 1);
-                row++;
-                foreach (var s in g.Series)
-                {
-                    AddRow();
-                    var name = new StackPanel { Orientation = Orientation.Horizontal, Background = Brushes.Transparent, ToolTip = s.FullName + (s.Unit.Length > 0 ? " [" + s.Unit + "]" : "") + "\n" + s.Id };
-                    name.Children.Add(new Rectangle { Width = 10, Height = 10, RadiusX = 2, RadiusY = 2, Fill = _ws.ColorOf(s.Id), Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center });
-                    name.Children.Add(new TextBlock { Text = s.Name, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 190, VerticalAlignment = VerticalAlignment.Center });
-                    string id = s.Id;
-                    name.MouseEnter += (a, b) => _ws.SetHighlight(id);
-                    name.MouseLeave += (a, b) => _ws.SetHighlight(null);
-                    Put(name, row, 0);
-                    var cells = new TextBlock[runs];
-                    for (int i = 0; i < runs; i++)
-                    {
-                        cells[i] = new TextBlock { TextAlignment = TextAlignment.Right, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(10, 1, 0, 1) };
-                        Put(cells[i], row, i + 1);
-                    }
-                    _cells.Add(cells);
-                    _rows.Add(s);
-                    _rowGroups.Add(g);
-                    row++;
-                }
-            }
+            _rangeKey = "";
+            BuildCursor();
+            BuildRange();
             Update();
         }
 
-        void AddRow() { _grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); }
+        static void Clear(Grid g)
+        {
+            g.Children.Clear();
+            g.RowDefinitions.Clear();
+            g.ColumnDefinitions.Clear();
+        }
 
-        void Put(UIElement e, int row, int col, int span = 1)
+        static int AddRow(Grid g)
+        {
+            g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            return g.RowDefinitions.Count - 1;
+        }
+
+        static T Put<T>(Grid g, T e, int row, int col, int span = 1) where T : UIElement
         {
             Grid.SetRow(e, row);
             Grid.SetColumn(e, col);
             if (span > 1) Grid.SetColumnSpan(e, span);
-            _grid.Children.Add(e);
+            g.Children.Add(e);
+            return e;
         }
+
+        static TextBlock Cell(bool muted = false, bool bold = false)
+        {
+            return Fmt.Tabular(new TextBlock
+            {
+                TextAlignment = TextAlignment.Right,
+                HorizontalAlignment = HorizontalAlignment.Right,
+                Margin = new Thickness(12, 2, 0, 2),
+                Foreground = muted ? Ui.Muted : Ui.Text,
+                FontWeight = bold ? FontWeights.SemiBold : FontWeights.Normal,
+                IsHitTestVisible = false
+            });
+        }
+
+        static TextBlock Head(string text)
+        {
+            var t = Cell(true);
+            t.Text = text;
+            t.FontSize = 11;
+            return t;
+        }
+
+        // A row background under the whole line: pointing at it highlights the sensor in the graphs.
+        void HoverBand(Grid g, int row, int span, string id)
+        {
+            var band = new Border { Background = Brushes.Transparent, CornerRadius = new CornerRadius(3) };
+            band.MouseEnter += (s, a) => { band.Background = HoverBack; _ws.SetHighlight(id); };
+            band.MouseLeave += (s, a) => { band.Background = Brushes.Transparent; _ws.SetHighlight(null); };
+            Put(g, band, row, 0, span);
+        }
+
+        UIElement SensorLabel(SeriesInfo s, double maxWidth)
+        {
+            var p = new StackPanel { Orientation = Orientation.Horizontal, IsHitTestVisible = false, Margin = new Thickness(2, 2, 0, 2) };
+            p.Children.Add(new Rectangle { Width = 10, Height = 10, RadiusX = 2, RadiusY = 2, Fill = _ws.ColorOf(s.Id), Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center });
+            p.Children.Add(new TextBlock { Text = s.Name, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = maxWidth, VerticalAlignment = VerticalAlignment.Center });
+            return p;
+        }
+
+        static TextBlock GroupTitle(string text)
+        {
+            return new TextBlock { Text = text, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 10, 0, 2), IsHitTestVisible = false };
+        }
+
+        void Separator(Grid g, int span)
+        {
+            int r = AddRow(g);
+            Put(g, new Rectangle { Height = 1, Fill = Line, Margin = new Thickness(0, 4, 0, 0) }, r, 0, span);
+        }
+
+        // Columns: sensor | A | B | C | D | B−A | C−A | D−A
+        void BuildCursor()
+        {
+            var g = _cursorGrid;
+            Clear(g);
+            _cursorRows.Clear();
+            int n = _ws.Runs.Count;
+            int cols = 1 + n + Math.Max(0, n - 1);
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 110 });
+            for (int i = 1; i < cols; i++) g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto, MinWidth = 46 });
+            if (n == 0) return;
+
+            int head = AddRow(g);
+            for (int i = 0; i < n; i++)
+            {
+                var h = Head(_ws.Runs[i].Letter);
+                h.FontWeight = FontWeights.Bold;
+                h.Foreground = Ui.Text;
+                Put(g, h, head, 1 + i);
+            }
+            for (int i = 1; i < n; i++) Put(g, Head(_ws.Runs[i].Letter + "−" + _ws.Runs[0].Letter), head, n + i);
+
+            foreach (var grp in _ws.Groups)
+            {
+                int gr = AddRow(g);
+                Put(g, GroupTitle(grp.Title), gr, 0, cols);
+                foreach (var s in grp.Series)
+                {
+                    int r = AddRow(g);
+                    HoverBand(g, r, cols, s.Id);
+                    Put(g, SensorLabel(s, 170), r, 0);
+                    var row = new CursorRow { S = s, G = grp, Values = new TextBlock[n], Deltas = new TextBlock[Math.Max(0, n - 1)] };
+                    for (int i = 0; i < n; i++) row.Values[i] = Put(g, Cell(), r, 1 + i);
+                    for (int i = 1; i < n; i++) row.Deltas[i - 1] = Put(g, Cell(true), r, n + i);
+                    _cursorRows.Add(row);
+                }
+            }
+        }
+
+        // Columns: label | Min | Avg | Max. Per sensor: its name, a row per run, and a "B vs A" row per other run.
+        void BuildRange()
+        {
+            var g = _rangeGrid;
+            Clear(g);
+            _rangeRows.Clear();
+            int n = _ws.Runs.Count;
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 90 });
+            for (int i = 0; i < 3; i++) g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto, MinWidth = 52 });
+            if (n == 0) return;
+
+            foreach (var grp in _ws.Groups)
+            {
+                int gr = AddRow(g);
+                Put(g, GroupTitle(grp.Title), gr, 0);
+                var hMin = Head("Min"); hMin.VerticalAlignment = VerticalAlignment.Bottom;
+                var hAvg = Head("Avg"); hAvg.VerticalAlignment = VerticalAlignment.Bottom;
+                var hMax = Head("Max"); hMax.VerticalAlignment = VerticalAlignment.Bottom;
+                Put(g, hMin, gr, 1);
+                Put(g, hAvg, gr, 2);
+                Put(g, hMax, gr, 3);
+                bool first = true;
+                foreach (var s in grp.Series)
+                {
+                    if (!first) Separator(g, 4);
+                    first = false;
+                    int nameRow = AddRow(g);
+                    int last = nameRow + n + Math.Max(0, n - 1);
+                    // One hover band over the name and all of the sensor's rows.
+                    var band = new Border { Background = Brushes.Transparent, CornerRadius = new CornerRadius(3) };
+                    string id = s.Id;
+                    band.MouseEnter += (a, b) => { band.Background = HoverBack; _ws.SetHighlight(id); };
+                    band.MouseLeave += (a, b) => { band.Background = Brushes.Transparent; _ws.SetHighlight(null); };
+                    Grid.SetRowSpan(band, last - nameRow + 1);
+                    Put(g, band, nameRow, 0, 4);
+                    Put(g, SensorLabel(s, 230), nameRow, 0, 4);
+                    for (int i = 0; i < n; i++)
+                    {
+                        int r = AddRow(g);
+                        var label = new TextBlock { Text = _ws.Runs[i].Letter, FontWeight = FontWeights.Bold, Margin = new Thickness(18, 1, 0, 1), IsHitTestVisible = false };
+                        Put(g, label, r, 0);
+                        _rangeRows.Add(new RangeRow { S = s, G = grp, Run = i, VersusA = -1, Min = Put(g, Cell(), r, 1), Avg = Put(g, Cell(), r, 2), Max = Put(g, Cell(), r, 3) });
+                    }
+                    for (int i = 1; i < n; i++)
+                    {
+                        int r = AddRow(g);
+                        var label = new TextBlock { Text = _ws.Runs[i].Letter + " vs " + _ws.Runs[0].Letter, Foreground = Ui.Muted, Margin = new Thickness(18, 1, 0, 1), IsHitTestVisible = false };
+                        Put(g, label, r, 0);
+                        _rangeRows.Add(new RangeRow { S = s, G = grp, Run = i, VersusA = 0, Min = Put(g, Cell(true), r, 1), Avg = Put(g, Cell(true), r, 2), Max = Put(g, Cell(true), r, 3) });
+                    }
+                }
+            }
+        }
+
+        // ---------- filling ----------
 
         void Update()
         {
             if (!_builtRuns.SequenceEqual(_ws.Runs) || !ReferenceEquals(_builtGroups, _ws.Groups)) { Build(); return; }
-            var runs = _ws.Runs;
-            if (runs.Count == 0) { _head.Text = "Values"; _sub.Text = "Open a recording to see its values here."; return; }
-            if (_ws.S.StatsMode) UpdateStats(); else UpdateCursor();
+            bool range = _ws.S.StatsMode;
+            _cursorGrid.Visibility = range ? Visibility.Collapsed : Visibility.Visible;
+            _rangeGrid.Visibility = range ? Visibility.Visible : Visibility.Collapsed;
+            if (_ws.Runs.Count == 0)
+            {
+                _head.Text = range ? "Visible range" : "At the cursor";
+                _sub.Text = "Open a recording to see its values here.";
+                return;
+            }
+            if (range) UpdateRange(); else UpdateCursor();
         }
 
         void UpdateCursor()
@@ -122,23 +273,27 @@ namespace MetricLens.Viewer
             if (!cur.HasValue)
             {
                 _head.Text = "At the cursor";
-                _sub.Text = "Point at a graph to see every run's values at that moment. Click to pin the cursor; arrow keys move it, Esc or a right click frees it.";
-                foreach (var cells in _cells) foreach (var c in cells) c.Inlines.Clear();
+                _sub.Text = "Point at a graph: every run's values at that moment show here and next to the cursor. Click pins the cursor, the arrow keys move it, Esc or a right click frees it.";
+                foreach (var row in _cursorRows)
+                {
+                    foreach (var c in row.Values) c.Text = "";
+                    foreach (var c in row.Deltas) c.Text = "";
+                }
                 return;
             }
             double t = cur.Value;
             _head.Text = (_ws.Pinned ? "Pinned at " : "At ") + Ui.Dur(t, true);
-            _sub.Text = string.Join("\n", runs.Select(r => r.Letter + ": " + Clock(r, t)));
-            for (int k = 0; k < _rows.Count; k++)
+            _sub.Text = string.Join("\n", runs.Select(r => r.Letter + "  " + Clock(r, t)));
+            foreach (var row in _cursorRows)
             {
-                var s = _rows[k];
                 double a = double.NaN;
                 for (int i = 0; i < runs.Count; i++)
                 {
                     int idx;
-                    double v = Workspace.ValueAt(runs[i], s, t, out idx);
+                    double v = Workspace.ValueAt(runs[i], row.S, t, out idx);
                     if (i == 0) a = v;
-                    Fill(_cells[k][i], v, s.Unit, i > 0 ? v - a : double.NaN, false);
+                    row.Values[i].Text = Fmt.Value(v, row.G.Type);
+                    if (i > 0) row.Deltas[i - 1].Text = Fmt.Delta(v - a, row.G.Type);
                 }
             }
         }
@@ -147,53 +302,43 @@ namespace MetricLens.Viewer
         {
             double recT = r.ToRec(viewT);
             if (recT < 0 || recT > r.Rec.Duration) return "outside this run";
-            return r.Rec.Start.Year > 2000 ? r.Rec.TimeAt(recT).ToString("HH:mm:ss.f") + " (" + Ui.Dur(recT) + " into the file)" : Ui.Dur(recT, true) + " into the file";
+            return r.Rec.Start.Year > 2000 ? r.Rec.TimeAt(recT).ToString("HH:mm:ss.f", CultureInfo.CurrentCulture) + "  (" + Ui.Dur(recT) + " into the file)" : Ui.Dur(recT, true) + " into the file";
         }
 
-        void UpdateStats()
+        void UpdateRange()
         {
             var runs = _ws.Runs;
-            _head.Text = "Visible range: " + Ui.Dur(_ws.XMin) + " to " + Ui.Dur(_ws.XMax);
-            _sub.Text = "Average, then minimum – maximum of each run over the time shown. B, C and D show their average's difference to A. Drag over a graph to choose a range.";
-            for (int k = 0; k < _rows.Count; k++)
+            _head.Text = "Visible range  " + Ui.Dur(_ws.XMin) + " to " + Ui.Dur(_ws.XMax) + "  (" + Ui.Dur(_ws.XMax - _ws.XMin) + ")";
+            _sub.Text = "Scroll the mouse wheel over a graph to zoom in or out at the pointer; the table follows the time shown. Drag over a graph to zoom to a range, double-click to show everything.";
+            string key = _ws.XMin.ToString("R") + "|" + _ws.XMax.ToString("R") + "|" + string.Join("|", runs.Select(r => r.Anchor.ToString("R") + "," + r.Offset.ToString("R") + "," + r.Rec.Count));
+            if (key == _rangeKey) return;
+            _rangeKey = key;
+
+            // Each run's statistics once per sensor, then the rows (own values and differences to A) read them.
+            var stats = new Dictionary<string, SeriesStats[]>();
+            foreach (var row in _rangeRows)
             {
-                var s = _rows[k];
-                double a = double.NaN;
-                for (int i = 0; i < runs.Count; i++)
+                SeriesStats[] st;
+                if (!stats.TryGetValue(row.S.Id, out st))
                 {
-                    var r = runs[i];
-                    var st = SeriesStats.Of(r.Rec, r.Rec.Get(s.Id), r.ToRec(_ws.XMin), r.ToRec(_ws.XMax));
-                    if (i == 0) a = st.Avg;
-                    var c = _cells[k][i];
-                    c.Inlines.Clear();
-                    if (!st.Ok) { c.Inlines.Add(new System.Windows.Documents.Run("–") { Foreground = Ui.Muted }); continue; }
-                    c.Inlines.Add(new System.Windows.Documents.Run(Ui.Num(st.Avg) + U(s.Unit)));
-                    if (i > 0 && !double.IsNaN(a)) c.Inlines.Add(new System.Windows.Documents.Run("  " + Delta(st.Avg - a, a)) { Foreground = Ui.Muted });
-                    c.Inlines.Add(new System.Windows.Documents.LineBreak());
-                    c.Inlines.Add(new System.Windows.Documents.Run(Ui.Num(st.Min) + " – " + Ui.Num(st.Max)) { Foreground = Ui.Muted, FontSize = 11 });
+                    st = runs.Select(r => SeriesStats.Of(r.Rec, r.Rec.Get(row.S.Id), r.ToRec(_ws.XMin), r.ToRec(_ws.XMax))).ToArray();
+                    stats[row.S.Id] = st;
                 }
-            }
-        }
-
-        static string U(string unit) { return unit.Length == 0 ? "" : unit == "%" ? " %" : " " + unit; }
-
-        static string Delta(double d, double baseValue)
-        {
-            if (double.IsNaN(d)) return "";
-            string s = (d > 0 ? "+" : d < 0 ? "−" : "±") + Ui.Num(Math.Abs(d));
-            if (!double.IsNaN(baseValue) && Math.Abs(baseValue) > 1e-9) s += " (" + (d >= 0 ? "+" : "−") + Math.Abs(d / baseValue * 100).ToString("0.#") + "%)";
-            return s;
-        }
-
-        static void Fill(TextBlock c, double v, string unit, double delta, bool small)
-        {
-            c.Inlines.Clear();
-            if (double.IsNaN(v)) { c.Inlines.Add(new System.Windows.Documents.Run("–") { Foreground = Ui.Muted }); return; }
-            c.Inlines.Add(new System.Windows.Documents.Run(Ui.Num(v) + U(unit)));
-            if (!double.IsNaN(delta))
-            {
-                c.Inlines.Add(new System.Windows.Documents.LineBreak());
-                c.Inlines.Add(new System.Windows.Documents.Run((delta > 0 ? "+" : delta < 0 ? "−" : "±") + Ui.Num(Math.Abs(delta)) + " vs A") { Foreground = Ui.Muted, FontSize = 11 });
+                string type = row.G.Type;
+                var me = st[row.Run];
+                if (row.VersusA < 0)
+                {
+                    row.Min.Text = me.Ok ? Fmt.Value(me.Min, type) : "–";
+                    row.Avg.Text = me.Ok ? Fmt.Value(me.Avg, type) : "–";
+                    row.Max.Text = me.Ok ? Fmt.Value(me.Max, type) : "–";
+                    continue;
+                }
+                var a = st[row.VersusA];
+                bool both = me.Ok && a.Ok;
+                row.Min.Text = both ? Fmt.Delta(me.Min - a.Min, type) : "";
+                row.Max.Text = both ? Fmt.Delta(me.Max - a.Max, type) : "";
+                string pct = both ? Fmt.Percent(me.Avg - a.Avg, a.Avg) : "";
+                row.Avg.Text = both ? Fmt.Delta(me.Avg - a.Avg, type) + (pct.Length > 0 && Fmt.Delta(me.Avg - a.Avg, type) != "= 0" ? "  " + pct : "") : "";
             }
         }
     }

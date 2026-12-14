@@ -25,9 +25,9 @@ It is written in C# with WPF on .NET 10. The graphs, the recording format and th
 - Open up to **four runs** at once (A, B, C, D) from the recordings list, with **Open file…**, or by dropping files on the window.
 - Each run has an **anchor**, the moment that counts as time 0. A capture starts at its benchmark start, so two Time Spy runs line up even if they were recorded weeks apart. Any event in the file can be the anchor, and **Shift** moves a run by seconds for fine alignment.
 - **Side by side**: one graph per run, stacked, on the same scales. **Overlay**: all runs in one graph, told apart by line style (A solid, B dashed, C dotted, D dash-dot).
-- **Point at any graph** and the cursor moves in every graph and every run at the same time. The table on the right shows each run's value at that moment and, for B to D, the difference to A. **Click** pins the cursor, the **arrow keys** move it one sample at a time, and **Esc** or a right click frees it.
-- **Visible range** switches the table to the average, minimum and maximum of each run over the time shown, with the difference of the averages to A in units and percent. Drag over a graph to zoom to a range.
-- **Ctrl + wheel** zooms, a **right-button drag** moves in time, and a **double-click** shows everything.
+- **Point at any graph** and the cursor moves in every graph and every run at the same time. A box next to the cursor shows that graph's sensors for every run. The table on the right (**At the cursor**) has one line per sensor: a column per run, and a column per run B to D with its difference to A (▲ higher, ▼ lower). **Click** pins the cursor, the **arrow keys** move it one sample at a time, and **Esc** or a right click frees it.
+- **Visible range** switches the table to **Min / Avg / Max** per sensor, with a row per run and a "B vs A" row of differences (the average also in percent). It covers exactly the time shown in the graphs.
+- **Mouse wheel** over a graph: up zooms in at the pointer, down zooms out, and the visible range follows. **Shift + wheel** scrolls the page. Dragging over a graph zooms to that range, a **right-button drag** moves in time, and a **double-click** shows everything.
 - **Save image…** saves the graphs as a PNG.
 
 ### 4. You choose what is collected and what is shown

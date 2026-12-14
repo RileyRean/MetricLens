@@ -14,8 +14,9 @@ namespace MetricLens.Viewer
     // Drawing comes from RogControl's Statistics chart: 2 px lines, gaps break the line, and with more samples than
     // pixels each pixel column keeps its lowest and highest value so short peaks stay visible.
     //
-    // Mouse: point = cursor in every chart; click = pin the cursor (right click or Esc frees it); drag = zoom to the
-    // dragged range; right drag = move in time; Ctrl + wheel = zoom; double click = show everything.
+    // Mouse: point = cursor in every chart, with a tooltip of every run's values in the chart under the pointer;
+    // wheel = zoom in or out at the pointer (Shift + wheel scrolls the page); click = pin the cursor (right click or Esc
+    // frees it); drag = zoom to the dragged range; right drag = move in time; double click = show everything.
     public sealed class Chart : FrameworkElement
     {
         static readonly Brush Grid = Ui.Br("#34353C");
@@ -35,7 +36,7 @@ namespace MetricLens.Viewer
         readonly Dictionary<string, Pen> _pens = new Dictionary<string, Pen>();
 
         double _downX;
-        bool _selecting, _panning, _down;
+        bool _selecting, _panning, _down, _hovered;
         double _panLast;
 
         public Chart(Workspace ws, Group g, Run only, double height)
@@ -124,6 +125,99 @@ namespace MetricLens.Viewer
                     DrawLine(dc, r, s, Y, overlay);
             dc.Pop();
             DrawOverlay(dc, pw, ph, h, Y);
+            DrawTooltip(dc, h);
+        }
+
+        static readonly Brush TipBack = Ui.Br("#F02B2B2F");
+        static readonly Pen TipEdge = Frozen(new Pen(Ui.Br("#4A4B55"), 1));
+
+        // Next to the cursor in the chart under the pointer: this chart's sensors, a column per run with its value at the
+        // cursor, and a column per run B-D with its difference to A. As many lines as fit; the rest are in the table.
+        void DrawTooltip(DrawingContext dc, double h)
+        {
+            var cur = _ws.Cursor;
+            if (!_hovered || _selecting || _panning || !cur.HasValue || cur.Value < _ws.XMin || cur.Value > _ws.XMax) return;
+            var runs = _ws.Runs;
+            int n = runs.Count;
+            if (n == 0 || _g.Series.Count == 0) return;
+            double t = cur.Value;
+            const double pad = 7, gap = 12, lineH = 15, sw = 9;
+
+            // Columns: name | A..D | B−A..D−A
+            int cols = 1 + n + Math.Max(0, n - 1);
+            var header = new FormattedText[cols];
+            header[0] = Text(Ui.Dur(t, true) + (_ws.Pinned ? "  pinned" : ""), Ui.Muted, 11);
+            if (n > 1)
+            {
+                for (int i = 0; i < n; i++) header[1 + i] = Text(runs[i].Letter, Ui.Muted, 11);
+                for (int i = 1; i < n; i++) header[n + i] = Text(runs[i].Letter + "−" + runs[0].Letter, Ui.Muted, 11);
+            }
+            int fit = Math.Max(1, (int)((h - 4 - pad * 2) / lineH) - 1);
+            var shown = _g.Series.Take(_g.Series.Count > fit ? fit - 1 : fit).ToList();
+            int more = _g.Series.Count - shown.Count;
+            var rows = new List<FormattedText[]>();
+            foreach (var s in shown)
+            {
+                var cells = new FormattedText[cols];
+                var name = Text(s.Name, Ui.Text, 11);
+                name.MaxTextWidth = 150;
+                name.MaxLineCount = 1;
+                name.Trimming = TextTrimming.CharacterEllipsis;
+                cells[0] = name;
+                double a = double.NaN;
+                for (int i = 0; i < n; i++)
+                {
+                    int idx;
+                    double v = Workspace.ValueAt(runs[i], s, t, out idx);
+                    if (i == 0) a = v;
+                    cells[1 + i] = Text(Fmt.Value(v, _g.Type), Ui.Text, 11);
+                    if (i > 0) cells[n + i] = Text(Fmt.Delta(v - a, _g.Type), Ui.Muted, 11);
+                }
+                rows.Add(cells);
+            }
+            var widths = new double[cols];
+            for (int c = 0; c < cols; c++)
+            {
+                if (header[c] != null && c > 0) widths[c] = header[c].Width;
+                foreach (var r in rows) if (r[c] != null) widths[c] = Math.Max(widths[c], c == 0 ? r[c].Width + sw + 5 : r[c].Width);
+            }
+            var moreText = more > 0 ? Text("+" + more + " more in the table", Ui.Muted, 11) : null;
+            double w = widths.Sum() + gap * (cols - 1);
+            w = Math.Max(w, header[0].Width);
+            if (moreText != null) w = Math.Max(w, moreText.Width);
+            w += pad * 2;
+            double boxH = pad * 2 + lineH * (1 + rows.Count + (moreText != null ? 1 : 0));
+
+            double cx = X(t);
+            double x0 = cx + 14;
+            if (x0 + w > ActualWidth - 2) x0 = cx - 14 - w;
+            x0 = Math.Max(2, x0);
+            double y0 = Top + 2;
+            if (y0 + boxH > h - 2) y0 = Math.Max(0, h - 2 - boxH);
+            dc.DrawRoundedRectangle(TipBack, TipEdge, new Rect(x0, y0, w, boxH), 5, 5);
+
+            double y = y0 + pad;
+            dc.DrawText(header[0], new Point(x0 + pad, y));
+            double colX = x0 + pad + widths[0] + gap;
+            for (int c = 1; c < cols; c++)
+            {
+                if (header[c] != null) dc.DrawText(header[c], new Point(colX + widths[c] - header[c].Width, y));
+                colX += widths[c] + gap;
+            }
+            for (int k = 0; k < rows.Count; k++)
+            {
+                y += lineH;
+                var r = rows[k];
+                dc.DrawRoundedRectangle(_ws.ColorOf(shown[k].Id), null, new Rect(x0 + pad, y + (lineH - sw) / 2 - 1, sw, sw), 2, 2);
+                dc.DrawText(r[0], new Point(x0 + pad + sw + 5, y));
+                colX = x0 + pad + widths[0] + gap;
+                for (int c = 1; c < cols; c++)
+                {
+                    if (r[c] != null) dc.DrawText(r[c], new Point(colX + widths[c] - r[c].Width, y));
+                    colX += widths[c] + gap;
+                }
+            }
+            if (moreText != null) dc.DrawText(moreText, new Point(x0 + pad, y + lineH));
         }
 
         // Sample indexes of a run inside the window, one more on each side so lines reach the edges.
@@ -324,12 +418,16 @@ namespace MetricLens.Viewer
                 _ws.FireRedraw();
                 return;
             }
+            _hovered = true;
+            if (_ws.Pinned) InvalidateVisual();
             _ws.SetCursor(TimeAt(x));
         }
 
         protected override void OnMouseLeave(MouseEventArgs e)
         {
+            _hovered = false;
             if (!_selecting && !_panning) _ws.SetCursor(null);
+            InvalidateVisual();
         }
 
         protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
@@ -380,9 +478,13 @@ namespace MetricLens.Viewer
 
         protected override void OnMouseWheel(MouseWheelEventArgs e)
         {
-            // Plain wheel scrolls the page; Ctrl + wheel zooms the time axis around the pointer.
-            if ((Keyboard.Modifiers & ModifierKeys.Control) == 0) return;
-            _ws.Zoom(TimeAt(e.GetPosition(this).X), e.Delta > 0 ? 0.8 : 1.25);
+            // Wheel up zooms in at the pointer, wheel down zooms out; the visible range (and its table) follows.
+            // Shift + wheel is left to the page, so it still scrolls past the graphs. Fine-step wheels send small deltas.
+            if ((Keyboard.Modifiers & ModifierKeys.Shift) != 0) return;
+            double x = e.GetPosition(this).X;
+            if (x < Left) x = Left;
+            _ws.Zoom(TimeAt(x), Math.Pow(0.8, e.Delta / 120.0));
+            _ws.SetCursor(TimeAt(e.GetPosition(this).X));
             e.Handled = true;
         }
 

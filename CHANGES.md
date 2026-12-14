@@ -4,6 +4,12 @@ What changed in each version, newest first. The text of a version can be copied 
 
 ## 0.0.2
 
+### Values table and tooltip
+- **At the cursor** is a compact table: one line per sensor, a column per run, and a column per run B to D with the difference to A (▲ higher, ▼ lower). Numbers line up, with fixed decimals per kind of sensor.
+- A **tooltip next to the cursor** shows the sensors of the graph under the pointer for every run, with the differences to A.
+- **Visible range** is a Min / Avg / Max table: per sensor, a row per run and a "B vs A" row of differences (the average also in percent). It is worked out again only when the time shown changes, so long sessions stay smooth.
+- The **mouse wheel** over a graph zooms in and out at the pointer (Ctrl is no longer needed), and the visible range follows. Shift + wheel scrolls the page.
+
 ### Fixed
 - Adding a second run to compare showed "Index was outside the bounds of the array". The values table was drawn before it had a column for the new run. It is now built first, and it rebuilds itself if it is ever asked to draw runs it was not built for.
 - An error now shows one message box at a time, at most every 10 seconds, with the path of the log, instead of a pile of boxes. Every error is still written to the log with its details.
