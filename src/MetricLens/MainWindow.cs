@@ -1,51 +1,71 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Threading;
 using MetricLens.Collector;
 using Microsoft.Win32;
 
 namespace MetricLens.Viewer
 {
-    // The main window: RogControl's title bar (logo, collector status, update, settings, window buttons), a toolbar with
-    // the commands in groups (open, layout and zoom, collector actions, export), then three columns: runs with the
-    // recordings and sensors tabs, the graphs, and the values table. A status bar at the bottom shows messages and how
-    // the mouse works on the graphs.
+    // The main window, laid out like RogControl: a dotted backdrop behind everything, a see-through title bar (logo,
+    // collector status, update, settings, window buttons) and a see-through menu on the left with group headings and a
+    // red bar on the chosen item. The menu switches between pages: Compare (toolbar, compared runs, graphs and the values
+    // table), Recordings, Sensors, and the settings, which are sections of one scrolling page like RogControl's. A status
+    // bar at the bottom shows messages and how the mouse works on the graphs.
     public sealed class MainWindow : Window
     {
         public readonly Workspace Workspace = new Workspace();
         public readonly Updater Updater;
         readonly Button _update = new Button { Visibility = Visibility.Collapsed, Margin = new Thickness(0, 0, 8, 0), ToolTip = "A newer MetricLens is available." };
-        readonly SidePanel _side;
         readonly ChartsPanel _charts;
         readonly ReadoutPanel _readout;
+        readonly RecordingsPage _recordings;
+        readonly SensorsPage _sensors;
+        readonly Border _settingsHost = new Border();
+        SettingsPage _settings;
+        bool _settingsWasShown;
+        readonly FrameworkElement _compare;
+        readonly Dictionary<string, RadioButton> _nav = new Dictionary<string, RadioButton>();
         readonly TextBlock _collectorText = new TextBlock { VerticalAlignment = VerticalAlignment.Center, FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 420 };
         readonly System.Windows.Shapes.Ellipse _collectorDot = new System.Windows.Shapes.Ellipse { Width = 8, Height = 8, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
         readonly TextBlock _message = new TextBlock { Foreground = Ui.Muted, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(14, 0, 14, 0) };
         readonly Button _capture;
         readonly DispatcherTimer _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
         CollectorState _state;
+        bool _navigating;
+        string _page = "";
+
+        // Menu: group heading, then its items. The Collector and App items are sections of the settings page.
+        static readonly string[][] Menu =
+        {
+            new[] { "Analyze", "Compare", "Recordings", "Sensors" },
+            new[] { "Collector", "Collector", "Measuring", "Recorded sensors", "Benchmarks", "Storage" },
+            new[] { "App", "Updates" }
+        };
 
         public MainWindow()
         {
             Title = "MetricLens";
-            Background = Ui.Page;
-            Width = Math.Max(1100, Workspace.S.Width);
-            Height = Math.Max(680, Workspace.S.Height);
-            MinWidth = 1000;
-            MinHeight = 600;
+            Background = new SolidColorBrush(Backdrop.BaseColor);
+            Width = Math.Max(1180, Workspace.S.Width);
+            Height = Math.Max(700, Workspace.S.Height);
+            MinWidth = 1080;
+            MinHeight = 620;
             if (Workspace.S.Maximized) WindowState = WindowState.Maximized;
             AllowDrop = true;
 
             Updater = new Updater(Workspace.S);
-            _side = new SidePanel(Workspace);
-            _charts = new ChartsPanel(Workspace);
+            _charts = new ChartsPanel(Workspace, () => ShowPage("Recordings"));
             _readout = new ReadoutPanel(Workspace);
+            _recordings = new RecordingsPage(Workspace, () => ShowPage("Compare"));
+            _sensors = new SensorsPage(Workspace);
 
-            // ---------- toolbar: open | layout and zoom | collector | export ----------
+            // ---------- Compare page: toolbar, runs, graphs | values ----------
             var open = Ui.Tool(Ui.GlyphOpen, "Open", "Open log files (Ctrl+O): MetricLens, RogControl, HWiNFO or CSV. You can also drop files on the window.");
             var live = Ui.Tool(Ui.GlyphLive, "Live", "Follow what the collector records right now.");
             var stacked = new RadioButton { Content = "Side by side", ToolTip = "One graph per run, one above the other, on the same scales." };
@@ -66,7 +86,6 @@ namespace MetricLens.Viewer
             marker.Click += (s, a) => AddMarker();
             _capture.Click += (s, a) => ToggleCapture();
             image.Click += (s, a) => SaveImage();
-
             var tools = new StackPanel { Orientation = Orientation.Horizontal };
             tools.Children.Add(open);
             tools.Children.Add(live);
@@ -78,11 +97,36 @@ namespace MetricLens.Viewer
             tools.Children.Add(Ui.Divider());
             tools.Children.Add(marker);
             tools.Children.Add(_capture);
-            var toolbar = new DockPanel { Margin = new Thickness(10, 6, 10, 6) };
+            var toolbar = new DockPanel { Margin = new Thickness(12, 6, 12, 6) };
             DockPanel.SetDock(image, Dock.Right);
             toolbar.Children.Add(image);
             toolbar.Children.Add(tools);
-            var toolbarBox = new Border { Child = toolbar, Background = Ui.Br("#18181C"), BorderBrush = Ui.Br("#2A2A30"), BorderThickness = new Thickness(0, 0, 0, 1) };
+            var toolbarBox = new Border { Child = toolbar, Background = Ui.Br("#B3141416"), BorderBrush = Ui.Br("#2E2F36"), BorderThickness = new Thickness(0, 0, 0, 1) };
+
+            var chartsCol = new DockPanel();
+            var runsBar = new RunsBar(Workspace);
+            DockPanel.SetDock(runsBar, Dock.Top);
+            chartsCol.Children.Add(runsBar);
+            chartsCol.Children.Add(new ScrollViewer { Content = _charts, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+            var grid = new Grid();
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 420 });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(370), MinWidth = 260 });
+            var readScroll = new ScrollViewer { Content = _readout, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto };
+            Grid.SetColumn(readScroll, 1);
+            grid.Children.Add(chartsCol);
+            grid.Children.Add(readScroll);
+            var splitter = new GridSplitter { Width = 5, HorizontalAlignment = HorizontalAlignment.Left, Background = Brushes.Transparent, ResizeBehavior = GridResizeBehavior.PreviousAndCurrent, ToolTip = "Drag to resize" };
+            Grid.SetColumn(splitter, 1);
+            grid.Children.Add(splitter);
+            var compare = new DockPanel();
+            DockPanel.SetDock(toolbarBox, Dock.Top);
+            compare.Children.Add(toolbarBox);
+            compare.Children.Add(grid);
+            _compare = compare;
+
+            // ---------- pages ----------
+            var pages = new Grid();
+            foreach (var p in new FrameworkElement[] { _compare, _recordings, _sensors, _settingsHost }) pages.Children.Add(p);
 
             // ---------- status bar ----------
             var hint = new TextBlock
@@ -94,33 +138,20 @@ namespace MetricLens.Viewer
             DockPanel.SetDock(hint, Dock.Right);
             statusDock.Children.Add(hint);
             statusDock.Children.Add(_message);
-            var status = new Border { Background = Ui.Br("#141414"), Padding = new Thickness(0, 5, 0, 5), Child = statusDock, BorderBrush = Ui.Br("#2A2A30"), BorderThickness = new Thickness(0, 1, 0, 0) };
+            var status = new Border { Background = Ui.Br("#B30E0E10"), Padding = new Thickness(0, 5, 0, 5), Child = statusDock, BorderBrush = Ui.Br("#2E2F36"), BorderThickness = new Thickness(0, 1, 0, 0) };
 
-            // ---------- columns ----------
-            var grid = new Grid();
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(330), MinWidth = 260 });
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 400 });
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(370), MinWidth = 260 });
-            var chartScroll = new ScrollViewer { Content = _charts, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
-            var readScroll = new ScrollViewer { Content = _readout, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto };
-            Grid.SetColumn(chartScroll, 1);
-            Grid.SetColumn(readScroll, 2);
-            grid.Children.Add(_side);
-            grid.Children.Add(chartScroll);
-            grid.Children.Add(readScroll);
-            foreach (int col in new[] { 1, 2 })
-            {
-                var splitter = new GridSplitter { Width = 5, HorizontalAlignment = HorizontalAlignment.Left, Background = System.Windows.Media.Brushes.Transparent, ResizeBehavior = GridResizeBehavior.PreviousAndCurrent, ToolTip = "Drag to resize" };
-                Grid.SetColumn(splitter, col);
-                grid.Children.Add(splitter);
-            }
-
-            var body = new DockPanel();
-            DockPanel.SetDock(toolbarBox, Dock.Top);
+            // ---------- menu | pages ----------
+            var body = new Grid();
+            body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(180) });
+            body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            var nav = BuildNav();
+            Grid.SetColumn(pages, 1);
+            body.Children.Add(nav);
+            body.Children.Add(pages);
+            var main = new DockPanel();
             DockPanel.SetDock(status, Dock.Bottom);
-            body.Children.Add(toolbarBox);
-            body.Children.Add(status);
-            body.Children.Add(grid);
+            main.Children.Add(status);
+            main.Children.Add(body);
 
             // ---------- title bar: collector status, update, settings ----------
             var pillContent = new StackPanel { Orientation = Orientation.Horizontal };
@@ -131,14 +162,18 @@ namespace MetricLens.Viewer
                 Child = pillContent, Background = Ui.Br("#1F2129"), CornerRadius = new CornerRadius(11), Padding = new Thickness(10, 3, 12, 3),
                 Margin = new Thickness(0, 0, 10, 0), Cursor = Cursors.Hand, ToolTip = "The collector records in the background from every start of Windows. Click for its settings."
             };
-            pill.MouseLeftButtonUp += (s, a) => OpenSettings();
+            pill.MouseLeftButtonUp += (s, a) => ShowSettings("Collector");
             _update.Click += (s, a) => InstallUpdate();
-            var gear = new Button { Content = Ui.GlyphSettings, ToolTip = "Settings: collector, what it records, storage, PawnIO, updates", Style = (Style)Application.Current.FindResource("CaptionBtn"), FontSize = 14 };
-            gear.Click += (s, a) => OpenSettings();
-            Content = Chrome.Frame(this, "MetricLens", new UIElement[] { pill, _update, gear }, true, body);
+            var gear = new Button { Content = Ui.GlyphSettings, ToolTip = "Settings", Style = (Style)Application.Current.FindResource("CaptionBtn"), FontSize = 14 };
+            gear.Click += (s, a) => ShowSettings("Collector");
+            var frame = Chrome.Frame(this, "MetricLens", new UIElement[] { pill, _update, gear }, true, main, Ui.Br("#B30E0E10"));
+            var root = new Grid();
+            root.Children.Add(new Backdrop());
+            root.Children.Add(frame);
+            Content = root;
 
             Workspace.Message += m => _message.Text = m;
-            _message.Text = "Pick a recording on the left to start. Point at a graph to compare the runs at that moment.";
+            _message.Text = "Pick recordings on the Recordings page to start. Point at a graph to compare the runs at that moment.";
             Drop += OnDrop;
             PreviewKeyDown += (s, a) =>
             {
@@ -151,6 +186,14 @@ namespace MetricLens.Viewer
             _timer.Tick += (s, a) => ShowCollector();
             _timer.Start();
             ShowCollector();
+            ShowPage("Recordings");
+            // A run opened from anywhere (drop, Open, Live, command line) shows the graphs.
+            int runs = 0;
+            Workspace.Rebuild += () =>
+            {
+                if (Workspace.Runs.Count > runs && _page != "Compare") ShowPage("Compare");
+                runs = Workspace.Runs.Count;
+            };
             Closing += (s, a) =>
             {
                 Workspace.S.Maximized = WindowState == WindowState.Maximized;
@@ -159,10 +202,79 @@ namespace MetricLens.Viewer
             };
         }
 
-        public void OpenSettings()
+        // RogControl's left menu: see-through panel, uppercase group headings, one item per page or settings section.
+        FrameworkElement BuildNav()
         {
-            new SettingsWindow(this).ShowDialog();
-            _side.FillLibrary();
+            var list = new StackPanel { Margin = new Thickness(10) };
+            var style = Application.Current.TryFindResource("NavItem") as Style;
+            foreach (var group in Menu)
+            {
+                list.Children.Add(new TextBlock
+                {
+                    Text = group[0].ToUpperInvariant(), FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = Ui.Muted,
+                    Margin = new Thickness(12, list.Children.Count == 0 ? 4 : 14, 0, 4)
+                });
+                for (int i = 1; i < group.Length; i++)
+                {
+                    string name = group[i];
+                    var rb = new RadioButton { Content = name, GroupName = "nav", Style = style };
+                    rb.Click += (s, a) => ShowPage(name);
+                    _nav[name] = rb;
+                    list.Children.Add(rb);
+                }
+            }
+            return new Border
+            {
+                Background = Ui.Br("#A6121214"),
+                BorderBrush = Ui.Br("#2E2F36"),
+                BorderThickness = new Thickness(0, 0, 1, 0),
+                Child = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = list, Focusable = false }
+            };
+        }
+
+        static bool IsSettings(string name) { return Menu[1].Skip(1).Contains(name) || Menu[2].Skip(1).Contains(name); }
+
+        public void ShowPage(string name)
+        {
+            if (_navigating) return;
+            _navigating = true;
+            try
+            {
+                bool settings = IsSettings(name);
+                _page = settings ? "Settings" : name;
+                _compare.Visibility = name == "Compare" ? Visibility.Visible : Visibility.Collapsed;
+                _recordings.Visibility = name == "Recordings" ? Visibility.Visible : Visibility.Collapsed;
+                _sensors.Visibility = name == "Sensors" ? Visibility.Visible : Visibility.Collapsed;
+                _settingsHost.Visibility = settings ? Visibility.Visible : Visibility.Collapsed;
+                if (settings)
+                {
+                    // Built again each time the settings are opened from another page, so they show what is saved now.
+                    if (_settings == null || !_settingsWasShown)
+                    {
+                        _settings = new SettingsPage(this);
+                        _settings.SectionInView += sec =>
+                        {
+                            RadioButton rb;
+                            if (_navigating || !_nav.TryGetValue(sec, out rb) || rb.IsChecked == true) return;
+                            _navigating = true;
+                            rb.IsChecked = true;
+                            _navigating = false;
+                        };
+                        _settingsHost.Child = _settings;
+                    }
+                    string target = name;
+                    Dispatcher.BeginInvoke(new Action(() => _settings.ScrollTo(target)), DispatcherPriority.Loaded);
+                }
+                _settingsWasShown = settings;
+                RadioButton nav;
+                if (_nav.TryGetValue(name, out nav)) nav.IsChecked = true;
+            }
+            finally { _navigating = false; }
+        }
+
+        public void ShowSettings(string section = "Collector")
+        {
+            ShowPage(section);
             ShowCollector();
         }
 

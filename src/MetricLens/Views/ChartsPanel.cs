@@ -22,9 +22,12 @@ namespace MetricLens.Viewer
         // Graphs whose "+N more" legend is open (this session only).
         readonly HashSet<string> _openLegends = new HashSet<string>();
 
-        public ChartsPanel(Workspace ws)
+        readonly Action _toRecordings;
+
+        public ChartsPanel(Workspace ws, Action toRecordings)
         {
             _ws = ws;
+            _toRecordings = toRecordings;
             Margin = new Thickness(14, 12, 14, 12);
             ws.Rebuild += Build;
             ws.Redraw += () => { foreach (var c in _charts) c.InvalidateVisual(); };
@@ -37,9 +40,11 @@ namespace MetricLens.Viewer
             _charts.Clear();
             if (_ws.Runs.Count == 0)
             {
+                var go = Ui.Button("Choose recordings", "The Recordings page lists everything the collector saved.");
+                go.Click += (s, a) => { if (_toRecordings != null) _toRecordings(); };
                 Children.Add(Ui.Card(Ui.Stack(
-                    Ui.Title("Nothing open yet"),
-                    Ui.Note("Pick a recording on the left: double-click it, or select several (Ctrl+click) and press Compare. You can also drop log files on this window or press Open."),
+                    Ui.Title("Nothing open yet", go),
+                    Ui.Note("Pick recordings on the Recordings page: double-click one, or select several (Ctrl+click) and press Compare. You can also drop log files on this window, press Open, or Live for what the collector records now."),
                     Ui.Note("MetricLens reads its own recordings, RogControl statistics recordings, HWiNFO CSV logs and CSV files whose first column is a time."),
                     Ui.Note("Comparing: each run lines up at its anchor (a capture at the benchmark start), so the same moment of every run sits at the same place. Point at a graph and every run's values show next to the cursor."))));
                 return;
