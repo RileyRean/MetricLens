@@ -2,6 +2,12 @@
 
 What changed in each version, newest first. The text of a version can be copied into its GitHub release.
 
+## 0.0.2
+
+### Fixed
+- Adding a second run to compare showed "Index was outside the bounds of the array". The values table was drawn before it had a column for the new run. It is now built first, and it rebuilds itself if it is ever asked to draw runs it was not built for.
+- An error now shows one message box at a time, at most every 10 seconds, with the path of the log, instead of a pile of boxes. Every error is still written to the log with its details.
+
 ## 0.0.1
 
 First version.

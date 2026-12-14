@@ -146,7 +146,9 @@ namespace MetricLens.Viewer
             // A recording none of whose series are shown starts with the essentials.
             if (!run.Rec.Series.Any(x => Selected.Contains(x.Info.Id))) SelectEssentials(run.Rec, false);
             BuildGroups();
-            Fit();
+            // Only set the window here: the rebuild below draws once the tables and charts know about the new run.
+            // (Drawing first made the values table look for a column the new run did not have yet.)
+            FitWindow();
             if (live) FollowEnd();
             FireRebuild();
         }
@@ -164,7 +166,7 @@ namespace MetricLens.Viewer
             double keep = Cursor.HasValue ? r.ToRec(Cursor.Value) : double.NaN;
             r.SetAnchor(m);
             if (Runs.Count == 1 && !double.IsNaN(keep)) Cursor = r.ToView(keep);
-            Fit();
+            FitWindow();
             FireRebuild();
         }
 
@@ -298,11 +300,16 @@ namespace MetricLens.Viewer
 
         public void Fit()
         {
+            FitWindow();
+            FireRedraw();
+        }
+
+        void FitWindow()
+        {
             double lo, hi;
             DataRange(out lo, out hi);
             XMin = lo; XMax = hi;
             Follow = true;
-            FireRedraw();
         }
 
         public void ZoomTo(double a, double b)

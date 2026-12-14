@@ -44,11 +44,26 @@ namespace MetricLens.Viewer
             if (!ok) MessageBox.Show(w, msg, "PawnIO driver", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
 
+        bool _showingError;
+        DateTime _lastError = DateTime.MinValue;
+
+        // Logs every error with its stack (viewer.log) and keeps running. One message box at a time: an error while
+        // drawing repeats at every frame and would otherwise stack up boxes.
         void OnUiError(object sender, DispatcherUnhandledExceptionEventArgs e)
         {
             Log.Error("UI error: " + e.Exception);
-            MessageBox.Show(e.Exception.Message, "MetricLens", MessageBoxButton.OK, MessageBoxImage.Warning);
             e.Handled = true;
+            if (_showingError || (DateTime.Now - _lastError).TotalSeconds < 10) return;
+            _showingError = true;
+            try
+            {
+                MessageBox.Show(e.Exception.Message + "\n\nDetails are in " + Paths.ViewerLog + ". MetricLens keeps running.", "MetricLens", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+            finally
+            {
+                _showingError = false;
+                _lastError = DateTime.Now;
+            }
         }
     }
 }

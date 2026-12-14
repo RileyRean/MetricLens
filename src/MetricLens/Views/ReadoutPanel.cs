@@ -25,6 +25,9 @@ namespace MetricLens.Viewer
         readonly List<TextBlock[]> _cells = new List<TextBlock[]>();
         readonly List<SeriesInfo> _rows = new List<SeriesInfo>();
         readonly List<Group> _rowGroups = new List<Group>();
+        // The runs and groups the table was built for: a redraw for others builds it again instead of reading past its columns.
+        List<Run> _builtRuns = new List<Run>();
+        List<Group> _builtGroups = new List<Group>();
 
         public ReadoutPanel(Workspace ws)
         {
@@ -47,6 +50,8 @@ namespace MetricLens.Viewer
 
         void Build()
         {
+            _builtRuns = _ws.Runs.ToList();
+            _builtGroups = _ws.Groups;
             _grid.Children.Clear();
             _grid.RowDefinitions.Clear();
             _grid.ColumnDefinitions.Clear();
@@ -104,6 +109,7 @@ namespace MetricLens.Viewer
 
         void Update()
         {
+            if (!_builtRuns.SequenceEqual(_ws.Runs) || !ReferenceEquals(_builtGroups, _ws.Groups)) { Build(); return; }
             var runs = _ws.Runs;
             if (runs.Count == 0) { _head.Text = "Values"; _sub.Text = "Open a recording to see its values here."; return; }
             if (_ws.S.StatsMode) UpdateStats(); else UpdateCursor();
