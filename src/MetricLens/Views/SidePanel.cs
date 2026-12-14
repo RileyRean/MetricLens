@@ -53,7 +53,7 @@ namespace MetricLens.Viewer
             Children.Add(tabs);
 
             // ---------- recordings ----------
-            foreach (var f in new[] { "Everything", "Captures", "Sessions" }) _filter.Items.Add(f);
+            foreach (var f in new[] { "Everything", "Captures", "Sessions", "Kept" }) _filter.Items.Add(f);
             _filter.SelectedIndex = 0;
             _filter.SelectionChanged += (s, a) => FillLibrary();
             var add = Ui.Button("Compare", "Open the selected recordings side by side (select several with Ctrl+click), or double-click one.");
@@ -66,7 +66,7 @@ namespace MetricLens.Viewer
             refresh.Click += (s, a) => FillLibrary();
             _library.MouseDoubleClick += (s, a) => AddSelected();
             _library.KeyDown += (s, a) => { if (a.Key == Key.Enter) AddSelected(); else if (a.Key == Key.Delete) DeleteSelected(); };
-            var libTop = Ui.Stack(Ui.Title("Recordings", _filter));
+            var libTop = Ui.Stack(Ui.Title("Recordings", _filter), Ui.Note("Double-click to open; Ctrl+click several and press Compare. Right-click for Keep and Compare with the previous run."));
             var libBottom = Ui.Stack(Ui.Buttons(add, del, folder, refresh), _libStatus);
             var libDock = new DockPanel();
             DockPanel.SetDock(libTop, Dock.Top);
@@ -203,30 +203,137 @@ namespace MetricLens.Viewer
 
         // ---------- library ----------
 
+        List<LibraryItem> _items = new List<LibraryItem>();
+
+        // The recordings, newest first, under day headings (Today, Yesterday, Monday 12 Dec, ...), with the recordings you
+        // keep at the top. Right-click a recording for Compare with the previous run, Keep, Rename, Show in folder, Delete.
         public void FillLibrary()
         {
             var st = CollectorState.Load();
             string active = st != null && st.IsAlive() ? st.SessionPath : null;
-            string keep = (_library.SelectedItem as ListBoxItem)?.Tag as string;
+            var keepSel = new HashSet<string>(_library.SelectedItems.OfType<ListBoxItem>().Select(li => li.Tag as string).Where(p => p != null), StringComparer.OrdinalIgnoreCase);
             _library.Items.Clear();
-            var items = Library.List(active);
-            if (_filter.SelectedIndex == 1) items = items.Where(i => i.Kind == "capture").ToList();
-            if (_filter.SelectedIndex == 2) items = items.Where(i => i.Kind == "session").ToList();
-            foreach (var it in items)
+            _items = Library.List(CollectorSettings.Load(), active);
+            var items = _items;
+            switch (_filter.SelectedIndex)
             {
-                var t = new TextBlock { TextWrapping = TextWrapping.Wrap };
-                string name = it.Kind == "capture" && it.Name.Length > 20 ? it.Name.Substring(20) : it.Kind == "session" ? "Session" : it.Name;
-                t.Inlines.Add(new System.Windows.Documents.Run(name) { FontWeight = FontWeights.SemiBold });
-                t.Inlines.Add(new System.Windows.Documents.Run("  " + it.Started.ToString("d MMM yyyy, HH:mm", CultureInfo.CurrentCulture)) { Foreground = Ui.Muted });
-                t.Inlines.Add(new System.Windows.Documents.LineBreak());
-                t.Inlines.Add(new System.Windows.Documents.Run(it.Describe()) { Foreground = it.Crashed ? Ui.Warn : it.Active ? Ui.Good : Ui.Muted, FontSize = 11 });
-                var li = new ListBoxItem { Content = t, Tag = it.Path, ToolTip = it.Path + (it.EndNote.Length > 0 ? "\n" + it.EndNote : "") };
-                _library.Items.Add(li);
-                if (it.Path == keep) _library.SelectedItem = li;
+                case 1: items = items.Where(i => i.Kind == "capture" && !i.Kept).ToList(); break;
+                case 2: items = items.Where(i => i.Kind == "session" && !i.Kept).ToList(); break;
+                case 3: items = items.Where(i => i.Kept).ToList(); break;
             }
+            var kept = items.Where(i => i.Kept).ToList();
+            if (kept.Count > 0)
+            {
+                Heading("Kept  ·  never deleted");
+                foreach (var it in kept) AddItem(it, keepSel);
+            }
+            string day = null;
+            foreach (var it in items.Where(i => !i.Kept))
+            {
+                string d = DayName(it.Started);
+                if (d != day) { Heading(d); day = d; }
+                AddItem(it, keepSel);
+            }
+            var s = CollectorSettings.Load();
+            string where = Paths.RecordingsBase(s);
             _libStatus.Text = items.Count == 0
-                ? (Directory.Exists(Paths.Root) ? "No recordings yet." : "No recordings yet. Install the collector (button 'Settings' at the top) to record from every start of Windows.")
-                : items.Count + " recordings in " + Paths.Root + ".";
+                ? (Directory.Exists(where) ? "No recordings yet." : "No recordings yet. Run the setup (Settings, Run setup) to record from every start of Windows.")
+                : items.Count + " recordings in " + where + ". Sessions are deleted after " + s.KeepSessionsDays + " days" + (s.KeepCapturesDays > 0 ? ", captures after " + s.KeepCapturesDays + " days" : "") + "; kept ones stay.";
+        }
+
+        static string DayName(DateTime t)
+        {
+            var d = t.Date;
+            if (d == DateTime.Today) return "Today";
+            if (d == DateTime.Today.AddDays(-1)) return "Yesterday";
+            if ((DateTime.Today - d).TotalDays < 7) return d.ToString("dddd", CultureInfo.CurrentCulture);
+            return d.ToString(d.Year == DateTime.Today.Year ? "dddd d MMMM" : "d MMMM yyyy", CultureInfo.CurrentCulture);
+        }
+
+        void Heading(string text)
+        {
+            _library.Items.Add(new ListBoxItem
+            {
+                Content = new TextBlock { Text = text, Foreground = Ui.Muted, FontSize = 11, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 6, 0, 0) },
+                IsEnabled = false, Focusable = false, IsHitTestVisible = false
+            });
+        }
+
+        void AddItem(LibraryItem it, HashSet<string> selected)
+        {
+            var t = new TextBlock { TextWrapping = TextWrapping.Wrap };
+            string icon = it.Kept ? "\u2605 " : "";
+            t.Inlines.Add(new System.Windows.Documents.Run(icon + it.Title) { FontWeight = FontWeights.SemiBold });
+            string when = it.Kept ? it.Started.ToString("d MMM yyyy, HH:mm", CultureInfo.CurrentCulture) : it.Started.ToString("HH:mm", CultureInfo.CurrentCulture);
+            t.Inlines.Add(new System.Windows.Documents.Run("  " + when) { Foreground = Ui.Muted });
+            t.Inlines.Add(new System.Windows.Documents.LineBreak());
+            string kind = it.Kind == "capture" ? (it.Kept && it.Benchmark.Length > 0 ? it.Benchmark + " capture" : "capture") : "session";
+            t.Inlines.Add(new System.Windows.Documents.Run(kind + " · " + it.Describe()) { Foreground = it.Crashed ? Ui.Warn : it.Active ? Ui.Good : Ui.Muted, FontSize = 11 });
+            var li = new ListBoxItem { Content = t, Tag = it.Path, ToolTip = it.Path + (it.EndNote.Length > 0 ? "\n" + it.EndNote : "") };
+            li.ContextMenu = Menu(it);
+            _library.Items.Add(li);
+            if (selected.Contains(it.Path)) li.IsSelected = true;
+        }
+
+        ContextMenu Menu(LibraryItem it)
+        {
+            var m = new ContextMenu();
+            Action<string, Action> add = (text, act) => { var mi = new MenuItem { Header = text }; mi.Click += (s, a) => act(); m.Items.Add(mi); };
+            add("Compare", AddSelected);
+            var previous = Library.Previous(it, _items);
+            if (previous.Count > 0)
+                add("Compare with the previous " + it.Benchmark + " run (" + previous[0].Started.ToString("d MMM, HH:mm", CultureInfo.CurrentCulture) + ")", () =>
+                {
+                    var st = CollectorState.Load();
+                    foreach (var p in new[] { previous[0].Path, it.Path })
+                        if (!_ws.IsOpen(p) && _ws.Runs.Count < Workspace.MaxRuns) _ws.OpenFile(p);
+                });
+            m.Items.Add(new Separator());
+            if (!it.Kept) add("Keep…  (never delete it)", () => KeepItem(it));
+            else
+            {
+                add("Rename…", () => RenameItem(it));
+                add("Stop keeping (delete it with the others when it is old)", () => UnkeepItem(it));
+            }
+            add("Show in folder", () =>
+            {
+                try { Process.Start(new ProcessStartInfo("explorer.exe", "/select,\"" + it.Path + "\"") { UseShellExecute = true }); } catch { }
+            });
+            m.Items.Add(new Separator());
+            add("Delete", DeleteSelected);
+            return m;
+        }
+
+        void KeepItem(LibraryItem it)
+        {
+            string suggested = it.Title + " " + it.Started.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            string name = InputDialog.Ask(Window.GetWindow(this), "Keep recording", "Name for this recording (it is kept until you delete it, for comparisons over time):", suggested);
+            if (string.IsNullOrWhiteSpace(name)) return;
+            var st = CollectorState.Load();
+            string newPath, error;
+            bool alive = st != null && st.IsAlive();
+            if (Library.Keep(it.Path, name, Paths.RecordingsBase(CollectorSettings.Load()), alive ? st.SessionPath : "", alive ? st.CapturePath : "", out newPath, out error))
+                _ws.Say("Kept as '" + Path.GetFileNameWithoutExtension(newPath) + "'. It is never deleted automatically.");
+            else _ws.Say("Not kept: " + error);
+            FillLibrary();
+        }
+
+        void RenameItem(LibraryItem it)
+        {
+            string name = InputDialog.Ask(Window.GetWindow(this), "Rename", "New name:", it.Title);
+            if (string.IsNullOrWhiteSpace(name)) return;
+            string newPath, error;
+            if (!Library.Rename(it.Path, name, out newPath, out error)) _ws.Say("Not renamed: " + error);
+            FillLibrary();
+        }
+
+        void UnkeepItem(LibraryItem it)
+        {
+            string newPath, error;
+            if (Library.Unkeep(it.Path, Paths.RecordingsBase(CollectorSettings.Load()), out newPath, out error))
+                _ws.Say("No longer kept: it is deleted with the other recordings once it is old.");
+            else _ws.Say("Not changed: " + error);
+            FillLibrary();
         }
 
         // Opens every selected recording (Ctrl+click or Shift+click to select several), up to four runs.

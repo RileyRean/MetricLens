@@ -80,6 +80,8 @@ namespace MetricLens.Viewer
             var page = new StackPanel { Margin = new Thickness(16) };
 
             // ---------- service ----------
+            var setup = Ui.Button("Run setup", "The first-start setup again: PawnIO, the collector service, the folder and how long recordings are kept.");
+            setup.Click += (s, a) => { var m = Owner as MainWindow; if (m != null) { new SetupWindow(m).ShowDialog(); ShowState(); } };
             var folder = Ui.Button("Open data folder");
             var log = Ui.Button("Open log");
             _install.Click += (s, a) => Install();
@@ -102,7 +104,7 @@ namespace MetricLens.Viewer
                 Ui.Title("Collector"),
                 Ui.Note("The collector is a Windows service: it starts with Windows, before anyone signs in, and writes every poll to a session file at once, so a crash or power loss loses at most the last couple of seconds. The next start marks such a file as ended unexpectedly."),
                 _state, _stateMore,
-                Ui.Buttons(_install, _remove, _start, _stop, folder, log),
+                Ui.Buttons(setup, _install, _remove, _start, _stop, folder, log),
                 Ui.Section("PawnIO driver"),
                 Ui.Note("LibreHardwareMonitor reads the CPU's registers and the motherboard's sensor chip through PawnIO, the driver RogControl uses too. CPU temperatures, core clocks, CPU power and motherboard fans and voltages need it; GPU, load, battery and drive sensors do not. Both programs can run at the same time."),
                 _pawn,

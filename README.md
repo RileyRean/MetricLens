@@ -22,18 +22,28 @@ It is written in C# with WPF on .NET 10. The graphs, the recording format and th
 - The list is editable: `Name = process, process`. A `*` matches any text, and a name starting with `!` excludes a process. For example, `3DMark = 3DMark*, !3DMark` skips the launcher and keeps only the workloads.
 
 ### 3. Opens logs again and compares them
-- Open up to **four runs** at once (A, B, C, D) from the recordings list, with **Open file…**, or by dropping files on the window.
+- Open up to **four runs** at once (A, B, C, D): double-click a recording, select several (Ctrl+click) and press **Compare**, use **Open** in the toolbar, or drop files on the window. Right-click a benchmark capture for **Compare with the previous run** of the same benchmark.
+- The **Recordings** tab lists everything under day headings (Today, Yesterday, ...), with the recordings you keep at the top.
 - Each run has an **anchor**, the moment that counts as time 0. A capture starts at its benchmark start, so two Time Spy runs line up even if they were recorded weeks apart. Any event in the file can be the anchor, and **Shift** moves a run by seconds for fine alignment.
 - **Side by side**: one graph per run, stacked, on the same scales. **Overlay**: all runs in one graph, told apart by line style (A solid, B dashed, C dotted, D dash-dot).
 - **Point at any graph** and the cursor moves in every graph and every run at the same time. A box next to the cursor shows that graph's sensors for every run. The table on the right (**At the cursor**) has one line per sensor: a column per run, and a column per run B to D with its difference to A (▲ higher, ▼ lower). **Click** pins the cursor, the **arrow keys** move it one sample at a time, and **Esc** or a right click frees it.
 - **Visible range** switches the table to **Min / Avg / Max** per sensor, with a row per run and a "B vs A" row of differences (the average also in percent). It covers exactly the time shown in the graphs.
 - **Mouse wheel** over a graph: up zooms in at the pointer, down zooms out, and the visible range follows. **Shift + wheel** scrolls the page. Dragging over a graph zooms to that range, a **right-button drag** moves in time, and a **double-click** shows everything.
-- **Save image…** saves the graphs as a PNG.
+- Quick ranges above the graphs: **Benchmark** (from the start to the end of the benchmark in every run), **5 min**, **30 min**, **2 h** and **All**.
+- **Click a legend entry** to hide or show its line. Graphs show eight colours; more lines are grey and listed under **+N more**. **Click a graph's title** to fold it.
+- **Save image** saves the graphs as a PNG.
 
 ### 4. You choose what is collected and what is shown
 - **Collected** (Settings window): which hardware to read, which sensor types are recorded automatically (temperatures, load, clocks, power, fans, fan control and levels by default), single sensors on or off, and how often to measure. Changes take effect at the next poll and start a new session file.
 - **Shown** (Sensors panel in the viewer): tick any sensor of the open runs. **Essentials** picks package temperatures, total loads, package powers, fans and average clocks. A sensor has the same id in every recording, so it shows in every run that has it, and it keeps its colour when you switch others on or off.
-- One graph per sensor type and unit, so a graph never has two y axes.
+- One graph per kind of hardware and sensor type: **CPU · Load**, **GPU · Temperatures**, **Drives · Load** and so on. CPU threads, GPU engines and drive activity are never mixed in one graph, legends use short names, and a graph never has two y axes.
+- **How often to measure** (Settings): Light (every 2 s), Normal (1 s), Detailed (0.5 s) or Custom (250 ms to 60 s). Settings shows about how much disk space a day takes with your sensors.
+- Network "adapters" that are only filter layers of a real one (Npcap, WFP, QoS, Wi-Fi Direct) are not recorded, and they are hidden in older recordings.
+
+### 5. Where recordings go and how long they stay
+- On the first start a short **setup** installs what MetricLens needs (the PawnIO driver and the collector service) and asks **where to keep the recordings** and **for how long**. From then on everything is automatic: recording starts with every start of Windows. **Settings → Run setup** shows it again.
+- Everyday recordings (sessions) are deleted after 30 days, and benchmark captures after 90 days. Both limits can be changed, and the oldest sessions also go once they take more than 4 GB together.
+- **Keep** (right-click a recording) moves it into a `kept` folder under a name you choose, for example "Before repaste". Kept recordings are never deleted automatically, so you can compare against them months later. **Rename** and **Stop keeping** are on the same menu.
 
 ### Works next to RogControl
 Both programs read the hardware through LibreHardwareMonitor and the PawnIO driver. They can run at the same time: they share the driver and take turns through LibreHardwareMonitor's global locks. MetricLens only reads sensors and never writes to the hardware.
@@ -49,19 +59,19 @@ Both programs read the hardware through LibreHardwareMonitor and the PawnIO driv
 Recordings are plain CSV and also open in Excel.
 
 ## Requirements
-- Windows 10 or 11, 64-bit, and the **.NET 10 Desktop Runtime** (`winget install Microsoft.DotNet.DesktopRuntime.10`).
-- The **PawnIO** driver, the same one RogControl uses. LibreHardwareMonitor reads the CPU's registers and the motherboard's sensor chip through it, so CPU temperatures, core clocks, CPU power and motherboard fans and voltages need it. GPU, load, battery and drive sensors don't. If PawnIO is missing, MetricLens offers to install it with winget at start and in the Settings window (or run `winget install namazso.PawnIO`). The collector notices a new install within a minute, reopens the sensors and starts a new session file, so no restart is needed. If RogControl is already set up, PawnIO is already there.
+- Windows 10 or 11, 64-bit. .NET is included in the download, so there is nothing to install first.
+- The **PawnIO** driver, the same one RogControl uses. LibreHardwareMonitor reads the CPU's registers and the motherboard's sensor chip through it, so CPU temperatures, core clocks, CPU power and motherboard fans and voltages need it. GPU, load, battery and drive sensors don't. If PawnIO is missing, the setup installs it with winget (or run `winget install namazso.PawnIO`). The collector notices a new install within a minute, reopens the sensors and starts a new session file, so no restart is needed. If RogControl is already set up, PawnIO is already there.
 - Administrator rights. The service runs as SYSTEM, and the viewer asks for administrator rights so it can control the service and save its settings.
 
 ## Install
 1. Download `MetricLens.zip` from the Releases page and unzip it to **`C:\Program Files\MetricLens`**. The service runs with full system rights, so keep its program files where only administrators can change them. The viewer warns you when it is in a user folder.
-2. Start `MetricLens.exe`. If PawnIO is missing, let it install it. Then press **Settings…** and **Install service**. The collector starts right away and with every start of Windows after that.
+2. Start `MetricLens.exe`. The setup installs PawnIO and the collector service and asks where to keep the recordings. The collector starts right away and with every start of Windows after that.
 3. Use the PC or run a benchmark. Captures appear under **Recordings**, and **Live** follows the current session.
 
 To try the collector without installing the service, run `MetricLens.Collector.exe` in an administrator terminal. It collects until you press Ctrl+C.
 
 ## Updates
-MetricLens looks for a new release on GitHub once a day (or weekly, or never: **Settings… → Updates**). When one is out, an **Update to v…** button appears in the toolbar. The updater works like RogControl's:
+MetricLens looks for a new release on GitHub once a day (or weekly, or never: **Settings (gear) → Updates**). When one is out, an **Update to v…** button appears in the title bar. The updater works like RogControl's:
 1. It downloads `MetricLens.zip` and checks it against the release's `MetricLens.zip.sha256`. A release without a checksum is refused.
 2. It checks that the program folder holds only MetricLens, because the update replaces everything in it.
 3. MetricLens closes. A small script stops the collector service, so its session file closes properly, and keeps the old version in `<folder>.previous`. It then copies the new files and starts the service and the viewer again.
@@ -79,7 +89,7 @@ The download is staged in `%ProgramData%\MetricLens Update`, which only administ
 | `%ProgramData%\MetricLens\state.json`, `collector.log` | Collector status and log. |
 | `%APPDATA%\MetricLens\viewer.json` | The viewer's choices (shown sensors, colours, layout). |
 
-Old sessions are deleted after 30 days, or earlier when all sessions together take more than 4 GB. Captures are kept until you delete them. Both limits can be changed in the Settings window.
+Recordings go to the folder chosen in the setup (`%ProgramData%\MetricLens` unless you pick another), in `sessions`, `captures` and `kept`. Sessions are deleted after 30 days (or earlier when they take more than 4 GB together), captures after 90 days, and kept recordings never. All of this can be changed in Settings.
 
 ## Recording format
 ```

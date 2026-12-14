@@ -351,5 +351,16 @@
                 </Setter.Value>
             </Setter>
         </Style>
+
+        <!-- Right-click menus on the dark theme. -->
+        <Style TargetType='ContextMenu'>
+            <Setter Property='Background' Value='#2B2B2F'/>
+            <Setter Property='BorderBrush' Value='#454545'/>
+            <Setter Property='Foreground' Value='#E6E6E6'/>
+        </Style>
+        <Style TargetType='MenuItem'>
+            <Setter Property='Foreground' Value='#E6E6E6'/>
+            <Setter Property='Padding' Value='6,5'/>
+        </Style>
     </Application.Resources>
 </Application>

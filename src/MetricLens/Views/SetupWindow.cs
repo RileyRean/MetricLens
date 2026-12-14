@@ -1,0 +1,181 @@
+using System;
+using System.Globalization;
+using System.IO;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using MetricLens.Collector;
+using Microsoft.Win32;
+
+namespace MetricLens.Viewer
+{
+    // First start (and whenever something MetricLens needs is missing): installs the PawnIO driver and the collector
+    // service, so recording starts with every start of Windows without anything else to do, and asks where to keep the
+    // recordings and how long. Shown again from Settings ("Run setup").
+    public sealed class SetupWindow : Window
+    {
+        readonly MainWindow _main;
+        readonly CollectorSettings _s = CollectorSettings.Load();
+        readonly CheckBox _pawn = Ui.Check("Install the PawnIO driver (CPU temperatures, clocks and power)");
+        readonly CheckBox _service = Ui.Check("Record automatically from every start of Windows (install the collector service)");
+        readonly TextBlock _pawnState = Ui.Status();
+        readonly TextBlock _serviceState = Ui.Status();
+        readonly TextBox _folder = new TextBox { MinWidth = 380, VerticalContentAlignment = VerticalAlignment.Center };
+        readonly TextBlock _folderState = Ui.Status();
+        readonly TextBox _sessionDays = Ui.Number(), _captureDays = Ui.Number();
+        readonly TextBlock _status = new TextBlock { TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
+        readonly Button _go = Ui.Button("Set up");
+        readonly Button _later = Ui.Button("Not now");
+
+        public SetupWindow(MainWindow main)
+        {
+            _main = main;
+            Owner = main;
+            Title = "Set up MetricLens";
+            Width = 720;
+            SizeToContent = SizeToContent.Height;
+            ResizeMode = ResizeMode.NoResize;
+            WindowStartupLocation = WindowStartupLocation.CenterOwner;
+            Background = Ui.Page;
+
+            bool pawn = PawnIo.IsInstalled();
+            string svc = ServiceControl.State();
+            bool installed = svc != "not installed" && svc != "unknown";
+            _pawn.IsChecked = !pawn;
+            _pawn.IsEnabled = !pawn;
+            _pawnState.Text = pawn ? "Installed." : "Not installed: without it the CPU's temperatures, clocks and power cannot be read. GPU, load and battery sensors work without it. RogControl uses the same driver.";
+            _pawnState.Foreground = pawn ? Ui.Good : Ui.Warn;
+            _service.IsChecked = !installed;
+            _service.IsEnabled = !installed;
+            _serviceState.Text = installed ? "Installed (" + svc + ")." : "Not installed: nothing is recorded unless MetricLens's collector runs. It starts with Windows, before anyone signs in, and uses little CPU time.";
+            _serviceState.Foreground = installed ? Ui.Good : Ui.Warn;
+
+            _folder.Text = string.IsNullOrEmpty(_s.RecordingsFolder) ? Paths.Root : _s.RecordingsFolder;
+            _folder.TextChanged += (s, a) => CheckFolder();
+            var browse = Ui.Button("Browse…");
+            browse.Click += (s, a) =>
+            {
+                var dlg = new OpenFolderDialog { Title = "Where should MetricLens keep its recordings?" };
+                if (Directory.Exists(_folder.Text)) dlg.InitialDirectory = _folder.Text;
+                if (dlg.ShowDialog(this) == true) _folder.Text = dlg.FolderName;
+            };
+            _sessionDays.Text = _s.KeepSessionsDays.ToString(CultureInfo.InvariantCulture);
+            _captureDays.Text = _s.KeepCapturesDays.ToString(CultureInfo.InvariantCulture);
+
+            var page = new StackPanel { Margin = new Thickness(18, 14, 18, 6) };
+            page.Children.Add(new TextBlock { Text = "Record your PC from every start, compare any two moments", FontSize = 17, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
+            page.Children.Add(Ui.Note("MetricLens keeps a log of your sensors from every start of Windows, saves each benchmark run with the minute before and after, and lets you open any of them later to compare. Setting it up takes a minute."));
+            page.Children.Add(Ui.Card(Ui.Stack(Ui.Title("1. What MetricLens needs"), _pawn, _pawnState, _service, _serviceState)));
+            page.Children.Add(Ui.Card(Ui.Stack(
+                Ui.Title("2. Where to keep the recordings"),
+                Ui.Note("A folder on a local drive. Each day of recording takes tens of megabytes (Settings shows an estimate for your sensors)."),
+                Ui.Row(null, _folder, new Border { Width = 8 }, browse),
+                _folderState)));
+            page.Children.Add(Ui.Card(Ui.Stack(
+                Ui.Title("3. How long to keep them"),
+                Ui.Row("Delete everyday recordings after", _sessionDays, new TextBlock { Text = "days", VerticalAlignment = VerticalAlignment.Center }),
+                Ui.Row("Delete benchmark captures after", _captureDays, new TextBlock { Text = "days (0 = never)", VerticalAlignment = VerticalAlignment.Center }),
+                Ui.Note("Recordings you keep (right-click a recording, Keep) are never deleted: name them, for example 'Before repaste', to compare over months."))));
+
+            _go.Click += async (s, a) => await Run();
+            _later.Click += (s, a) =>
+            {
+                _main.Workspace.S.SetupDismissed = true;
+                _main.Workspace.S.Save();
+                Close();
+            };
+            var bar = new DockPanel { Margin = new Thickness(18, 4, 18, 14) };
+            var buttons = Ui.Buttons(_go, _later);
+            buttons.Margin = new Thickness(0);
+            DockPanel.SetDock(buttons, Dock.Right);
+            bar.Children.Add(buttons);
+            bar.Children.Add(_status);
+            var body = new DockPanel();
+            DockPanel.SetDock(bar, Dock.Bottom);
+            body.Children.Add(bar);
+            body.Children.Add(page);
+            Content = Chrome.Frame(this, "Set up MetricLens", null, false, body);
+            CheckFolder();
+        }
+
+        // Whether MetricLens should show this window at start: on the first start, and later while something it needs is
+        // missing, until the user said "Not now".
+        public static bool Needed(ViewerSettings v)
+        {
+            if (v.SetupDismissed) return false;
+            if (!v.SetupDone) return true;
+            string svc = ServiceControl.State();
+            return !PawnIo.IsInstalled() || svc == "not installed";
+        }
+
+        static bool IsDefault(string path)
+        {
+            return path.Length == 0 || string.Equals(path.TrimEnd('\\'), Paths.Root.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
+        }
+
+        bool CheckFolder()
+        {
+            string path = _folder.Text.Trim();
+            string why = "";
+            bool isDefault = IsDefault(path);
+            bool ok = isDefault || CollectorSettings.CheckRecordingsFolder(path, out why);
+            _folderState.Text = ok ? (isDefault ? "The standard folder (" + Paths.Root + ")." : "Recordings will be kept here.") : why;
+            _folderState.Foreground = ok ? Ui.Muted : Ui.Bad;
+            _go.IsEnabled = ok;
+            return ok;
+        }
+
+        async Task Run()
+        {
+            if (!CheckFolder()) return;
+            int sessions, captures;
+            if (!int.TryParse(_sessionDays.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out sessions) || sessions < 1 || sessions > 3650) { _status.Text = "Everyday recordings: 1 to 3650 days."; return; }
+            if (!int.TryParse(_captureDays.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out captures) || captures < 0 || captures > 3650) { _status.Text = "Captures: 0 to 3650 days."; return; }
+            _go.IsEnabled = false;
+            _later.IsEnabled = false;
+            try
+            {
+                // Settings first: the service reads them when it starts.
+                string path = _folder.Text.Trim();
+                _s.RecordingsFolder = IsDefault(path) ? "" : path;
+                _s.KeepSessionsDays = sessions;
+                _s.KeepCapturesDays = captures;
+                _s.Save();
+
+                if (_pawn.IsChecked == true && _pawn.IsEnabled)
+                {
+                    _status.Text = "Installing PawnIO with winget… (this can take a minute)";
+                    string msg = "";
+                    bool ok = await Task.Run(() => PawnIo.Install(out msg));
+                    _status.Text = msg;
+                    if (!ok) { MessageBox.Show(this, msg, "PawnIO driver", MessageBoxButton.OK, MessageBoxImage.Warning); }
+                }
+                if (_service.IsChecked == true && _service.IsEnabled)
+                {
+                    if (ServiceControl.InUserFolder() && MessageBox.Show(this,
+                            "MetricLens is in a folder of a user profile (" + AppContext.BaseDirectory + ").\n\nThe collector service runs with full system rights, so anyone who can change files in this folder could make it run their program. Move MetricLens to C:\\Program Files\\MetricLens first and run the setup from there.\n\nInstall the service from here anyway?",
+                            "Collector service", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
+                    {
+                        _status.Text = "The service was not installed. Move MetricLens to C:\\Program Files\\MetricLens and run the setup again (Settings, Run setup).";
+                        _go.IsEnabled = _later.IsEnabled = true;
+                        return;
+                    }
+                    _status.Text = "Installing the collector service…";
+                    string r = await Task.Run(() => ServiceControl.Install());
+                    _status.Text = r;
+                }
+                _main.Workspace.S.SetupDone = true;
+                _main.Workspace.S.SetupDismissed = false;
+                _main.Workspace.S.Save();
+                _main.Workspace.Say("MetricLens is set up. Recording starts with every start of Windows; benchmarks are captured on their own.");
+                Close();
+            }
+            catch (Exception ex)
+            {
+                Log.Error("Setup failed: " + ex);
+                _status.Text = "Setup failed: " + ex.Message;
+                _go.IsEnabled = _later.IsEnabled = true;
+            }
+        }
+    }
+}
