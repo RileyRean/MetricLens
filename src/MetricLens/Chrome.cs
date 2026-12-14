@@ -40,7 +40,8 @@ namespace MetricLens.Viewer
 
         // Makes the window frameless and returns its content: the title bar on top, body below.
         // right: controls shown before the caption buttons (they stay clickable inside the bar).
-        public static DockPanel Frame(Window w, string title, IEnumerable<UIElement> right, bool minMax, UIElement body)
+        // barBackground: RogControl's main window uses a see-through bar over its dotted backdrop; dialogs a plain one.
+        public static DockPanel Frame(Window w, string title, IEnumerable<UIElement> right, bool minMax, UIElement body, Brush barBackground = null)
         {
             WindowChrome.SetWindowChrome(w, new WindowChrome
             {
@@ -52,7 +53,7 @@ namespace MetricLens.Viewer
             });
             SetIcon(w);
 
-            var bar = new Grid { Height = BarHeight, Background = Ui.Br("#141414") };
+            var bar = new Grid { Height = BarHeight, Background = barBackground ?? Ui.Br("#141414") };
             bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 

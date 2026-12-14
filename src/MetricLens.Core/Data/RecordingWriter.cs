@@ -71,15 +71,18 @@ namespace MetricLens.Data
         public void Write(DateTime time, IList<float> values)
         {
             if (_closed) return;
+            // Formatted straight into the builder and the builder straight into the writer: no strings per value or per line
+            // (the same text as time.ToString(TimeFormat) and Csv.Num).
             _line.Clear();
-            _line.Append(time.ToString(TimeFormat, CultureInfo.InvariantCulture)).Append(',');
+            _line.Append(CultureInfo.InvariantCulture, $"{time:yyyy-MM-dd HH:mm:ss.fff}").Append(',');
             for (int i = 0; i < _columns; i++)
             {
                 _line.Append(',');
                 float v = i < values.Count ? values[i] : float.NaN;
-                if (!float.IsNaN(v) && !float.IsInfinity(v)) _line.Append(Csv.Num(v));
+                if (!float.IsNaN(v) && !float.IsInfinity(v)) _line.Append(CultureInfo.InvariantCulture, $"{v:0.###}");
             }
-            _w.WriteLine(_line.ToString());
+            _w.Write(_line);
+            _w.WriteLine();
             Samples++;
             Commit(false);
         }

@@ -4,11 +4,35 @@ What changed in each version, newest first. The text of a version can be copied 
 
 ## 0.0.2
 
+### Looks like RogControl
+- RogControl's design: the dotted background, its own title bar with minimize, maximize and close, and a **menu on the left** with group headings and a red bar on the chosen item. **Compare**, **Recordings** and **Sensors** are pages; the settings (Collector, Measuring, Recorded sensors, Benchmarks, Storage, Updates) are sections of one page, as in RogControl, instead of a separate window.
+- A **logo**: a lens over two compared graph lines, used for both programs, the window and the title bar.
+- The title bar shows what the collector does (green: recording; orange: capturing or needs attention) and the update button.
+- Compare has a toolbar in groups (Open, Live | layout, All, zoom | Marker, Capture | Save image), the compared runs on top and a status bar with the mouse controls.
+
+### Everything automatic
+- A short **setup** on the first start installs the PawnIO driver and the collector service, and asks where to keep recordings and for how long. It comes back while something is missing, until you choose Not now; **Run setup** (Collector) shows it again.
+- The download includes .NET: nothing has to be installed before MetricLens starts.
+- **How often to measure**: Light (2 s), Normal (1 s), Detailed (0.5 s) or Custom, with the disk space a day takes.
+
+### Easier graphs and recordings
+- Graphs are split by hardware: **CPU · Load**, **GPU · Temperatures**, **Drives · Load** and so on, instead of every "%" sensor in one graph. Legends use short names; eight lines get colours and the rest fold under **+N more**. Click a legend entry to hide its line; click a graph's title to fold it.
+- Quick ranges: **Benchmark**, 5 min, 30 min, 2 h, All.
+- Network filter layers (Npcap, WFP, QoS, Wi-Fi Direct) are not recorded and are hidden in older recordings.
+- **Recordings** page: day headings, kept recordings on top, select several and Compare, and a right-click menu with **Compare with the previous run** of the same benchmark, **Keep**, Rename, Show in folder and Delete.
+
 ### Values table and tooltip
 - **At the cursor** is a compact table: one line per sensor, a column per run, and a column per run B to D with the difference to A (▲ higher, ▼ lower). Numbers line up, with fixed decimals per kind of sensor.
 - A **tooltip next to the cursor** shows the sensors of the graph under the pointer for every run, with the differences to A.
 - **Visible range** is a Min / Avg / Max table: per sensor, a row per run and a "B vs A" row of differences (the average also in percent). It is worked out again only when the time shown changes, so long sessions stay smooth.
 - The **mouse wheel** over a graph zooms in and out at the pointer (Ctrl is no longer needed), and the visible range follows. Shift + wheel scrolls the page.
+
+### Storage
+- **Recordings folder**: sessions and captures can go to a folder you choose (for example on another drive) instead of `%ProgramData%\MetricLens`. Settings, state and the log stay in `%ProgramData%\MetricLens`. The folder must be a full path on a local drive, not a drive root, not in Windows or Program Files and not a user profile itself. When it changes, the collector closes the session file and starts a new one there. If the folder cannot be used, the collector records to `%ProgramData%\MetricLens` and says why. Recordings already made can be moved to the new folder.
+- **Kept recordings**: a recording you keep moves to `kept\` under a name you choose and is never deleted automatically, for comparisons over months. It can be renamed, or put back.
+- Captures are now deleted after **90 days** by default (0 keeps them until you delete them). This is the default for new settings; settings saved by 0.0.1 keep their value. Old recordings in `%ProgramData%\MetricLens` are still cleaned up after the folder changed.
+- The recordings list names captures by their benchmark, shows kept recordings by their name, and can find earlier runs of the same benchmark.
+- Lighter collector: the full sensor list (`sensors.json`) is refreshed every 10 minutes instead of every minute, and when the settings page opens; the commands folder is checked at most once a second; a poll no longer allocates per value.
 
 ### Fixed
 - Adding a second run to compare showed "Index was outside the bounds of the array". The values table was drawn before it had a column for the new run. It is now built first, and it rebuilds itself if it is ever asked to draw runs it was not built for.

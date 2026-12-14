@@ -30,6 +30,10 @@ namespace MetricLens
         IHardware _cpu;
         List<IHardware> _toUpdate = new List<IHardware>();
         bool _updateCpu;
+        // The columns of the last Select with their sensors looked up once, so a poll does no lookups by id.
+        IList<SensorInfo> _selected;
+        ISensor[] _selSensors = new ISensor[0];
+        string[] _selIds = new string[0];
 
         public List<SensorInfo> All { get; private set; } = new List<SensorInfo>();
 
@@ -147,20 +151,33 @@ namespace MetricLens
             }
             if (_updateCpu && _cpu != null && !hw.Contains(_cpu)) hw.Add(_cpu);
             _toUpdate = hw;
+            var sensors = new ISensor[columns.Count];
+            var ids = new string[columns.Count];
+            for (int i = 0; i < columns.Count; i++)
+            {
+                ids[i] = columns[i].Id;
+                ISensor s;
+                if (_byId.TryGetValue(ids[i], out s)) sensors[i] = s;
+            }
+            _selSensors = sensors;
+            _selIds = ids;
+            _selected = columns;
         }
 
         public void Read(IList<SensorInfo> columns, float[] into)
         {
             foreach (var h in _toUpdate)
                 try { h.Update(); } catch { }
+            bool cached = ReferenceEquals(columns, _selected) && _selIds.Length == columns.Count;
             for (int i = 0; i < columns.Count && i < into.Length; i++)
             {
-                string id = columns[i].Id;
+                string id = cached ? _selIds[i] : columns[i].Id;
                 float? v = null;
                 ISensor s;
-                if (id == ClockAvgId) v = Average();
+                if (cached && _selSensors[i] != null) v = _selSensors[i].Value;
+                else if (id == ClockAvgId) v = Average();
                 else if (id == ClockMaxId) v = Fastest();
-                else if (_byId.TryGetValue(id, out s)) v = s.Value;
+                else if (!cached && _byId.TryGetValue(id, out s)) v = s.Value;
                 into[i] = v.HasValue ? v.Value : float.NaN;
             }
         }

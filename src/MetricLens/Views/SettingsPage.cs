@@ -15,7 +15,7 @@ namespace MetricLens.Viewer
     // Sets up the collector: the service, how often it measures, which sensors it records, which programs count as
     // benchmarks, and how long recordings are kept. Saved to %ProgramData%\MetricLens\settings.json; the collector picks
     // the changes up at its next poll (a new session file starts when the recorded sensors change).
-    public sealed class SettingsWindow : Window
+    public sealed class SettingsPage : DockPanel
     {
         readonly CollectorSettings _s = CollectorSettings.Load();
         readonly SensorCatalog _cat = SensorCatalog.Load();
@@ -67,25 +67,75 @@ namespace MetricLens.Viewer
         readonly ComboBox _upEvery = new ComboBox { MinWidth = 130 };
         readonly TextBox _upRepo = new TextBox { MinWidth = 220 };
 
-        public SettingsWindow(MainWindow owner)
+        // Sections of the page, in order, for the left menu (RogControl's one-page layout: the menu jumps to a section and
+        // marks the one in view).
+        public readonly List<KeyValuePair<string, FrameworkElement>> Sections = new List<KeyValuePair<string, FrameworkElement>>();
+        public event Action<string> SectionInView;
+        readonly MainWindow _owner;
+        readonly StackPanel _page = new StackPanel { Margin = new Thickness(0, 0, 6, 24) };
+        readonly ScrollViewer _scroll;
+        readonly TextBox _folder = new TextBox { MinWidth = 380, VerticalContentAlignment = VerticalAlignment.Center };
+        readonly CheckBox _moveOld = Ui.Check("Move the recordings that are already there to the new folder");
+        readonly TextBlock _folderState = Ui.Status();
+        readonly string _folderAtStart;
+
+        void AddSection(string name, params UIElement[] cards)
+        {
+            var box = new StackPanel { Margin = new Thickness(18, 0, 18, 0) };
+            if (Sections.Count > 0) box.Children.Add(new Border { Height = 1, Background = Ui.Br("#2E2F36"), Margin = new Thickness(0, 22, 0, 0) });
+            box.Children.Add(new TextBlock { Text = name, FontSize = 20, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, Sections.Count > 0 ? 18 : 12, 0, 10) });
+            foreach (var c in cards) box.Children.Add(c);
+            _page.Children.Add(box);
+            Sections.Add(new KeyValuePair<string, FrameworkElement>(name, box));
+        }
+
+        public void ScrollTo(string name)
+        {
+            foreach (var kv in Sections)
+                if (kv.Key == name)
+                {
+                    _scroll.UpdateLayout();
+                    try { _scroll.ScrollToVerticalOffset(Math.Max(0, kv.Value.TransformToAncestor(_page).Transform(new Point(0, 0)).Y)); }
+                    catch { kv.Value.BringIntoView(); }
+                }
+        }
+
+        void OnScrolled()
+        {
+            string current = null;
+            try
+            {
+                if (_scroll.ScrollableHeight > 0 && _scroll.VerticalOffset >= _scroll.ScrollableHeight - 1) current = Sections.Last().Key;
+                else
+                    foreach (var kv in Sections)
+                    {
+                        if (kv.Value.TransformToAncestor(_page).Transform(new Point(0, 0)).Y <= _scroll.VerticalOffset + 60) current = kv.Key;
+                        else break;
+                    }
+            }
+            catch { }
+            var h = SectionInView;
+            if (current != null && h != null) h(current);
+        }
+
+        public SettingsPage(MainWindow owner)
         {
             _up = owner.Updater;
-            Owner = owner;
-            Title = "MetricLens settings";
-            Width = 820;
-            Height = 860;
-            WindowStartupLocation = WindowStartupLocation.CenterOwner;
-            Background = Ui.Page;
-
-            var page = new StackPanel { Margin = new Thickness(16) };
+            _owner = owner;
+            _scroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = _page, Focusable = false };
+            _scroll.ScrollChanged += (s, a) => { if (a.OriginalSource == _scroll) OnScrolled(); };
+            // The sensor list in this page should show the sensors as they are now: ask the collector for a fresh one.
+            try { CollectorCommand.Send(CollectorCommand.RefreshCatalog, ""); } catch { }
 
             // ---------- service ----------
+            var setup = Ui.Button("Run setup", "The first-start setup again: PawnIO, the collector service, the folder and how long recordings are kept.");
+            setup.Click += (s, a) => { new SetupWindow(_owner).ShowDialog(); _owner.ShowSettings(); };
             var folder = Ui.Button("Open data folder");
             var log = Ui.Button("Open log");
             _install.Click += (s, a) => Install();
             _remove.Click += (s, a) =>
             {
-                if (MessageBox.Show(this, "Remove the collector service? Nothing is recorded until you install it again. Recordings are kept.", "Remove service", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+                if (MessageBox.Show(Window.GetWindow(this), "Remove the collector service? Nothing is recorded until you install it again. Recordings are kept.", "Remove service", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
                 _status.Text = ServiceControl.Uninstall();
                 ShowState();
             };
@@ -98,11 +148,11 @@ namespace MetricLens.Viewer
             };
             folder.Click += (s, a) => Shell(Paths.Root);
             log.Click += (s, a) => Shell(Paths.CollectorLog);
-            page.Children.Add(Ui.Card(Ui.Stack(
-                Ui.Title("Collector"),
+            AddSection("Collector", Ui.Card(Ui.Stack(
+                Ui.Title("Service"),
                 Ui.Note("The collector is a Windows service: it starts with Windows, before anyone signs in, and writes every poll to a session file at once, so a crash or power loss loses at most the last couple of seconds. The next start marks such a file as ended unexpectedly."),
                 _state, _stateMore,
-                Ui.Buttons(_install, _remove, _start, _stop, folder, log),
+                Ui.Buttons(setup, _install, _remove, _start, _stop, folder, log),
                 Ui.Section("PawnIO driver"),
                 Ui.Note("LibreHardwareMonitor reads the CPU's registers and the motherboard's sensor chip through PawnIO, the driver RogControl uses too. CPU temperatures, core clocks, CPU power and motherboard fans and voltages need it; GPU, load, battery and drive sensors do not. Both programs can run at the same time."),
                 _pawn,
@@ -134,8 +184,8 @@ namespace MetricLens.Viewer
                 hw.Children.Add(cb);
             }
             _derived.IsChecked = _s.Derived;
-            page.Children.Add(Ui.Card(Ui.Stack(
-                Ui.Title("Measuring"),
+            AddSection("Measuring", Ui.Card(Ui.Stack(
+                Ui.Title("How often"),
                 Ui.Note("How often the collector reads the sensors. Each reading costs a little CPU time and disk space, so choose what you need: shorter intervals catch short spikes, longer ones keep the collector lighter."),
                 Ui.Segmented("poll", _light, _normal, _detailed, _custom),
                 _customRow,
@@ -152,7 +202,7 @@ namespace MetricLens.Viewer
             // ---------- sensors ----------
             _search.ToolTip = "Filter by name, hardware or type";
             _search.TextChanged += (s, a) => FillTree();
-            page.Children.Add(Ui.Card(Ui.Stack(
+            AddSection("Recorded sensors", Ui.Card(Ui.Stack(
                 Ui.Title("Sensors to record"),
                 Ui.Note("Sensors of the ticked types are recorded on their own, also on hardware added later. Below, switch single sensors on or off; those choices win over the types."),
                 _types,
@@ -168,7 +218,7 @@ namespace MetricLens.Viewer
             _post.Text = _s.PostRollSeconds.ToString(CultureInfo.InvariantCulture);
             _min.Text = _s.MinBenchmarkSeconds.ToString(CultureInfo.InvariantCulture);
             _rules.Text = RulesText(_s.Benchmarks);
-            page.Children.Add(Ui.Card(Ui.Stack(
+            AddSection("Benchmarks", Ui.Card(Ui.Stack(
                 Ui.Title("Benchmark captures"),
                 Ui.Note("When a listed program starts, the collector saves a capture: the time before it from memory, the run, and the time after it. The start and end are marked, and captures line up at the start when you compare them."),
                 _auto,
@@ -182,10 +232,30 @@ namespace MetricLens.Viewer
             _keepDays.Text = _s.KeepSessionsDays.ToString(CultureInfo.InvariantCulture);
             _maxMb.Text = _s.MaxSessionsMB.ToString(CultureInfo.InvariantCulture);
             _keepCaps.Text = _s.KeepCapturesDays.ToString(CultureInfo.InvariantCulture);
-            page.Children.Add(Ui.Card(Ui.Stack(
-                Ui.Title("Keeping recordings"),
-                Ui.Row("Delete sessions older than", _keepDays, new TextBlock { Text = "days, and the oldest while all sessions take more than", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) }, _maxMb, new TextBlock { Text = "MB", VerticalAlignment = VerticalAlignment.Center }),
-                Ui.Row("Delete captures older than", _keepCaps, new TextBlock { Text = "days (0 = never)", Foreground = Ui.Muted, VerticalAlignment = VerticalAlignment.Center }))));
+            _folderAtStart = string.IsNullOrEmpty(_s.RecordingsFolder) ? Paths.Root : _s.RecordingsFolder;
+            _folder.Text = _folderAtStart;
+            _folder.TextChanged += (s, a) => CheckFolder();
+            _moveOld.IsChecked = true;
+            var browse = Ui.Button("Browse…");
+            browse.Click += (s, a) =>
+            {
+                var dlg = new Microsoft.Win32.OpenFolderDialog { Title = "Where should MetricLens keep its recordings?" };
+                if (Directory.Exists(_folder.Text)) dlg.InitialDirectory = _folder.Text;
+                if (dlg.ShowDialog(Window.GetWindow(this)) == true) _folder.Text = dlg.FolderName;
+            };
+            AddSection("Storage",
+                Ui.Card(Ui.Stack(
+                    Ui.Title("Folder"),
+                    Ui.Note("Where the collector writes sessions, captures and kept recordings (in subfolders sessions, captures and kept). A folder on a local drive."),
+                    Ui.Row(null, _folder, new Border { Width = 8 }, browse),
+                    _folderState,
+                    _moveOld)),
+                Ui.Card(Ui.Stack(
+                    Ui.Title("Automatic clean-up"),
+                    Ui.Row("Delete sessions older than", _keepDays, new TextBlock { Text = "days, and the oldest while all sessions take more than", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) }, _maxMb, new TextBlock { Text = "MB", VerticalAlignment = VerticalAlignment.Center }),
+                    Ui.Row("Delete captures older than", _keepCaps, new TextBlock { Text = "days (0 = never)", Foreground = Ui.Muted, VerticalAlignment = VerticalAlignment.Center }),
+                    Ui.Note("Recordings you keep (Recordings page, right-click, Keep) are never deleted, so you can compare against them months later."))));
+            CheckFolder();
 
             // ---------- updates ----------
             var vs = owner.Workspace.S;
@@ -202,37 +272,34 @@ namespace MetricLens.Viewer
                 try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); } catch { }
             };
             _up.Changed += ShowUpdate;
-            Closed += (s, a) => _up.Changed -= ShowUpdate;
-            page.Children.Add(Ui.Card(Ui.Stack(
-                Ui.Title("Updates", _upCheck, _upInstall, _upPage),
+            Unloaded += (s, a) => _up.Changed -= ShowUpdate;
+            AddSection("Updates", Ui.Card(Ui.Stack(
+                Ui.Title("This version", _upCheck, _upInstall, _upPage),
                 Ui.Note("MetricLens " + Updater.CurrentText + ". An update downloads the release and checks its checksum, closes MetricLens, stops the collector for a few seconds (its file is closed properly), keeps the current version in " + AppContext.BaseDirectory.TrimEnd('\\') + ".previous, and starts both again."),
                 Ui.Row("Look for updates", _upEvery),
                 _upState,
                 Ui.Advanced(Ui.Row("Repository", _upRepo), "Where updates come from"))));
             ShowUpdate();
 
-            var save = Ui.Button("Save");
-            var close = Ui.Button("Close");
+            var save = Ui.Button("Save changes");
             save.Click += (s, a) => Save();
-            close.Click += (s, a) => Close();
-            var bar = new DockPanel { Margin = new Thickness(16, 8, 16, 12) };
-            var buttons = Ui.Buttons(save, close);
+            var bar = new DockPanel { Margin = new Thickness(18, 8, 18, 10) };
+            var buttons = Ui.Buttons(save);
             buttons.Margin = new Thickness(0);
             DockPanel.SetDock(buttons, Dock.Right);
             bar.Children.Add(buttons);
             bar.Children.Add(_status);
             _status.VerticalAlignment = VerticalAlignment.Center;
 
-            var root = new DockPanel();
-            DockPanel.SetDock(bar, Dock.Bottom);
-            root.Children.Add(bar);
-            root.Children.Add(new ScrollViewer { Content = page, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
-            Content = Chrome.Frame(this, "Settings", null, false, root);
+            var barBox = new Border { Child = bar, Background = Ui.Br("#C0141416"), BorderBrush = Ui.Br("#2E2F36"), BorderThickness = new Thickness(0, 1, 0, 0) };
+            SetDock(barBox, Dock.Bottom);
+            Children.Add(barBox);
+            Children.Add(_scroll);
             ShowEstimate();
 
             _timer.Tick += (s, a) => ShowState();
             _timer.Start();
-            Closed += (s, a) => _timer.Stop();
+            Unloaded += (s, a) => _timer.Stop();
             ShowState();
         }
 
@@ -253,6 +320,19 @@ namespace MetricLens.Viewer
             double perDay = (24.0 + cols * 6.0) * (86400000.0 / ms);
             string size = perDay >= 1024 * 1024 * 1024 ? (perDay / 1024 / 1024 / 1024).ToString("0.0") + " GB" : (perDay / 1024 / 1024).ToString("0") + " MB";
             _estimate.Text = "About " + size + " a day of recordings for " + cols + " sensors" + (_cat == null ? " (estimate; the sensor list is not known yet)" : "") + ".";
+        }
+
+        bool CheckFolder()
+        {
+            string path = _folder.Text.Trim();
+            string why = "";
+            bool isDefault = path.Length == 0 || Paths.SameFolder(path, Paths.Root);
+            bool ok = isDefault || CollectorSettings.CheckRecordingsFolder(path, out why);
+            bool changed = !Paths.SameFolder(path.Length == 0 ? Paths.Root : path, _folderAtStart);
+            _folderState.Text = !ok ? why : isDefault ? "The standard folder (" + Paths.Root + ")." : changed ? "New recordings will go here once you save." : "Recordings are kept here.";
+            _folderState.Foreground = ok ? Ui.Muted : Ui.Bad;
+            _moveOld.Visibility = ok && changed ? Visibility.Visible : Visibility.Collapsed;
+            return ok;
         }
 
         bool GetHw(string key) { return (bool)typeof(CollectorSettings).GetProperty(key).GetValue(_s); }
@@ -296,7 +376,7 @@ namespace MetricLens.Viewer
         {
             if (ServiceControl.InUserFolder())
             {
-                var r = MessageBox.Show(this,
+                var r = MessageBox.Show(Window.GetWindow(this),
                     "MetricLens is in a folder of a user profile (" + AppContext.BaseDirectory + ").\n\n" +
                     "The service runs with full system rights, so anyone who can change files in this folder could make it run their program. " +
                     "Move MetricLens to C:\\Program Files\\MetricLens first and install from there.\n\nInstall from here anyway?",
@@ -439,10 +519,26 @@ namespace MetricLens.Viewer
             _s.KeepSessionsDays = days;
             _s.MaxSessionsMB = mb;
             _s.KeepCapturesDays = caps;
+            if (!CheckFolder()) { _status.Text = "Choose another folder for the recordings: " + _folderState.Text; return; }
+            string folder = _folder.Text.Trim();
+            string oldBase = Paths.RecordingsBase(_s);
+            _s.RecordingsFolder = folder.Length == 0 || Paths.SameFolder(folder, Paths.Root) ? "" : folder;
+            string newBase = Paths.RecordingsBase(_s);
+            bool move = !Paths.SameFolder(oldBase, newBase) && _moveOld.IsChecked == true;
             try
             {
                 _s.Save();
                 _status.Text = "Saved. The collector uses the new settings within a poll" + (ServiceControl.State() == "running" ? "." : " once it runs.");
+                if (move)
+                {
+                    // The files the collector is writing stay where they are; it starts new ones in the new folder.
+                    var st = CollectorState.Load();
+                    var skip = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    if (st != null && st.IsAlive()) { skip.Add(st.SessionPath ?? ""); skip.Add(st.CapturePath ?? ""); }
+                    string error;
+                    int moved = Library.MoveAll(oldBase, newBase, skip, out error);
+                    _status.Text += " Moved " + moved + " recordings to " + newBase + "." + (string.IsNullOrEmpty(error) ? "" : " " + error);
+                }
             }
             catch (UnauthorizedAccessException) { _status.Text = "Not saved: MetricLens needs to run as administrator to change the collector's settings."; }
             catch (Exception ex) { _status.Text = "Not saved: " + ex.Message; }

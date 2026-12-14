@@ -17,19 +17,8 @@ namespace MetricLens.Viewer
             w.Show();
             // Files given on the command line (or dropped on the program) open as runs.
             foreach (var f in e.Args.Where(a => !a.StartsWith("-")).Take(4)) w.Workspace.OpenFile(f);
-            w.Dispatcher.BeginInvoke(new Action(() => AskPawnIo(w)), DispatcherPriority.ApplicationIdle);
-        }
-
-        // Like RogControl's PawnIoCheck: without the driver there are no CPU temperatures, clocks or power.
-        static void AskPawnIo(MainWindow w)
-        {
-            if (PawnIo.IsInstalled() || w.Workspace.S.PawnIoDeclined) return;
-            var r = MessageBox.Show(w,
-                "MetricLens reads the CPU through the PawnIO driver (the same driver RogControl uses). It is not installed, so CPU temperatures, core clocks, CPU power and motherboard sensors cannot be recorded. GPU, load and battery sensors work without it.\n\n" +
-                "Install PawnIO now with winget?\n\nYes = install now\nNo = not now, and do not ask at start again (the Settings window still offers it)",
-                "PawnIO driver", MessageBoxButton.YesNo, MessageBoxImage.Question);
-            if (r == MessageBoxResult.Yes) InstallPawnIo(w, null);
-            else { w.Workspace.S.PawnIoDeclined = true; w.Workspace.S.Save(); }
+            // First start, or something MetricLens needs is missing (PawnIO, the collector service): the setup window.
+            w.Dispatcher.BeginInvoke(new Action(() => { if (SetupWindow.Needed(w.Workspace.S)) new SetupWindow(w).ShowDialog(); }), DispatcherPriority.ApplicationIdle);
         }
 
         // Runs winget off the UI thread and reports in the status line (and to done, for the Settings window).

@@ -18,8 +18,9 @@ namespace MetricLens.Viewer
         public double Height { get; set; } = 900;
         public bool Maximized { get; set; } = false;
         public string LastFolder { get; set; } = "";
-        // "No" to installing PawnIO at start: the viewer does not ask again (the Settings window still offers it).
-        public bool PawnIoDeclined { get; set; } = false;
+        // The first-run setup finished, or the user chose "Not now" (then it is not shown at start again).
+        public bool SetupDone { get; set; } = false;
+        public bool SetupDismissed { get; set; } = false;
 
         // Updates: how often to look for a new release (daily, weekly or off), when it last looked, and where.
         public string UpdateCheck { get; set; } = "daily";
