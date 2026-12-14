@@ -78,6 +78,7 @@ namespace MetricLens.Viewer
                 Window(r, out i0, out i1);
                 foreach (var s in _g.Series)
                 {
+                    if (!_ws.Visible(s)) continue;
                     var d = r.Rec.Get(s.Id);
                     if (d == null) continue;
                     for (int i = i0; i <= i1 && i < d.Values.Count; i++)
@@ -121,7 +122,7 @@ namespace MetricLens.Viewer
             bool overlay = _only == null && _ws.Runs.Count > 1;
             // Highlighted series last, on top.
             foreach (var r in DrawRuns)
-                foreach (var s in _g.Series.OrderBy(x => x.Id == _ws.Highlight ? 1 : 0))
+                foreach (var s in _g.Series.Where(_ws.Visible).OrderBy(x => x.Id == _ws.Highlight ? 1 : 0))
                     DrawLine(dc, r, s, Y, overlay);
             dc.Pop();
             DrawOverlay(dc, pw, ph, h, Y);
@@ -139,7 +140,8 @@ namespace MetricLens.Viewer
             if (!_hovered || _selecting || _panning || !cur.HasValue || cur.Value < _ws.XMin || cur.Value > _ws.XMax) return;
             var runs = _ws.Runs;
             int n = runs.Count;
-            if (n == 0 || _g.Series.Count == 0) return;
+            var list = _g.Series.Where(_ws.Visible).ToList();
+            if (n == 0 || list.Count == 0) return;
             double t = cur.Value;
             const double pad = 7, gap = 12, lineH = 15, sw = 9;
 
@@ -153,13 +155,13 @@ namespace MetricLens.Viewer
                 for (int i = 1; i < n; i++) header[n + i] = Text(runs[i].Letter + "−" + runs[0].Letter, Ui.Muted, 11);
             }
             int fit = Math.Max(1, (int)((h - 4 - pad * 2) / lineH) - 1);
-            var shown = _g.Series.Take(_g.Series.Count > fit ? fit - 1 : fit).ToList();
-            int more = _g.Series.Count - shown.Count;
+            var shown = list.Take(list.Count > fit ? fit - 1 : fit).ToList();
+            int more = list.Count - shown.Count;
             var rows = new List<FormattedText[]>();
             foreach (var s in shown)
             {
                 var cells = new FormattedText[cols];
-                var name = Text(s.Name, Ui.Text, 11);
+                var name = Text(_g.Label(s), Ui.Text, 11);
                 name.MaxTextWidth = 150;
                 name.MaxLineCount = 1;
                 name.Trimming = TextTrimming.CharacterEllipsis;
@@ -244,6 +246,7 @@ namespace MetricLens.Viewer
             foreach (var r in DrawRuns)
                 foreach (var s in _g.Series)
                 {
+                    if (!_ws.Visible(s)) continue;
                     int i;
                     double v = Workspace.ValueAt(r, s, cur.Value, out i);
                     if (double.IsNaN(v)) continue;

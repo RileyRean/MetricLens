@@ -137,11 +137,11 @@ namespace MetricLens.Viewer
             Put(g, band, row, 0, span);
         }
 
-        UIElement SensorLabel(SeriesInfo s, double maxWidth)
+        UIElement SensorLabel(SeriesInfo s, string label, double maxWidth)
         {
             var p = new StackPanel { Orientation = Orientation.Horizontal, IsHitTestVisible = false, Margin = new Thickness(2, 2, 0, 2) };
             p.Children.Add(new Rectangle { Width = 10, Height = 10, RadiusX = 2, RadiusY = 2, Fill = _ws.ColorOf(s.Id), Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center });
-            p.Children.Add(new TextBlock { Text = s.Name, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = maxWidth, VerticalAlignment = VerticalAlignment.Center });
+            p.Children.Add(new TextBlock { Text = label, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = maxWidth, VerticalAlignment = VerticalAlignment.Center });
             return p;
         }
 
@@ -186,7 +186,7 @@ namespace MetricLens.Viewer
                 {
                     int r = AddRow(g);
                     HoverBand(g, r, cols, s.Id);
-                    Put(g, SensorLabel(s, 170), r, 0);
+                    Put(g, SensorLabel(s, grp.Label(s), 170), r, 0);
                     var row = new CursorRow { S = s, G = grp, Values = new TextBlock[n], Deltas = new TextBlock[Math.Max(0, n - 1)] };
                     for (int i = 0; i < n; i++) row.Values[i] = Put(g, Cell(), r, 1 + i);
                     for (int i = 1; i < n; i++) row.Deltas[i - 1] = Put(g, Cell(true), r, n + i);
@@ -230,7 +230,7 @@ namespace MetricLens.Viewer
                     band.MouseLeave += (a, b) => { band.Background = Brushes.Transparent; _ws.SetHighlight(null); };
                     Grid.SetRowSpan(band, last - nameRow + 1);
                     Put(g, band, nameRow, 0, 4);
-                    Put(g, SensorLabel(s, 230), nameRow, 0, 4);
+                    Put(g, SensorLabel(s, grp.Label(s), 230), nameRow, 0, 4);
                     for (int i = 0; i < n; i++)
                     {
                         int r = AddRow(g);

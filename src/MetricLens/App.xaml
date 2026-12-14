@@ -269,5 +269,87 @@
             <Setter Property='Foreground' Value='#E6E6E6'/>
             <Setter Property='BorderBrush' Value='#454545'/>
         </Style>
+
+        <!-- Title bar buttons, as in RogControl's MainWindow.xaml: Segoe MDL2 glyphs, 46 x 44, red close. -->
+        <Style x:Key='CaptionBtn' TargetType='Button'>
+            <Setter Property='Width' Value='46'/>
+            <Setter Property='Height' Value='44'/>
+            <Setter Property='Margin' Value='0'/>
+            <Setter Property='Padding' Value='0'/>
+            <Setter Property='Foreground' Value='#F0F0F0'/>
+            <Setter Property='FontFamily' Value='Segoe MDL2 Assets'/>
+            <Setter Property='FontSize' Value='10'/>
+            <Setter Property='Template'>
+                <Setter.Value>
+                    <ControlTemplate TargetType='Button'>
+                        <Border x:Name='Bg' Background='Transparent'>
+                            <ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center'/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='Bg' Property='Background' Value='#33FFFFFF'/></Trigger>
+                            <Trigger Property='IsPressed' Value='True'><Setter TargetName='Bg' Property='Background' Value='#22FFFFFF'/></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key='CaptionClose' TargetType='Button' BasedOn='{StaticResource CaptionBtn}'>
+            <Setter Property='Template'>
+                <Setter.Value>
+                    <ControlTemplate TargetType='Button'>
+                        <Border x:Name='Bg' Background='Transparent'>
+                            <ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center'/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='Bg' Property='Background' Value='#E81123'/></Trigger>
+                            <Trigger Property='IsPressed' Value='True'><Setter TargetName='Bg' Property='Background' Value='#B50E1C'/></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <!-- Flat toolbar button (icon and text); the background shows on hover only. -->
+        <Style x:Key='Tool' TargetType='Button'>
+            <Setter Property='Foreground' Value='#E6E6E6'/>
+            <Setter Property='Cursor' Value='Hand'/>
+            <Setter Property='Margin' Value='0,0,2,0'/>
+            <Setter Property='Template'>
+                <Setter.Value>
+                    <ControlTemplate TargetType='Button'>
+                        <Border x:Name='B' Background='Transparent' CornerRadius='5' Padding='9,6'>
+                            <ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center'/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='B' Property='Background' Value='#2E2F36'/></Trigger>
+                            <Trigger Property='IsPressed' Value='True'><Setter TargetName='B' Property='Background' Value='#3A3C46'/></Trigger>
+                            <Trigger Property='IsEnabled' Value='False'><Setter Property='Opacity' Value='0.4'/></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <!-- One option of a segmented switch (Ui.Segmented): the chosen one is filled with the accent. -->
+        <Style x:Key='Segment' TargetType='RadioButton'>
+            <Setter Property='Foreground' Value='#D8D8D8'/>
+            <Setter Property='Cursor' Value='Hand'/>
+            <Setter Property='Margin' Value='0'/>
+            <Setter Property='FocusVisualStyle' Value='{x:Null}'/>
+            <Setter Property='Template'>
+                <Setter.Value>
+                    <ControlTemplate TargetType='RadioButton'>
+                        <Border x:Name='B' Background='Transparent' CornerRadius='4' Padding='11,4'>
+                            <ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center'/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='B' Property='Background' Value='#2E2F36'/></Trigger>
+                            <Trigger Property='IsChecked' Value='True'>
+                                <Setter TargetName='B' Property='Background' Value='#3A5FCD'/>
+                                <Setter Property='Foreground' Value='#FFFFFF'/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </Application.Resources>
 </Application>

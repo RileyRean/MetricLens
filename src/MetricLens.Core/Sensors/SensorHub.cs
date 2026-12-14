@@ -76,6 +76,8 @@ namespace MetricLens
             _cpu = null;
             foreach (var h in Walk(_pc.Hardware))
             {
+                // Packet-capture, firewall and QoS layers of a network adapter are listed as adapters of their own.
+                if (h.HardwareType == HardwareType.Network && Units.IsFilterAdapter(h.Name)) continue;
                 if (h.HardwareType == HardwareType.Cpu && _cpu == null) _cpu = h;
                 foreach (var s in h.Sensors)
                 {

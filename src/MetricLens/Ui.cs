@@ -116,6 +116,42 @@ namespace MetricLens.Viewer
             return b;
         }
 
+        // Segoe MDL2 glyphs used in the toolbar.
+        public const string GlyphOpen = "\uE8E5", GlyphLive = "\uE768", GlyphFit = "\uE9A6", GlyphZoomOut = "\uE71F",
+            GlyphMarker = "\uE7C1", GlyphRecord = "\uE7C8", GlyphStop = "\uE71A", GlyphImage = "\uE722", GlyphSettings = "\uE713",
+            GlyphUpdate = "\uE896";
+
+        // A flat toolbar button with an icon and an optional text.
+        public static Button Tool(string glyph, string text, string tip)
+        {
+            var b = new Button { Style = (Style)Application.Current.FindResource("Tool"), ToolTip = tip };
+            SetTool(b, glyph, text);
+            return b;
+        }
+
+        public static void SetTool(Button b, string glyph, string text)
+        {
+            var p = new StackPanel { Orientation = Orientation.Horizontal };
+            p.Children.Add(new TextBlock { Text = glyph, FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 13, VerticalAlignment = VerticalAlignment.Center });
+            if (!string.IsNullOrEmpty(text)) p.Children.Add(new TextBlock { Text = text, Margin = new Thickness(7, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
+            b.Content = p;
+        }
+
+        // A thin vertical line between groups of toolbar buttons.
+        public static UIElement Divider()
+        {
+            return new Border { Width = 1, Height = 22, Background = Br("#34353C"), Margin = new Thickness(10, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center };
+        }
+
+        // Options of which exactly one is chosen, side by side in one rounded box (layouts, modes, tabs).
+        public static Border Segmented(string group, params RadioButton[] options)
+        {
+            var row = new StackPanel { Orientation = Orientation.Horizontal };
+            var style = (Style)Application.Current.FindResource("Segment");
+            foreach (var o in options) { o.GroupName = group; o.Style = style; row.Children.Add(o); }
+            return new Border { Child = row, Background = Br("#1E1F24"), BorderBrush = Br("#34353C"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6), Padding = new Thickness(2), VerticalAlignment = VerticalAlignment.Center };
+        }
+
         public static Expander Advanced(UIElement content, string header = "Advanced settings", bool open = false)
         {
             return new Expander

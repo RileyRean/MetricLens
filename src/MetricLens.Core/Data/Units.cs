@@ -43,6 +43,69 @@ namespace MetricLens.Data
             return i < 0 ? Order.Length : i;
         }
 
+        // ---------- hardware ----------
+
+        // The kind of hardware a series belongs to, so graphs and lists can keep CPU, each GPU, memory, drives and
+        // network apart instead of mixing every "%" sensor in one graph. From LibreHardwareMonitor's id
+        // ("/amdcpu/0/load/1", "/gpu-nvidia/0/...", "/nvme/0/...", "/nic/{guid}/..."), else from the names (imports).
+        public const string Cpu = "CPU", Gpu = "GPU", Memory = "Memory", Storage = "Drives", Network = "Network",
+            Battery = "Battery", Board = "Motherboard", Other = "Other";
+        static readonly string[] CategoryOrder = { Cpu, Gpu, Memory, Storage, Network, Battery, Board, Other };
+
+        public static string Category(SeriesInfo s)
+        {
+            string id = (s.Id ?? "").ToLowerInvariant();
+            if (id.StartsWith("/"))
+            {
+                string seg = id.Split(new[] { '/' }, StringSplitOptions.RemoveEmptyEntries)[0];
+                if (seg == "derived") return id.Contains("/cpu/") ? Cpu : Other;
+                if (seg.Contains("cpu")) return Cpu;
+                if (seg.Contains("gpu")) return Gpu;
+                if (seg == "ram" || seg.Contains("memory") || seg == "vram") return Memory;
+                if (seg.Contains("nvme") || seg.Contains("hdd") || seg.Contains("ssd") || seg.Contains("ata") || seg.Contains("storage") || seg.Contains("scsi") || seg.Contains("usb") && s.Type == "Data") return Storage;
+                if (seg.Contains("nic") || seg.Contains("network")) return Network;
+                if (seg.Contains("battery")) return Battery;
+                if (seg.Contains("lpc") || seg.Contains("motherboard") || seg.Contains("mainboard") || seg.Contains("superio") || seg == "ec" || seg.Contains("embedded")) return Board;
+                return Other;
+            }
+            if (id.StartsWith("rog:"))
+            {
+                string c = id.Substring(4);
+                if (c.StartsWith("cpu") || c.StartsWith("core")) return Cpu;
+                if (c.StartsWith("gpu")) return Gpu;
+                if (c.StartsWith("battery")) return Battery;
+                return Other;
+            }
+            string n = ((s.Hardware ?? "") + " " + (s.Name ?? "")).ToLowerInvariant();
+            if (n.Contains("gpu")) return Gpu;
+            if (n.Contains("cpu") || n.Contains("core") || n.Contains("tctl") || n.Contains("ccd")) return Cpu;
+            if (n.Contains("memory") || n.Contains("dimm") || n.Contains(" ram")) return Memory;
+            if (n.Contains("drive") || n.Contains("ssd") || n.Contains("nvme") || n.Contains("disk")) return Storage;
+            if (n.Contains("battery") || n.Contains("charge")) return Battery;
+            return Other;
+        }
+
+        public static int CategoryRank(string category)
+        {
+            int i = Array.IndexOf(CategoryOrder, category);
+            return i < 0 ? CategoryOrder.Length : i;
+        }
+
+        // Network "adapters" Windows lists that are only filter or virtual layers of a real adapter (packet capture,
+        // firewall, QoS, Wi-Fi Direct): they repeat the real adapter's numbers or stay at zero.
+        static readonly string[] FilterAdapters =
+        {
+            "npcap packet driver", "npcap loopback", "-wfp ", "wfp 802.3", "wfp native", "qos packet scheduler",
+            "native wifi filter", "kernel debugger", "local area connection*", "virtualbox ndis", "lightweight filter"
+        };
+
+        public static bool IsFilterAdapter(string hardware)
+        {
+            string h = (hardware ?? "").ToLowerInvariant();
+            foreach (var f in FilterAdapters) if (h.Contains(f)) return true;
+            return false;
+        }
+
         public static string GroupTitle(string type, string unit)
         {
             string n;

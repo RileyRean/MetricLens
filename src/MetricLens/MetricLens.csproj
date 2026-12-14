@@ -8,7 +8,13 @@
     <RootNamespace>MetricLens.Viewer</RootNamespace>
     <AssemblyName>MetricLens</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- The logo: exe icon (Explorer, taskbar), window icon and title bar. Drawn by tools/make-logo.py. -->
+    <ApplicationIcon>..\..\assets\MetricLens.ico</ApplicationIcon>
   </PropertyGroup>
+  <ItemGroup>
+    <Resource Include="..\..\assets\MetricLens.ico" Link="Assets\MetricLens.ico" />
+    <Resource Include="..\..\assets\logo-256.png" Link="Assets\logo-256.png" />
+  </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../MetricLens.Core/MetricLens.Core.csproj" />
   </ItemGroup>

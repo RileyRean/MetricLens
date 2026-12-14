@@ -47,13 +47,70 @@ namespace MetricLens.Viewer
         }
     }
 
+    // One graph: the sensors of one kind of hardware (CPU, one GPU, memory, drives, network, ...) with one type and unit,
+    // so a graph never mixes CPU threads with GPU engines and drive activity, and never has two y axes.
     public sealed class Group
     {
         public string Key = "";
         public string Title = "";
+        public string Category = "";
+        public string Hardware = "";
         public string Type = "";
         public string Unit = "";
         public readonly List<SeriesInfo> Series = new List<SeriesInfo>();
+        // Short names inside this graph: the hardware is in the title, so only the sensor's name, with the hardware added
+        // only where the graph holds several devices (drives, network adapters), and a number where names repeat.
+        public readonly Dictionary<string, string> Labels = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+        public string Label(SeriesInfo s)
+        {
+            string l;
+            return Labels.TryGetValue(s.Id, out l) ? l : s.Name;
+        }
+
+        static string KeyOf(SeriesInfo s, out string category, out string hardware)
+        {
+            category = Units.Category(s);
+            // Every GPU gets its own graphs (an integrated and a dedicated GPU are not one device).
+            hardware = category == Units.Gpu ? s.Hardware : "";
+            return category + "|" + hardware + "|" + s.Type + "|" + s.Unit;
+        }
+
+        // Sorts series into graphs: CPU first, then each GPU, memory, drives, network, ...; within one, by type.
+        public static List<Group> Build(IEnumerable<SeriesInfo> series)
+        {
+            var map = new Dictionary<string, Group>();
+            foreach (var s in series)
+            {
+                string cat, hw;
+                string key = KeyOf(s, out cat, out hw);
+                Group g;
+                if (!map.TryGetValue(key, out g))
+                {
+                    string prefix = cat == Units.Gpu && hw.Length > 0 ? hw : cat == Units.Other ? "" : cat;
+                    map[key] = g = new Group
+                    {
+                        Key = key, Category = cat, Hardware = hw, Type = s.Type, Unit = s.Unit,
+                        Title = (prefix.Length > 0 ? prefix + "  ·  " : "") + Units.GroupTitle(s.Type, s.Unit)
+                    };
+                }
+                g.Series.Add(s);
+            }
+            var list = map.Values.OrderBy(g => Units.CategoryRank(g.Category)).ThenBy(g => g.Hardware).ThenBy(g => Units.Rank(g.Type)).ThenBy(g => g.Title).ToList();
+            foreach (var g in list)
+            {
+                bool devices = g.Series.Select(x => x.Hardware).Distinct(StringComparer.OrdinalIgnoreCase).Count() > 1;
+                var seen = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+                foreach (var s in g.Series)
+                {
+                    string label = devices && s.Hardware.Length > 0 ? s.Hardware + " · " + s.Name : s.Name;
+                    int n;
+                    seen[label] = n = (seen.TryGetValue(label, out n) ? n : 0) + 1;
+                    g.Labels[s.Id] = n > 1 ? label + " (" + n + ")" : label;
+                }
+            }
+            return list;
+        }
     }
 
     // Everything the charts, the readout and the side panels share: runs, the shown series, the time window and the cursor.
@@ -76,6 +133,54 @@ namespace MetricLens.Viewer
         // The series under the pointer in the readout: drawn on top, the others faded.
         public string Highlight;
         public bool Follow = true;
+        // Lines switched off by a click on their legend entry (still listed, not drawn; for this session only).
+        public readonly HashSet<string> Hidden = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        public bool Visible(SeriesInfo s) { return !Hidden.Contains(s.Id); }
+
+        public void ToggleHidden(string id)
+        {
+            if (!Hidden.Remove(id)) Hidden.Add(id);
+            FireRebuild();
+        }
+
+        // ---------- quick time ranges ----------
+
+        // From the earliest benchmark start to the latest benchmark end of the runs (view time), with a little room.
+        public bool BenchmarkSpan(out double a, out double b)
+        {
+            a = double.MaxValue; b = double.MinValue;
+            foreach (var r in Runs)
+            {
+                var start = r.Rec.Markers.FirstOrDefault(m => m.Kind == MarkerKind.Start);
+                if (start == null) continue;
+                var end = r.Rec.Markers.LastOrDefault(m => m.Kind == MarkerKind.End && m.T >= start.T);
+                a = Math.Min(a, r.ToView(start.T));
+                b = Math.Max(b, r.ToView(end != null ? end.T : r.Rec.Duration));
+            }
+            if (a == double.MaxValue) return false;
+            double pad = Math.Max(5, (b - a) * 0.04);
+            a -= pad; b += pad;
+            return true;
+        }
+
+        public void ShowBenchmark()
+        {
+            double a, b;
+            if (BenchmarkSpan(out a, out b)) { ZoomTo(a, b); Follow = false; }
+            else Say("None of the open runs has a benchmark start marker.");
+        }
+
+        // The last minutes of the data (and keep following it when it is live).
+        public void ShowLast(double seconds)
+        {
+            double lo, hi;
+            DataRange(out lo, out hi);
+            XMin = Math.Max(lo, hi - seconds);
+            XMax = hi;
+            Follow = true;
+            FireRedraw();
+        }
 
         // Runs or series changed: charts and tables are built again.
         public event Action Rebuild;
@@ -178,12 +283,17 @@ namespace MetricLens.Viewer
 
         // ---------- series ----------
 
+        // Every sensor of the open runs, once. Filter layers of network adapters (Npcap, WFP, QoS, Wi-Fi Direct), which
+        // older recordings still hold, are left out: they only repeat the real adapter.
         public IEnumerable<SeriesInfo> AllSeries()
         {
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var r in Runs)
                 foreach (var s in r.Rec.Series)
+                {
+                    if (Units.IsFilterAdapter(s.Info.Hardware) && Units.Category(s.Info) == Units.Network) continue;
                     if (seen.Add(s.Info.Id)) yield return s.Info;
+                }
         }
 
         public void SetSelected(IEnumerable<string> ids, bool on)
@@ -245,16 +355,7 @@ namespace MetricLens.Viewer
         // One chart per type and unit, in a fixed order, with colours that stay with their series.
         void BuildGroups()
         {
-            var groups = new Dictionary<string, Group>();
-            foreach (var s in AllSeries())
-            {
-                if (!Selected.Contains(s.Id)) continue;
-                Group g;
-                if (!groups.TryGetValue(s.Group, out g))
-                    groups[s.Group] = g = new Group { Key = s.Group, Title = s.GroupTitle, Type = s.Type, Unit = s.Unit };
-                g.Series.Add(s);
-            }
-            Groups = groups.Values.OrderBy(g => Units.Rank(g.Type)).ThenBy(g => g.Title).ToList();
+            Groups = Group.Build(AllSeries().Where(s => Selected.Contains(s.Id)));
             bool changed = false;
             foreach (var g in Groups)
             {

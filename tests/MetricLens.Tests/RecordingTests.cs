@@ -191,6 +191,28 @@ namespace MetricLens.Tests
         }
 
         [Fact]
+        public void HardwareCategories()
+        {
+            Func<string, string, string, string> cat = (id, hw, name) => Units.Category(new SeriesInfo { Id = id, Hardware = hw, Name = name, Type = "Load" });
+            Assert.Equal(Units.Cpu, cat("/amdcpu/0/load/1", "AMD Ryzen 9 8940HX", "CPU Core #1"));
+            Assert.Equal(Units.Cpu, cat("/derived/cpu/clock/average", "AMD Ryzen", "Core clock (average)"));
+            Assert.Equal(Units.Gpu, cat("/gpu-nvidia/0/load/0", "NVIDIA GeForce RTX 5080 Laptop GPU", "GPU Core"));
+            Assert.Equal(Units.Gpu, cat("/gpu-amd/0/load/3", "AMD Radeon(TM) 610M", "D3D 3D"));
+            Assert.Equal(Units.Memory, cat("/ram/load/0", "Total Memory", "Memory"));
+            Assert.Equal(Units.Storage, cat("/nvme/0/load/1", "Samsung SSD 990 PRO 2TB", "Read Activity"));
+            Assert.Equal(Units.Network, cat("/nic/%7B1234%7D/load/1", "Ethernet", "Network Utilization"));
+            Assert.Equal(Units.Cpu, cat("rog:cpu_load_pct", "", "CPU load"));
+            Assert.Equal(Units.Gpu, cat("hwinfo:GPU Core Load [%]", "", "GPU Core Load"));
+            Assert.True(Units.IsFilterAdapter("Ethernet-Npcap Packet Driver (NPCAP)-0000"));
+            Assert.True(Units.IsFilterAdapter("Local Area Connection* 10-WFP 802.3 MAC Layer LightWeight Filter-0000"));
+            Assert.True(Units.IsFilterAdapter("Ethernet-QoS Packet Scheduler-0000"));
+            Assert.True(Units.IsFilterAdapter("Local Area Connection* 9"));
+            Assert.False(Units.IsFilterAdapter("Ethernet"));
+            Assert.False(Units.IsFilterAdapter("NordLynx"));
+            Assert.False(Units.IsFilterAdapter("vEthernet (Default Switch)"));
+        }
+
+        [Fact]
         public void UnitsFromHeaders()
         {
             string n, u;

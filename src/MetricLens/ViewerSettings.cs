@@ -11,6 +11,8 @@ namespace MetricLens.Viewer
         // Colour slot per series id, kept so a series keeps its colour when others are switched on or off.
         public Dictionary<string, int> Colors { get; set; } = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         public bool Stacked { get; set; } = true;
+        // Graphs folded to their title (by group key).
+        public List<string> Collapsed { get; set; } = new List<string>();
         public bool StatsMode { get; set; } = false;
         public double Width { get; set; } = 1500;
         public double Height { get; set; } = 900;
@@ -28,6 +30,7 @@ namespace MetricLens.Viewer
         {
             var s = Json.Read<ViewerSettings>(Paths.ViewerSettings) ?? new ViewerSettings();
             if (s.Selected == null) s.Selected = new List<string>();
+            if (s.Collapsed == null) s.Collapsed = new List<string>();
             if (s.Colors == null) s.Colors = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             else s.Colors = new Dictionary<string, int>(s.Colors, StringComparer.OrdinalIgnoreCase);
             return s;
