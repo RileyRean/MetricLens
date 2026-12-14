@@ -1,0 +1,351 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Threading;
+using BenchLens.Collector;
+using BenchLens.Data;
+
+namespace BenchLens.Viewer
+{
+    // Sets up the collector: the service, how often it measures, which sensors it records, which programs count as
+    // benchmarks, and how long recordings are kept. Saved to %ProgramData%\BenchLens\settings.json; the collector picks
+    // the changes up at its next poll (a new session file starts when the recorded sensors change).
+    public sealed class CollectorWindow : Window
+    {
+        readonly CollectorSettings _s = CollectorSettings.Load();
+        readonly SensorCatalog _cat = SensorCatalog.Load();
+
+        readonly TextBlock _state = new TextBlock { TextWrapping = TextWrapping.Wrap, FontWeight = FontWeights.SemiBold };
+        readonly TextBlock _stateMore = Ui.Status();
+        readonly Button _install = Ui.Button("Install service");
+        readonly Button _remove = Ui.Button("Remove service");
+        readonly Button _start = Ui.Button("Start");
+        readonly Button _stop = Ui.Button("Stop");
+
+        readonly TextBox _interval = Ui.Number();
+        readonly TextBox _flush = Ui.Number();
+        readonly Dictionary<string, CheckBox> _hw = new Dictionary<string, CheckBox>();
+        readonly CheckBox _derived = Ui.Check("Average and fastest core clock (computed from the per-core clocks)");
+
+        readonly WrapPanel _types = new WrapPanel();
+        readonly TextBox _search = new TextBox { Margin = new Thickness(0, 6, 0, 6) };
+        readonly TreeView _tree = new TreeView { MaxHeight = 460 };
+        readonly TextBlock _count = Ui.Status();
+
+        readonly CheckBox _auto = Ui.Check("Save a capture whenever one of these programs runs");
+        readonly TextBox _pre = Ui.Number(), _post = Ui.Number(), _min = Ui.Number();
+        readonly TextBox _rules = new TextBox { AcceptsReturn = true, Height = 200, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, FontFamily = new System.Windows.Media.FontFamily("Consolas"), TextWrapping = TextWrapping.NoWrap };
+
+        readonly TextBox _keepDays = Ui.Number(), _maxMb = Ui.Number(80), _keepCaps = Ui.Number();
+        readonly TextBlock _status = Ui.Status();
+        readonly DispatcherTimer _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+
+        static readonly string[] Hardware = { "Cpu", "Gpu", "Memory", "Battery", "Motherboard", "Storage", "Network", "Controller", "Psu" };
+        static readonly string[] HardwareNames = { "CPU", "GPU", "Memory", "Battery", "Motherboard (Super I/O)", "Drives", "Network", "Fan controllers", "Power supply" };
+
+        public CollectorWindow(Window owner)
+        {
+            Owner = owner;
+            Title = "BenchLens collector";
+            Width = 820;
+            Height = 860;
+            WindowStartupLocation = WindowStartupLocation.CenterOwner;
+            Background = Ui.Page;
+
+            var page = new StackPanel { Margin = new Thickness(16) };
+
+            // ---------- service ----------
+            var folder = Ui.Button("Open data folder");
+            var log = Ui.Button("Open log");
+            _install.Click += (s, a) => Install();
+            _remove.Click += (s, a) =>
+            {
+                if (MessageBox.Show(this, "Remove the collector service? Nothing is recorded until you install it again. Recordings are kept.", "Remove service", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+                _status.Text = ServiceControl.Uninstall();
+                ShowState();
+            };
+            _start.Click += (s, a) => { _status.Text = ServiceControl.Start(); ShowState(); };
+            _stop.Click += (s, a) => { _status.Text = ServiceControl.Stop(); ShowState(); };
+            folder.Click += (s, a) => Shell(Paths.Root);
+            log.Click += (s, a) => Shell(Paths.CollectorLog);
+            page.Children.Add(Ui.Card(Ui.Stack(
+                Ui.Title("Collector"),
+                Ui.Note("The collector is a Windows service: it starts with Windows, before anyone signs in, and writes every poll to a session file at once, so a crash or power loss loses at most the last couple of seconds. The next start marks such a file as ended unexpectedly."),
+                _state, _stateMore,
+                Ui.Buttons(_install, _remove, _start, _stop, folder, log))));
+
+            // ---------- sampling ----------
+            _interval.Text = _s.IntervalMs.ToString(CultureInfo.InvariantCulture);
+            _flush.Text = _s.FlushToDiskSeconds.ToString(CultureInfo.InvariantCulture);
+            var hw = new WrapPanel();
+            for (int i = 0; i < Hardware.Length; i++)
+            {
+                var cb = Ui.Check(HardwareNames[i]);
+                cb.Margin = new Thickness(0, 4, 18, 4);
+                cb.IsChecked = GetHw(Hardware[i]);
+                _hw[Hardware[i]] = cb;
+                hw.Children.Add(cb);
+            }
+            _derived.IsChecked = _s.Derived;
+            page.Children.Add(Ui.Card(Ui.Stack(
+                Ui.Title("Measuring"),
+                Ui.Row("Every", _interval, new TextBlock { Text = "ms (250 to 60000; 1000 = once a second)", Foreground = Ui.Muted, VerticalAlignment = VerticalAlignment.Center }),
+                Ui.Section("Hardware to read"),
+                Ui.Note("Each kind of hardware the collector opens costs a little time at every poll. Motherboard and drive sensors are the slowest."),
+                hw,
+                _derived,
+                Ui.Advanced(Ui.Stack(
+                    Ui.Row("Force to disk every", _flush, new TextBlock { Text = "s (0 = after every sample)", Foreground = Ui.Muted, VerticalAlignment = VerticalAlignment.Center }),
+                    Ui.Note("Every sample is handed to Windows at once, which survives a crash of the collector. Forcing the file to the disk also survives a crash of Windows or a power loss, at the cost of a small write.")),
+                    "Crash safety"))));
+
+            // ---------- sensors ----------
+            _search.ToolTip = "Filter by name, hardware or type";
+            _search.TextChanged += (s, a) => FillTree();
+            page.Children.Add(Ui.Card(Ui.Stack(
+                Ui.Title("Sensors to record"),
+                Ui.Note("Sensors of the ticked types are recorded on their own, also on hardware added later. Below, switch single sensors on or off; those choices win over the types."),
+                _types,
+                _search,
+                _tree,
+                _count)));
+            FillTypes();
+            FillTree();
+
+            // ---------- benchmarks ----------
+            _auto.IsChecked = _s.AutoCapture;
+            _pre.Text = _s.PreRollSeconds.ToString(CultureInfo.InvariantCulture);
+            _post.Text = _s.PostRollSeconds.ToString(CultureInfo.InvariantCulture);
+            _min.Text = _s.MinBenchmarkSeconds.ToString(CultureInfo.InvariantCulture);
+            _rules.Text = RulesText(_s.Benchmarks);
+            page.Children.Add(Ui.Card(Ui.Stack(
+                Ui.Title("Benchmark captures"),
+                Ui.Note("When a listed program starts, the collector saves a capture: the time before it from memory, the run, and the time after it. The start and end are marked, and captures line up at the start when you compare them."),
+                _auto,
+                Ui.Row("Keep", _pre, new TextBlock { Text = "s before the start and", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) }, _post, new TextBlock { Text = "s after the end", VerticalAlignment = VerticalAlignment.Center }),
+                Ui.Row("Discard captures of runs shorter than", _min, new TextBlock { Text = "s (a launcher opened and closed)", Foreground = Ui.Muted, VerticalAlignment = VerticalAlignment.Center }),
+                Ui.Section("Programs"),
+                Ui.Note("One per line: Name = process, process. Process names without .exe; * matches any text; !name skips a process (for example a launcher: 3DMark = 3DMark*, !3DMark). A line starting with # is off."),
+                _rules)));
+
+            // ---------- storage ----------
+            _keepDays.Text = _s.KeepSessionsDays.ToString(CultureInfo.InvariantCulture);
+            _maxMb.Text = _s.MaxSessionsMB.ToString(CultureInfo.InvariantCulture);
+            _keepCaps.Text = _s.KeepCapturesDays.ToString(CultureInfo.InvariantCulture);
+            page.Children.Add(Ui.Card(Ui.Stack(
+                Ui.Title("Keeping recordings"),
+                Ui.Row("Delete sessions older than", _keepDays, new TextBlock { Text = "days, and the oldest while all sessions take more than", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) }, _maxMb, new TextBlock { Text = "MB", VerticalAlignment = VerticalAlignment.Center }),
+                Ui.Row("Delete captures older than", _keepCaps, new TextBlock { Text = "days (0 = never)", Foreground = Ui.Muted, VerticalAlignment = VerticalAlignment.Center }))));
+
+            var save = Ui.Button("Save");
+            var close = Ui.Button("Close");
+            save.Click += (s, a) => Save();
+            close.Click += (s, a) => Close();
+            var bar = new DockPanel { Margin = new Thickness(16, 8, 16, 12) };
+            var buttons = Ui.Buttons(save, close);
+            buttons.Margin = new Thickness(0);
+            DockPanel.SetDock(buttons, Dock.Right);
+            bar.Children.Add(buttons);
+            bar.Children.Add(_status);
+            _status.VerticalAlignment = VerticalAlignment.Center;
+
+            var root = new DockPanel();
+            DockPanel.SetDock(bar, Dock.Bottom);
+            root.Children.Add(bar);
+            root.Children.Add(new ScrollViewer { Content = page, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+            Content = root;
+
+            _timer.Tick += (s, a) => ShowState();
+            _timer.Start();
+            Closed += (s, a) => _timer.Stop();
+            ShowState();
+        }
+
+        bool GetHw(string key) { return (bool)typeof(CollectorSettings).GetProperty(key).GetValue(_s); }
+        void SetHw(string key, bool v) { typeof(CollectorSettings).GetProperty(key).SetValue(_s, v); }
+
+        static void Shell(string path)
+        {
+            try { if (File.Exists(path) || Directory.Exists(path)) Process.Start(new ProcessStartInfo(path) { UseShellExecute = true }); }
+            catch { }
+        }
+
+        void ShowState()
+        {
+            string svc = ServiceControl.State();
+            var st = CollectorState.Load();
+            bool alive = st != null && st.IsAlive();
+            _state.Text = svc == "not installed"
+                ? (alive ? "Collecting (started by hand, not as a service)." : "The collector service is not installed.")
+                : "Service: " + svc + (alive ? ", collecting." : ".");
+            _state.Foreground = alive ? Ui.Good : svc == "not installed" ? Ui.Warn : Ui.Muted;
+            _stateMore.Text = alive
+                ? st.Columns + " sensors every " + st.IntervalMs + " ms, " + st.SessionSamples + " samples in " + Path.GetFileName(st.SessionPath)
+                    + (st.CaptureName.Length > 0 ? ". Capturing: " + st.CaptureName : "") + "." + (st.Message.Length > 0 ? "\n" + st.Message : "")
+                : _cat == null ? "Once the collector has run, its sensors are listed below." : "";
+            _install.IsEnabled = svc == "not installed";
+            _remove.IsEnabled = svc != "not installed" && svc != "unknown";
+            _start.IsEnabled = svc == "stopped";
+            _stop.IsEnabled = svc == "running";
+        }
+
+        void Install()
+        {
+            if (ServiceControl.InUserFolder())
+            {
+                var r = MessageBox.Show(this,
+                    "BenchLens is in a folder of a user profile (" + AppContext.BaseDirectory + ").\n\n" +
+                    "The service runs with full system rights, so anyone who can change files in this folder could make it run their program. " +
+                    "Move BenchLens to C:\\Program Files\\BenchLens first and install from there.\n\nInstall from here anyway?",
+                    "Install service", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
+                if (r != MessageBoxResult.Yes) return;
+            }
+            if (!File.Exists(Paths.Settings)) Save();
+            _status.Text = ServiceControl.Install();
+            ShowState();
+        }
+
+        // ---------- sensors ----------
+
+        IEnumerable<string> KnownTypes()
+        {
+            var types = new List<string>(CollectorSettings.DefaultTypes()) { "Voltage", "Current", "Frequency", "Data", "SmallData", "Throughput", "Factor", "Energy" };
+            if (_cat != null) types.AddRange(_cat.Sensors.Select(x => x.Type));
+            return types.Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(Units.Rank);
+        }
+
+        void FillTypes()
+        {
+            _types.Children.Clear();
+            foreach (var t in KnownTypes())
+            {
+                string type = t;
+                var cb = Ui.Check(Units.GroupTitle(type, Units.ForType(type)));
+                cb.Margin = new Thickness(0, 4, 18, 4);
+                cb.IsChecked = _s.AutoTypes.Contains(type, StringComparer.OrdinalIgnoreCase);
+                cb.Click += (s, a) =>
+                {
+                    _s.AutoTypes.RemoveAll(x => string.Equals(x, type, StringComparison.OrdinalIgnoreCase));
+                    if (cb.IsChecked == true) _s.AutoTypes.Add(type);
+                    FillTree();
+                };
+                _types.Children.Add(cb);
+            }
+        }
+
+        void FillTree()
+        {
+            _tree.Items.Clear();
+            if (_cat == null || _cat.Sensors.Count == 0)
+            {
+                _tree.Items.Add(new TreeViewItem { Header = new TextBlock { Text = "No sensor list yet: install or start the collector, then open this window again.", Foreground = Ui.Muted, TextWrapping = TextWrapping.Wrap } });
+                _count.Text = "";
+                return;
+            }
+            string q = (_search.Text ?? "").Trim();
+            int on = _cat.Sensors.Count(_s.IsRecorded);
+            _count.Text = on + " of " + _cat.Sensors.Count + " sensors are recorded (list from " + _cat.Updated.ToString("g", CultureInfo.CurrentCulture) + ").";
+            var list = _cat.Sensors.Where(x => q.Length == 0 || x.Name.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0 || x.Hardware.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0 || x.Type.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0);
+            foreach (var hw in list.GroupBy(x => x.Hardware))
+            {
+                var hn = new TreeViewItem { Header = new TextBlock { Text = hw.Key.Length > 0 ? hw.Key : "Computed", FontWeight = FontWeights.SemiBold }, IsExpanded = q.Length > 0 };
+                foreach (var type in hw.GroupBy(x => x.Type).OrderBy(g => Units.Rank(g.Key)))
+                {
+                    var tn = new TreeViewItem { Header = new TextBlock { Text = Units.GroupTitle(type.Key, Units.ForType(type.Key)), Foreground = Ui.Muted }, IsExpanded = q.Length > 0 };
+                    foreach (var sensor in type)
+                    {
+                        var si = sensor;
+                        var cb = new CheckBox
+                        {
+                            Content = si.Name + (si.Value.HasValue ? "   " + Ui.Num(si.Value.Value) + (si.Unit.Length > 0 ? " " + si.Unit : "") : ""),
+                            IsChecked = _s.IsRecorded(si),
+                            ToolTip = si.Id
+                        };
+                        cb.Click += (s, a) =>
+                        {
+                            _s.SetRecorded(si, cb.IsChecked == true);
+                            _count.Text = _cat.Sensors.Count(_s.IsRecorded) + " of " + _cat.Sensors.Count + " sensors are recorded.";
+                        };
+                        tn.Items.Add(new TreeViewItem { Header = cb });
+                    }
+                    hn.Items.Add(tn);
+                }
+                _tree.Items.Add(hn);
+            }
+        }
+
+        // ---------- benchmarks ----------
+
+        static string RulesText(IEnumerable<BenchmarkRule> rules)
+        {
+            return string.Join(Environment.NewLine, rules.Select(r => (r.Enabled ? "" : "# ") + r.Name + " = " + string.Join(", ", r.Processes)));
+        }
+
+        static List<BenchmarkRule> ParseRules(string text, out string error)
+        {
+            error = "";
+            var list = new List<BenchmarkRule>();
+            int n = 0;
+            foreach (var raw in (text ?? "").Split('\n'))
+            {
+                n++;
+                string line = raw.Trim();
+                if (line.Length == 0) continue;
+                bool on = true;
+                if (line.StartsWith("#")) { on = false; line = line.TrimStart('#').Trim(); }
+                int eq = line.IndexOf('=');
+                if (eq <= 0) { if (on) error = "Line " + n + " has no '=': write Name = process, process."; continue; }
+                string name = line.Substring(0, eq).Trim();
+                var procs = line.Substring(eq + 1).Split(',').Select(p => p.Trim()).Where(p => p.Length > 0).ToList();
+                if (procs.Count == 0) { if (on) error = "Line " + n + " names no process."; continue; }
+                list.Add(new BenchmarkRule { Name = name, Processes = procs, Enabled = on });
+            }
+            return list;
+        }
+
+        // ---------- save ----------
+
+        static bool Int(TextBox b, int lo, int hi, out int v)
+        {
+            return int.TryParse(b.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out v) && v >= lo && v <= hi;
+        }
+
+        void Save()
+        {
+            int interval, flush, pre, post, min, days, mb, caps;
+            if (!Int(_interval, 250, 60000, out interval)) { _status.Text = "The interval must be 250 to 60000 ms."; return; }
+            if (!Int(_flush, 0, 300, out flush)) { _status.Text = "'Force to disk' must be 0 to 300 s."; return; }
+            if (!Int(_pre, 0, 1800, out pre) || !Int(_post, 0, 1800, out post)) { _status.Text = "Time before and after must be 0 to 1800 s."; return; }
+            if (!Int(_min, 0, 3600, out min)) { _status.Text = "The shortest run must be 0 to 3600 s."; return; }
+            if (!Int(_keepDays, 1, 3650, out days) || !Int(_maxMb, 50, 1048576, out mb) || !Int(_keepCaps, 0, 3650, out caps)) { _status.Text = "Check the numbers under 'Keeping recordings'."; return; }
+            string err;
+            var rules = ParseRules(_rules.Text, out err);
+            if (err.Length > 0) { _status.Text = err; return; }
+
+            _s.IntervalMs = interval;
+            _s.FlushToDiskSeconds = flush;
+            foreach (var kv in _hw) SetHw(kv.Key, kv.Value.IsChecked == true);
+            _s.Derived = _derived.IsChecked == true;
+            _s.AutoCapture = _auto.IsChecked == true;
+            _s.PreRollSeconds = pre;
+            _s.PostRollSeconds = post;
+            _s.MinBenchmarkSeconds = min;
+            _s.Benchmarks = rules;
+            _s.KeepSessionsDays = days;
+            _s.MaxSessionsMB = mb;
+            _s.KeepCapturesDays = caps;
+            try
+            {
+                _s.Save();
+                _status.Text = "Saved. The collector uses the new settings within a poll" + (ServiceControl.State() == "running" ? "." : " once it runs.");
+            }
+            catch (UnauthorizedAccessException) { _status.Text = "Not saved: BenchLens needs to run as administrator to change the collector's settings."; }
+            catch (Exception ex) { _status.Text = "Not saved: " + ex.Message; }
+        }
+    }
+}

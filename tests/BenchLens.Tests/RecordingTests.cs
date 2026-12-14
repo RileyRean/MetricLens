@@ -1,0 +1,195 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+using BenchLens.Data;
+using Xunit;
+
+namespace BenchLens.Tests
+{
+    public class RecordingTests : IDisposable
+    {
+        readonly string _dir = Path.Combine(Path.GetTempPath(), "benchlens-tests-" + Guid.NewGuid().ToString("N"));
+
+        public RecordingTests() { Directory.CreateDirectory(_dir); }
+        public void Dispose() { try { Directory.Delete(_dir, true); } catch { } }
+
+        static List<SeriesInfo> Cols()
+        {
+            return new List<SeriesInfo>
+            {
+                new SeriesInfo { Id = "/amdcpu/0/temperature/2", Name = "Core (Tctl/Tdie)", Hardware = "AMD Ryzen 9", Type = "Temperature", Unit = "°C" },
+                new SeriesInfo { Id = "/gpu-nvidia/0/power/0", Name = "GPU Package, total", Hardware = "NVIDIA RTX", Type = "Power", Unit = "W" }
+            };
+        }
+
+        [Fact]
+        public void RoundTripKeepsValuesGapsEventsAndEnd()
+        {
+            string p = Path.Combine(_dir, "a.csv");
+            var t0 = new DateTime(2026, 12, 14, 13, 0, 0, 500);
+            using (var w = new RecordingWriter(p, "capture", Cols(), new[] { new KeyValuePair<string, string>("benchmark", "3DMark, Time Spy") }, 0))
+            {
+                w.Write(t0, new[] { 45.5f, 20f });
+                w.Event(t0.AddSeconds(1), "start: 3DMark (3DMarkTimeSpy)");
+                w.Write(t0.AddSeconds(1), new[] { float.NaN, 150.25f });
+                w.Write(t0.AddSeconds(2), new[] { 80f, 160f });
+                w.Event(t0.AddSeconds(2), "end: 3DMark");
+            }
+            var r = RecordingReader.Load(p);
+            Assert.Equal("BenchLens", r.Format);
+            Assert.Equal("capture", r.Kind);
+            Assert.Equal("3DMark, Time Spy", r.Benchmark);
+            Assert.Equal(3, r.Count);
+            Assert.Equal(2.0, r.Duration, 3);
+            var temp = r.Get("/amdcpu/0/temperature/2");
+            Assert.Equal("°C", temp.Info.Unit);
+            Assert.Equal("Temperature", temp.Info.Type);
+            Assert.Equal(45.5f, temp.Values[0]);
+            Assert.True(float.IsNaN(temp.Values[1]));
+            Assert.Equal(150.25f, r.Get("/gpu-nvidia/0/power/0").Values[1]);
+            Assert.Equal(2, r.Markers.Count);
+            Assert.Equal(MarkerKind.Start, r.Markers[0].Kind);
+            Assert.Equal(1.0, r.Markers[0].T, 3);
+            Assert.Equal(MarkerKind.End, r.Markers[1].Kind);
+            Assert.True(r.HasEnd);
+            Assert.Equal("clean", r.EndNote);
+        }
+
+        [Fact]
+        public void CrashLeavesReadableFileAndIsMarkedLater()
+        {
+            string p = Path.Combine(_dir, "crash.csv");
+            var w = new RecordingWriter(p, "session", Cols(), null, 0);
+            for (int i = 0; i < 5; i++) w.Write(new DateTime(2026, 1, 1).AddSeconds(i), new[] { 50f + i, 10f });
+            // No Close: the process "crashed". Another reader must already see all samples.
+            var live = RecordingReader.Load(p);
+            Assert.Equal(5, live.Count);
+            Assert.False(live.HasEnd);
+            Assert.False(RecordingWriter.HasEndLine(p));
+
+            Assert.True(RecordingWriter.MarkUnexpectedEnd(p, "unexpected: test"));
+            Assert.False(RecordingWriter.MarkUnexpectedEnd(p, "again"));
+            string note;
+            Assert.True(RecordingWriter.ReadEndNote(p, out note));
+            Assert.Equal("unexpected: test", note);
+        }
+
+        [Fact]
+        public void ReadMoreWaitsForCompleteLines()
+        {
+            string p = Path.Combine(_dir, "tail.csv");
+            File.WriteAllText(p, "sep=,\r\n# BenchLens recording,1\r\n# series,2,x,,Load,%,X\r\ntime,event,X [%]\r\n2026-01-01 00:00:00.000,,1\r\n2026-01-01 00:00:01.000,,2", new UTF8Encoding(false));
+            var rd = new RecordingReader(p);
+            rd.ReadMore();
+            Assert.Equal(1, rd.Rec.Count);
+            File.AppendAllText(p, "5\r\n2026-01-01 00:00:02.000,,3\r\n");
+            Assert.True(rd.ReadMore());
+            Assert.Equal(3, rd.Rec.Count);
+            Assert.Equal(25f, rd.Rec.Get("x").Values[1]);
+            Assert.False(rd.ReadMore());
+        }
+
+        [Fact]
+        public void ReadsRogControlRecordingWithGameMarkers()
+        {
+            string p = Path.Combine(_dir, "rog.csv");
+            File.WriteAllText(p,
+                "sep=,\r\n" +
+                "time,mode,busy,cpu_temp_c,gpu_temp_c,fan_temp_c,cpu_load_pct,gpu_load_pct,cpu_clock_avg_mhz,cpu_clock_max_mhz,cpu_power_w,gpu_power_w,cpu_fan_rpm,gpu_fan_rpm,mid_fan_rpm,battery_pct,core1_mhz,core2_mhz,core1_temp_c,core2_temp_c,core1_load_pct,core2_load_pct\r\n" +
+                "2026-12-01 10:00:00.000,Auto Balanced,,55,40,55,10,5,3000,4000,30,10,2000,,,80,3000,3100,50,51,10,12\r\n" +
+                "2026-12-01 10:00:01.000,Auto Turbo,3DMark,85,70,85,90,99,4800,5400,120,150,5000,,,80,4800,4900,84,85,95,96\r\n" +
+                "2026-12-01 10:00:02.000,Auto Balanced,,60,50,60,10,5,3000,4000,30,10,3000,,,80,3000,3100,55,56,10,12\r\n",
+                new UTF8Encoding(false));
+            var r = RecordingReader.Load(p);
+            Assert.Equal("RogControl", r.Format);
+            Assert.Equal(3, r.Count);
+            var t = r.Get("rog:cpu_temp_c");
+            Assert.Equal("CPU temperature", t.Info.Name);
+            Assert.Equal("Temperature", t.Info.Type);
+            Assert.Equal(85f, t.Values[1]);
+            Assert.Equal("Level", r.Get("rog:battery_pct").Info.Type);
+            Assert.Equal("Core 2", r.Get("rog:core2_mhz").Info.Name);
+            Assert.Equal(new[] { "start: 3DMark", "end: 3DMark" }, r.Markers.Select(m => m.Text).ToArray());
+        }
+
+        [Fact]
+        public void ReadsHwinfoLogInAnsiWithFooter()
+        {
+            string p = Path.Combine(_dir, "hwinfo.csv");
+            string text =
+                "Date,Time,\"CPU (Tctl/Tdie) [°C]\",\"Core Clocks (avg) [MHz]\",\"CPU Package Power [W]\",\"Thermal Throttling [Yes/No]\",\r\n" +
+                "14.12.2026,13:45:12.123,61.5,4521.3,85.002,No,\r\n" +
+                "14.12.2026,13:45:14.130,90.0,4300.0,120.5,Yes,\r\n" +
+                "Date,Time,\"CPU (Tctl/Tdie) [°C]\",\"Core Clocks (avg) [MHz]\",\"CPU Package Power [W]\",\"Thermal Throttling [Yes/No]\",\r\n" +
+                ",,CPU [#0]: AMD Ryzen,CPU [#0]: AMD Ryzen,CPU [#0]: AMD Ryzen,CPU [#0]: AMD Ryzen,\r\n";
+            File.WriteAllBytes(p, Encoding.Latin1.GetBytes(text));
+            var r = RecordingReader.Load(p);
+            Assert.Equal("HWiNFO", r.Format);
+            Assert.Equal(2, r.Count);
+            Assert.Equal(2.007, r.Duration, 3);
+            var t = r.Series.First(s => s.Info.Name == "CPU (Tctl/Tdie)");
+            Assert.Equal("°C", t.Info.Unit);
+            Assert.Equal("Temperature", t.Info.Type);
+            Assert.Equal(90f, t.Values[1]);
+            Assert.Equal("Clock", r.Series.First(s => s.Info.Unit == "MHz").Info.Type);
+            Assert.Equal(1f, r.Series.First(s => s.Info.Name == "Thermal Throttling").Values[1]);
+        }
+
+        [Fact]
+        public void ReadsGenericCsvWithSecondsAndUnitsInParentheses()
+        {
+            string p = Path.Combine(_dir, "generic.csv");
+            File.WriteAllText(p, "seconds,GPU temp (°C),GPU load (%),Fan duty (%)\n0,40,1,30\n0.5,41,50,35\n1,45,99,60\n");
+            var r = RecordingReader.Load(p);
+            Assert.Equal(3, r.Count);
+            Assert.Equal(1.0, r.Duration, 3);
+            Assert.Equal("Temperature", r.Get("GPU temp (°C)").Info.Type);
+            Assert.Equal("Load", r.Get("GPU load (%)").Info.Type);
+            Assert.Equal("Control", r.Get("Fan duty (%)").Info.Type);
+        }
+
+        [Fact]
+        public void RejectsFilesWithoutTimes()
+        {
+            string p = Path.Combine(_dir, "bad.csv");
+            File.WriteAllText(p, "name,value\nfoo,1\nbar,2\n");
+            Assert.Throws<InvalidDataException>(() => RecordingReader.Load(p));
+        }
+
+        [Fact]
+        public void StatsAndNearest()
+        {
+            string p = Path.Combine(_dir, "s.csv");
+            using (var w = new RecordingWriter(p, "session", Cols(), null, 0))
+                for (int i = 0; i < 10; i++) w.Write(new DateTime(2026, 1, 1).AddSeconds(i), new[] { (float)i, float.NaN });
+            var r = RecordingReader.Load(p);
+            var s = SeriesStats.Of(r, r.Series[0], 2, 5);
+            Assert.Equal(4, s.Count);
+            Assert.Equal(2, s.Min);
+            Assert.Equal(5, s.Max);
+            Assert.Equal(3.5, s.Avg, 6);
+            Assert.False(SeriesStats.Of(r, r.Series[1], 0, 9).Ok);
+            Assert.Equal(3, r.Nearest(3.4));
+            Assert.Equal(4, r.Nearest(3.6));
+            Assert.Equal(9, r.Nearest(100));
+            Assert.Equal(1.0, r.TypicalStep(), 6);
+        }
+
+        [Fact]
+        public void UnitsFromHeaders()
+        {
+            string n, u;
+            Units.SplitHeader("CPU (Tctl/Tdie) [°C]", out n, out u);
+            Assert.Equal("CPU (Tctl/Tdie)", n);
+            Assert.Equal("°C", u);
+            Units.SplitHeader("CPU (Tctl/Tdie)", out n, out u);
+            Assert.Equal("CPU (Tctl/Tdie)", n);
+            Assert.Equal("", u);
+            Units.SplitHeader("Power (W)", out n, out u);
+            Assert.Equal("Power", n);
+            Assert.Equal("W", u);
+        }
+    }
+}

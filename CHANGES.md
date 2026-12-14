@@ -1,0 +1,24 @@
+# Changes
+
+What changed in each version, newest first. The text of a version can be copied into its GitHub release.
+
+## 0.1.0 (not released yet)
+
+First version.
+
+### Not yet tested on Windows
+The solution builds and the core tests pass (format, importers, captures, crash marking), but the viewer and the service have not been started on Windows yet.
+
+### Collector
+- Windows service `BenchLens` that records the chosen sensors from every start of Windows into a session file, crash-safe (every sample handed to Windows at once, forced to disk every 2 s, end line on a clean close, files left open marked as ended unexpectedly at the next start).
+- Benchmark captures with 60 s before and after, start and end events, and discard of runs under 10 s. Manual captures and markers from the viewer.
+- Choice of hardware, sensor types and single sensors; derived average and fastest core clock.
+- Sensor list with last values for the viewer, status file, log, and clean-up of old sessions.
+
+### Viewer
+- Opens BenchLens, RogControl, HWiNFO and generic CSV logs; up to four runs.
+- Runs line up at an anchor (a benchmark start by default for captures) with a fine shift in seconds.
+- Side-by-side and overlay layouts, one graph per sensor type and unit, shared y scale across runs.
+- One cursor across all graphs and runs; values of every run at the cursor with differences to run A; or average, minimum and maximum over the visible range.
+- Zoom by dragging a range or Ctrl + wheel, pan with the right button, pinned cursor with arrow keys, save as PNG, live view of the current session.
+- Collector window: install, start, stop and remove the service; choose what is recorded; edit the benchmark list; retention.

@@ -1,0 +1,96 @@
+# BenchLens
+
+BenchLens records your PC's sensors from every start of Windows, saves each benchmark run on its own, and lets you open those logs again to **compare runs side by side**. When you point at one graph, the cursor moves to the same moment in every run and the values of all runs at that moment are shown next to each other. It works like NVIDIA ICAT, but for sensor graphs instead of screenshots.
+
+It is written in C# with WPF on .NET 10. The graphs, the recording format and the sensor reading come from [RogControl](https://github.com/RileyRean/RogControl), but BenchLens is not tied to one laptop: it records whatever LibreHardwareMonitor finds (Intel or AMD CPUs, NVIDIA, AMD or Intel GPUs, memory, battery, and optionally motherboard, drives and network).
+
+> This is a new project. It builds and its tests pass, but **it has not been started on Windows yet**. Expect rough edges on the first run, and please report what you see.
+
+## What it does
+
+### 1. Collects from boot, crash-safe
+- The **collector** (`BenchLens.Collector.exe`) runs as a Windows service. It starts with Windows, before anyone signs in, and reads the sensors you chose at a fixed interval (default once a second).
+- Each start writes a **session** file. Every sample is handed to Windows at once, and every 2 seconds the file is forced to the disk. A crash of the collector loses nothing, and a blue screen or power loss loses at most the last 2 seconds.
+- A file closed properly ends with an end line. At the next start the collector marks a file left open as **ended unexpectedly**, and the viewer shows that in orange. A crash log is still readable up to its last sample.
+
+### 2. Catches benchmarks by itself
+- When a listed program starts (3DMark, PCMark, Cinebench, Geekbench, Unigine, FurMark, OCCT, Prime95, y-cruncher, Corona, and AIDA64 if you turn it on), the collector saves a **capture**. A capture holds the minute before the start (kept in memory), the whole run and the minute after it ends. Start and end are marked in the file.
+- Runs shorter than 10 seconds, like a launcher opened and closed, are discarded.
+- **Start capture** in the viewer records a test that no rule catches, until you stop it. **Add marker** writes a note into the recording at that moment, for example "side panel off".
+- The list is editable: `Name = process, process`. A `*` matches any text, and a name starting with `!` excludes a process. For example, `3DMark = 3DMark*, !3DMark` skips the launcher and keeps only the workloads.
+
+### 3. Opens logs again and compares them
+- Open up to **four runs** at once (A, B, C, D) from the recordings list, with **Open file…**, or by dropping files on the window.
+- Each run has an **anchor**, the moment that counts as time 0. A capture starts at its benchmark start, so two Time Spy runs line up even if they were recorded weeks apart. Any event in the file can be the anchor, and **Shift** moves a run by seconds for fine alignment.
+- **Side by side**: one graph per run, stacked, on the same scales. **Overlay**: all runs in one graph, told apart by line style (A solid, B dashed, C dotted, D dash-dot).
+- **Point at any graph** and the cursor moves in every graph and every run at the same time. The table on the right shows each run's value at that moment and, for B to D, the difference to A. **Click** pins the cursor, the **arrow keys** move it one sample at a time, and **Esc** or a right click frees it.
+- **Visible range** switches the table to the average, minimum and maximum of each run over the time shown, with the difference of the averages to A in units and percent. Drag over a graph to zoom to a range.
+- **Ctrl + wheel** zooms, a **right-button drag** moves in time, and a **double-click** shows everything.
+- **Save image…** saves the graphs as a PNG.
+
+### 4. You choose what is collected and what is shown
+- **Collected** (Collector window): which hardware to read, which sensor types are recorded automatically (temperatures, load, clocks, power, fans, fan control and levels by default), single sensors on or off, and how often to measure. Changes take effect at the next poll and start a new session file.
+- **Shown** (Sensors panel in the viewer): tick any sensor of the open runs. **Essentials** picks package temperatures, total loads, package powers, fans and average clocks. A sensor has the same id in every recording, so it shows in every run that has it, and it keeps its colour when you switch others on or off.
+- One graph per sensor type and unit, so a graph never has two y axes.
+
+### Logs it reads
+| Format | Notes |
+|---|---|
+| BenchLens sessions and captures | Sensor ids, events, crash state. |
+| [RogControl](https://github.com/RileyRean/RogControl) statistics recordings | Game and heavy-work changes become start and end markers, so RogControl's automatic game recordings line up too. |
+| HWiNFO CSV logs | `Date,Time` columns, `Name [unit]` headers, ANSI text, footer lines skipped, Yes/No as 1/0. |
+| Any CSV | The first column is a time (or seconds), with units in headers as `Name [unit]` or `Name (unit)`. |
+
+Recordings are plain CSV and also open in Excel.
+
+## Requirements
+- Windows 10 or 11, 64-bit, and the **.NET 10 Desktop Runtime** (`winget install Microsoft.DotNet.DesktopRuntime.10`).
+- The **PawnIO** driver for CPU temperatures, clocks and power (`winget install namazso.PawnIO`). LibreHardwareMonitor needs it since version 0.9.5. Without it, GPU and battery sensors still work, and the viewer says that the CPU temperature is missing.
+- Administrator rights. The service runs as SYSTEM, and the viewer asks for administrator rights so it can control the service and save its settings.
+
+## Install
+1. Download `BenchLens.zip` from the Releases page and unzip it to **`C:\Program Files\BenchLens`**. The service runs with full system rights, so keep its program files where only administrators can change them. The viewer warns you when it is in a user folder.
+2. Start `BenchLens.exe`, press **Collector…**, then **Install service**. The collector starts right away and with every start of Windows after that.
+3. Use the PC or run a benchmark. Captures appear under **Recordings**, and **Live** follows the current session.
+
+To try the collector without installing the service, run `BenchLens.Collector.exe` in an administrator terminal. It collects until you press Ctrl+C.
+
+## Where things are
+| Path | What |
+|---|---|
+| `%ProgramData%\BenchLens\sessions\` | One file per collector start. |
+| `%ProgramData%\BenchLens\captures\` | Benchmark captures, named after the time and the benchmark. |
+| `%ProgramData%\BenchLens\settings.json` | What the collector records (written by the Collector window). |
+| `%ProgramData%\BenchLens\sensors.json` | Every sensor the collector found, with its last value. |
+| `%ProgramData%\BenchLens\state.json`, `collector.log` | Collector status and log. |
+| `%APPDATA%\BenchLens\viewer.json` | The viewer's choices (shown sensors, colours, layout). |
+
+Old sessions are deleted after 30 days, or earlier when all sessions together take more than 4 GB. Captures are kept until you delete them. Both limits can be changed in the Collector window.
+
+## Recording format
+```
+sep=,
+# BenchLens recording,1
+# kind,capture
+# started,2026-12-14T13:45:10.123+01:00
+# benchmark,3DMark
+# series,2,/amdcpu/0/temperature/2,AMD Ryzen 9 9955HX,Temperature,°C,Core (Tctl/Tdie)
+time,event,AMD Ryzen 9 9955HX / Core (Tctl/Tdie) [°C]
+2026-12-14 13:45:10.123,,45.1
+2026-12-14 13:46:10.130,start: 3DMark (3DMarkTimeSpy),
+2026-12-14 13:46:10.130,,71.4
+# end,clean
+```
+An empty cell means no reading. The `sep=,` line makes Excel split the columns in every locale.
+
+## Building
+```bash
+dotnet build BenchLens.sln
+```
+```bash
+dotnet test tests/BenchLens.Tests
+```
+The Windows projects also build on Linux and macOS (`EnableWindowsTargeting`), and the tests run anywhere. Release builds come from GitHub Actions: publishing a release (or running the workflow with a tag) attaches `BenchLens.zip` and its SHA-256.
+
+## License
+GPL-3.0-or-later, like RogControl. See [LICENSE](LICENSE) and [CREDITS.md](CREDITS.md).

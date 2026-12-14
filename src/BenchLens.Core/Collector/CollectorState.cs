@@ -1,0 +1,75 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+
+namespace BenchLens.Collector
+{
+    // What the collector is doing, written to %ProgramData%\BenchLens\state.json every few seconds for the viewer.
+    public sealed class CollectorState
+    {
+        public bool Running { get; set; }
+        public int Pid { get; set; }
+        public string Version { get; set; } = "";
+        public bool AsService { get; set; }
+        public DateTime Started { get; set; }
+        public DateTime Updated { get; set; }
+        public int IntervalMs { get; set; }
+        public string SessionPath { get; set; } = "";
+        public int SessionSamples { get; set; }
+        public int Columns { get; set; }
+        public string CapturePath { get; set; } = "";
+        public string CaptureName { get; set; } = "";
+        public List<string> Benchmarks { get; set; } = new List<string>();
+        public string Message { get; set; } = "";
+
+        public static CollectorState Load() { return Json.Read<CollectorState>(Paths.State); }
+
+        // Running and updated recently (a crash leaves Running = true behind).
+        public bool IsAlive()
+        {
+            return Running && (DateTime.Now - Updated).TotalSeconds < Math.Max(15, IntervalMs / 1000.0 * 4);
+        }
+    }
+
+    // Requests from the viewer: files in %ProgramData%\BenchLens\commands, picked up at the next poll and deleted.
+    public sealed class CollectorCommand
+    {
+        public const string Marker = "marker";
+        public const string CaptureStart = "capture-start";
+        public const string CaptureStop = "capture-stop";
+
+        public string Command { get; set; } = "";
+        public string Text { get; set; } = "";
+
+        public static void Send(string command, string text)
+        {
+            Directory.CreateDirectory(Paths.Commands);
+            string path = Path.Combine(Paths.Commands, DateTime.UtcNow.ToString("yyyyMMddHHmmssfff") + "-" + Guid.NewGuid().ToString("N").Substring(0, 8) + ".json");
+            Json.Write(path, new CollectorCommand { Command = command, Text = text ?? "" });
+        }
+
+        public static List<CollectorCommand> Take(int max)
+        {
+            var list = new List<CollectorCommand>();
+            try
+            {
+                if (!Directory.Exists(Paths.Commands)) return list;
+                foreach (var f in new DirectoryInfo(Paths.Commands).GetFiles("*.json").OrderBy(f => f.Name).Take(max))
+                {
+                    try
+                    {
+                        if (f.Length < 4096)
+                        {
+                            var c = Json.Read<CollectorCommand>(f.FullName);
+                            if (c != null) list.Add(c);
+                        }
+                    }
+                    finally { try { f.Delete(); } catch { } }
+                }
+            }
+            catch (Exception ex) { Log.Warn("Commands could not be read: " + ex.Message); }
+            return list;
+        }
+    }
+}

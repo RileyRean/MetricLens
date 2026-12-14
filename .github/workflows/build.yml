@@ -1,0 +1,80 @@
+name: Build and release
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+  release:
+    types: [ published ]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to build, for example v0.1.0. The release is created if it does not exist. Leave empty for a build check only.'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Test
+        run: dotnet test tests/BenchLens.Tests -c Release
+
+      - name: Publish
+        shell: pwsh
+        run: |
+          $ver = @()
+          $v = "$env:TAG".TrimStart('v')
+          if ($v) {
+            $num = ($v -split '[-+]')[0]
+            if ($num -notmatch '^\d+(\.\d+){1,3}$') { Write-Error "Tag $env:TAG is not a version like v0.1.0"; exit 1 }
+            $ver = @("-p:Version=$v", "-p:AssemblyVersion=$num", "-p:FileVersion=$num")
+          }
+          # The viewer (BenchLens.exe) and the collector service (BenchLens.Collector.exe) go into one folder.
+          dotnet publish src/BenchLens/BenchLens.csproj -c Release -r win-x64 --self-contained false @ver -o publish
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          dotnet publish src/BenchLens.Collector/BenchLens.Collector.csproj -c Release -r win-x64 --self-contained false @ver -o publish
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          foreach ($f in 'BenchLens.exe', 'BenchLens.Collector.exe', 'BenchLens.Core.dll', 'LibreHardwareMonitorLib.dll') {
+            if (-not (Test-Path "publish\$f")) { Write-Error "$f is missing from the build"; exit 1 }
+          }
+          Copy-Item README.md, LICENSE, CREDITS.md publish\
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BenchLens
+          path: publish
+
+      - name: Create the release if needed
+        if: env.TAG != ''
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view "$env:TAG" *> $null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create "$env:TAG" --title "BenchLens $env:TAG" --notes "Automated build of $env:TAG." --target ${{ github.sha }} --latest
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+          }
+
+      - name: Zip and attach to the release
+        if: env.TAG != ''
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          Compress-Archive -Path publish\* -DestinationPath BenchLens.zip -Force
+          $h = (Get-FileHash BenchLens.zip -Algorithm SHA256).Hash.ToLower()
+          "$h  BenchLens.zip" | Out-File -Encoding ascii BenchLens.zip.sha256
+          gh release upload "$env:TAG" BenchLens.zip BenchLens.zip.sha256 --clobber
