@@ -28,7 +28,6 @@ namespace MetricLens.Viewer
         readonly SensorsPage _sensors;
         readonly Border _settingsHost = new Border();
         SettingsPage _settings;
-        bool _settingsWasShown;
         readonly FrameworkElement _compare;
         readonly Dictionary<string, RadioButton> _nav = new Dictionary<string, RadioButton>();
         readonly TextBlock _collectorText = new TextBlock { VerticalAlignment = VerticalAlignment.Center, FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 420 };
@@ -248,8 +247,9 @@ namespace MetricLens.Viewer
                 _settingsHost.Visibility = settings ? Visibility.Visible : Visibility.Collapsed;
                 if (settings)
                 {
-                    // Built again each time the settings are opened from another page, so they show what is saved now.
-                    if (_settings == null || !_settingsWasShown)
+                    // Built once and kept, so choices not saved yet survive a visit to another page. ReopenSettings
+                    // builds it again after the setup changed the saved settings.
+                    if (_settings == null)
                     {
                         _settings = new SettingsPage(this);
                         _settings.SectionInView += sec =>
@@ -265,11 +265,18 @@ namespace MetricLens.Viewer
                     string target = name;
                     Dispatcher.BeginInvoke(new Action(() => _settings.ScrollTo(target)), DispatcherPriority.Loaded);
                 }
-                _settingsWasShown = settings;
                 RadioButton nav;
                 if (_nav.TryGetValue(name, out nav)) nav.IsChecked = true;
             }
             finally { _navigating = false; }
+        }
+
+        // Builds the settings page again from what is saved now (after the setup changed something), then shows it.
+        public void ReopenSettings(string section)
+        {
+            _settings = null;
+            _settingsHost.Child = null;
+            ShowPage(section);
         }
 
         public void ShowSettings(string section = "Collector")

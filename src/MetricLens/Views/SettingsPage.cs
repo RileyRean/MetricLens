@@ -18,7 +18,11 @@ namespace MetricLens.Viewer
     public sealed class SettingsPage : DockPanel
     {
         readonly CollectorSettings _s = CollectorSettings.Load();
-        readonly SensorCatalog _cat = SensorCatalog.Load();
+        SensorCatalog _cat = SensorCatalog.Load();
+        DateTime _catTime = CatalogTime();
+        // A jump from the menu: report that section while the page scrolls to it (the last sections cannot reach the top).
+        string _jump;
+        DateTime _jumpAt;
 
         readonly TextBlock _state = new TextBlock { TextWrapping = TextWrapping.Wrap, FontWeight = FontWeights.SemiBold };
         readonly TextBlock _stateMore = Ui.Status();
@@ -77,7 +81,7 @@ namespace MetricLens.Viewer
         readonly TextBox _folder = new TextBox { MinWidth = 380, VerticalContentAlignment = VerticalAlignment.Center };
         readonly CheckBox _moveOld = Ui.Check("Move the recordings that are already there to the new folder");
         readonly TextBlock _folderState = Ui.Status();
-        readonly string _folderAtStart;
+        string _folderAtStart;
 
         void AddSection(string name, params UIElement[] cards)
         {
@@ -91,6 +95,8 @@ namespace MetricLens.Viewer
 
         public void ScrollTo(string name)
         {
+            _jump = name;
+            _jumpAt = DateTime.UtcNow;
             foreach (var kv in Sections)
                 if (kv.Key == name)
                 {
@@ -103,6 +109,13 @@ namespace MetricLens.Viewer
         void OnScrolled()
         {
             string current = null;
+            if (_jump != null && (DateTime.UtcNow - _jumpAt).TotalMilliseconds < 600)
+            {
+                var hj = SectionInView;
+                if (hj != null) hj(_jump);
+                return;
+            }
+            _jump = null;
             try
             {
                 if (_scroll.ScrollableHeight > 0 && _scroll.VerticalOffset >= _scroll.ScrollableHeight - 1) current = Sections.Last().Key;
@@ -129,7 +142,8 @@ namespace MetricLens.Viewer
 
             // ---------- service ----------
             var setup = Ui.Button("Run setup", "The first-start setup again: PawnIO, the collector service, the folder and how long recordings are kept.");
-            setup.Click += (s, a) => { new SetupWindow(_owner).ShowDialog(); _owner.ShowSettings(); };
+            // The setup may change the folder and the clean-up: build this page again so Save cannot write old values back.
+            setup.Click += (s, a) => { new SetupWindow(_owner).ShowDialog(); _owner.ReopenSettings("Collector"); };
             var folder = Ui.Button("Open data folder");
             var log = Ui.Button("Open log");
             _install.Click += (s, a) => Install();
@@ -180,6 +194,7 @@ namespace MetricLens.Viewer
                 var cb = Ui.Check(HardwareNames[i]);
                 cb.Margin = new Thickness(0, 4, 18, 4);
                 cb.IsChecked = GetHw(Hardware[i]);
+                cb.Click += (s2, a2) => ShowEstimate();
                 _hw[Hardware[i]] = cb;
                 hw.Children.Add(cb);
             }
@@ -297,8 +312,9 @@ namespace MetricLens.Viewer
             Children.Add(_scroll);
             ShowEstimate();
 
-            _timer.Tick += (s, a) => ShowState();
-            _timer.Start();
+            // Only while the page is shown: a hidden page must not keep asking Windows about the service.
+            _timer.Tick += (s, a) => { ShowState(); ReloadCatalog(); };
+            IsVisibleChanged += (s, a) => { if (IsVisible) { _timer.Start(); ShowState(); } else _timer.Stop(); };
             Unloaded += (s, a) => _timer.Stop();
             ShowState();
         }
@@ -316,8 +332,8 @@ namespace MetricLens.Viewer
         {
             int ms;
             if (!int.TryParse(_interval.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out ms) || ms < 250) { _estimate.Text = ""; return; }
-            int cols = _cat != null && _cat.Sensors.Count > 0 ? _cat.Sensors.Count(_s.IsRecorded) : 100;
-            double perDay = (24.0 + cols * 6.0) * (86400000.0 / ms);
+            int cols = _cat != null && _cat.Sensors.Count > 0 ? _cat.Sensors.Count(x => _s.IsRecorded(x) && HardwareTicked(x)) : 100;
+            double perDay = CollectorSettings.EstimateBytesPerDay(cols, ms);
             string size = perDay >= 1024 * 1024 * 1024 ? (perDay / 1024 / 1024 / 1024).ToString("0.0") + " GB" : (perDay / 1024 / 1024).ToString("0") + " MB";
             _estimate.Text = "About " + size + " a day of recordings for " + cols + " sensors" + (_cat == null ? " (estimate; the sensor list is not known yet)" : "") + ".";
         }
@@ -335,6 +351,17 @@ namespace MetricLens.Viewer
             return ok;
         }
 
+        // Whether the sensor's hardware is ticked under "Hardware to read" right now (saved or not).
+        bool HardwareTicked(SensorInfo x)
+        {
+            string t = x.HardwareType ?? "";
+            string key = t == "Cpu" ? "Cpu" : t.StartsWith("Gpu") ? "Gpu" : t == "Memory" ? "Memory" : t == "Battery" ? "Battery"
+                : t == "Motherboard" || t == "SuperIO" || t == "EmbeddedController" ? "Motherboard" : t == "Storage" ? "Storage"
+                : t == "Network" ? "Network" : t == "Cooler" ? "Controller" : t == "Psu" ? "Psu" : "";
+            CheckBox cb;
+            return key.Length == 0 || !_hw.TryGetValue(key, out cb) || cb.IsChecked == true;
+        }
+
         bool GetHw(string key) { return (bool)typeof(CollectorSettings).GetProperty(key).GetValue(_s); }
         void SetHw(string key, bool v) { typeof(CollectorSettings).GetProperty(key).SetValue(_s, v); }
 
@@ -344,9 +371,42 @@ namespace MetricLens.Viewer
             catch { }
         }
 
-        void ShowState()
+        static DateTime CatalogTime()
         {
-            string svc = ServiceControl.State();
+            try { return File.Exists(Paths.Catalog) ? File.GetLastWriteTimeUtc(Paths.Catalog) : DateTime.MinValue; } catch { return DateTime.MinValue; }
+        }
+
+        // The collector writes a fresh sensor list when the page asks for it (and every 10 minutes): show it once it is
+        // there, keeping the choices not saved yet.
+        void ReloadCatalog()
+        {
+            var t = CatalogTime();
+            if (t == _catTime) return;
+            _catTime = t;
+            var c = SensorCatalog.Load();
+            if (c == null) return;
+            _cat = c;
+            FillTypes();
+            FillTree();
+            ShowEstimate();
+        }
+
+        bool _stateBusy;
+
+        // sc.exe and the registry are asked on a worker thread, so the window never waits for them.
+        async void ShowState()
+        {
+            if (_stateBusy) return;
+            _stateBusy = true;
+            string svc;
+            bool pawn;
+            try
+            {
+                var r = await System.Threading.Tasks.Task.Run(() => Tuple.Create(ServiceControl.State(), PawnIo.IsInstalled()));
+                svc = r.Item1;
+                pawn = r.Item2;
+            }
+            finally { _stateBusy = false; }
             var st = CollectorState.Load();
             bool alive = st != null && st.IsAlive();
             _state.Text = svc == "not installed"
@@ -358,7 +418,6 @@ namespace MetricLens.Viewer
                     + (st.CaptureName.Length > 0 ? ". Capturing: " + st.CaptureName : "") + "." + (st.Message.Length > 0 ? "\n" + st.Message : "")
                 : _cat == null ? "Once the collector has run, its sensors are listed below." : "";
             // The version comes from Windows' program list, so it is read only when the state changes.
-            bool pawn = PawnIo.IsInstalled();
             if (_pawnShown != pawn)
             {
                 _pawnShown = pawn;
@@ -495,7 +554,7 @@ namespace MetricLens.Viewer
             return int.TryParse(b.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out v) && v >= lo && v <= hi;
         }
 
-        void Save()
+        async void Save()
         {
             int interval, flush, pre, post, min, days, mb, caps;
             if (!Int(_interval, 250, 60000, out interval)) { _status.Text = "The interval must be 250 to 60000 ms."; return; }
@@ -524,10 +583,20 @@ namespace MetricLens.Viewer
             string oldBase = Paths.RecordingsBase(_s);
             _s.RecordingsFolder = folder.Length == 0 || Paths.SameFolder(folder, Paths.Root) ? "" : folder;
             string newBase = Paths.RecordingsBase(_s);
-            bool move = !Paths.SameFolder(oldBase, newBase) && _moveOld.IsChecked == true;
+            bool changed = !Paths.SameFolder(oldBase, newBase);
+            bool move = changed && _moveOld.IsChecked == true;
+            // The old folder is remembered, so whatever stays there (the file being written, or everything when not moved)
+            // is still listed and cleaned up.
+            if (changed && !Paths.SameFolder(oldBase, Paths.Root))
+            {
+                _s.OldRecordingsFolders.RemoveAll(x => Paths.SameFolder(x, newBase) || Paths.SameFolder(x, oldBase));
+                _s.OldRecordingsFolders.Insert(0, oldBase);
+            }
             try
             {
                 _s.Save();
+                _folderAtStart = newBase;
+                CheckFolder();
                 _status.Text = "Saved. The collector uses the new settings within a poll" + (ServiceControl.State() == "running" ? "." : " once it runs.");
                 if (move)
                 {
@@ -536,7 +605,11 @@ namespace MetricLens.Viewer
                     var skip = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                     if (st != null && st.IsAlive()) { skip.Add(st.SessionPath ?? ""); skip.Add(st.CapturePath ?? ""); }
                     string error;
-                    int moved = Library.MoveAll(oldBase, newBase, skip, out error);
+                    _status.Text += " Moving the recordings…";
+                    var r = await System.Threading.Tasks.Task.Run(() => { string e; int n = Library.MoveAll(oldBase, newBase, skip, out e); return Tuple.Create(n, e); });
+                    int moved = r.Item1;
+                    error = r.Item2;
+                    _status.Text = _status.Text.Replace(" Moving the recordings…", "");
                     _status.Text += " Moved " + moved + " recordings to " + newBase + "." + (string.IsNullOrEmpty(error) ? "" : " " + error);
                 }
             }
