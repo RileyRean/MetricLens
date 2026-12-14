@@ -20,6 +20,9 @@ namespace MetricLens.Collector
         public int Columns { get; set; }
         public string CapturePath { get; set; } = "";
         public string CaptureName { get; set; } = "";
+        // The folder the collector writes sessions\ and captures\ into now (the chosen RecordingsFolder, or the data folder
+        // when none is chosen or the chosen one cannot be used; Message then says why).
+        public string RecordingsBase { get; set; } = "";
         public List<string> Benchmarks { get; set; } = new List<string>();
         public string Message { get; set; } = "";
 
@@ -38,6 +41,8 @@ namespace MetricLens.Collector
         public const string Marker = "marker";
         public const string CaptureStart = "capture-start";
         public const string CaptureStop = "capture-stop";
+        // Write sensors.json at the next poll (the viewer asks when its Settings window opens; otherwise every 10 minutes).
+        public const string RefreshCatalog = "refresh-catalog";
 
         public string Command { get; set; } = "";
         public string Text { get; set; } = "";
@@ -54,8 +59,12 @@ namespace MetricLens.Collector
             var list = new List<CollectorCommand>();
             try
             {
-                if (!Directory.Exists(Paths.Commands)) return list;
-                foreach (var f in new DirectoryInfo(Paths.Commands).GetFiles("*.json").OrderBy(f => f.Name).Take(max))
+                string dir = Paths.Commands;
+                if (!Directory.Exists(dir)) return list;
+                // Nearly always empty: look for one file before listing and sorting them all.
+                using (var e = Directory.EnumerateFiles(dir, "*.json").GetEnumerator())
+                    if (!e.MoveNext()) return list;
+                foreach (var f in new DirectoryInfo(dir).GetFiles("*.json").OrderBy(f => f.Name).Take(max))
                 {
                     try
                     {

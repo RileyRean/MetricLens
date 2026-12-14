@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Text;
 
 namespace MetricLens.Data
 {
@@ -9,7 +11,7 @@ namespace MetricLens.Data
     {
         public string Path = "";
         public string Name = "";
-        // session or capture
+        // session or capture (for a kept recording: what it was before it was kept)
         public string Kind = "";
         public DateTime Started;
         public DateTime Modified;
@@ -17,8 +19,26 @@ namespace MetricLens.Data
         public bool Ended;
         public string EndNote = "";
         public bool Active;
+        // In kept\: never deleted by the clean-up, named by the user.
+        public bool Kept;
+        // The benchmark of a capture ("# benchmark," line), "" for sessions.
+        public string Benchmark = "";
+        // The recordings folder (base) the file is in: the chosen one, or the data folder for older recordings.
+        public string Folder = "";
 
         public bool Crashed { get { return Ended && EndNote.StartsWith("unexpected", StringComparison.OrdinalIgnoreCase); } }
+
+        // What the list shows as the name: a kept recording by its file name, a capture by its benchmark.
+        public string Title
+        {
+            get
+            {
+                if (Kept) return Name;
+                if (Kind == "session") return "Session";
+                if (Benchmark.Length > 0) return Benchmark;
+                return Library.WithoutTime(Name);
+            }
+        }
 
         public string Describe()
         {
@@ -30,18 +50,52 @@ namespace MetricLens.Data
         }
     }
 
-    // The recordings the collector wrote: sessions (one per collector start) and benchmark captures.
+    // The recordings the collector wrote: sessions (one per collector start), benchmark captures, and recordings the user
+    // kept (moved to kept\ under a name of their choice, so the clean-up never deletes them).
     public static class Library
     {
+        const string TimeName = "yyyy-MM-dd HH-mm-ss";
+
+        // The recordings in the data folder only (as before a recordings folder could be chosen).
         public static List<LibraryItem> List(string activePath)
         {
             var list = new List<LibraryItem>();
-            Add(list, Paths.Captures, "capture", activePath);
-            Add(list, Paths.Sessions, "session", activePath);
+            AddBase(list, Paths.Root, activePath);
             return list.OrderByDescending(x => x.Started).ToList();
         }
 
-        static void Add(List<LibraryItem> list, string dir, string kind, string activePath)
+        // The recordings in the folder in use and, when another folder is chosen, the older ones in the data folder. Newest first.
+        public static List<LibraryItem> List(CollectorSettings s, string activePath)
+        {
+            var list = new List<LibraryItem>();
+            string active = Paths.RecordingsBase(s);
+            AddBase(list, active, activePath);
+            if (!Paths.SameFolder(active, Paths.Root)) AddBase(list, Paths.Root, activePath);
+            return list.OrderByDescending(x => x.Started).ToList();
+        }
+
+        // Other runs of the same benchmark (captures and kept recordings), newest first, for "compare with the previous run".
+        public static List<LibraryItem> Previous(LibraryItem item, List<LibraryItem> all)
+        {
+            if (item == null || all == null || string.IsNullOrWhiteSpace(item.Benchmark)) return new List<LibraryItem>();
+            return all.Where(x => x != null && x != item
+                    && !string.Equals(x.Path, item.Path, StringComparison.OrdinalIgnoreCase)
+                    && (x.Kept || x.Kind == "capture")
+                    && string.Equals(x.Benchmark, item.Benchmark, StringComparison.OrdinalIgnoreCase))
+                .OrderByDescending(x => x.Started)
+                .ToList();
+        }
+
+        static void AddBase(List<LibraryItem> list, string baseDir, string activePath)
+        {
+            string active = "";
+            try { if (!string.IsNullOrEmpty(activePath)) active = System.IO.Path.GetFullPath(activePath); } catch { }
+            Add(list, baseDir, Paths.CapturesIn(baseDir), "capture", false, active);
+            Add(list, baseDir, Paths.SessionsIn(baseDir), "session", false, active);
+            Add(list, baseDir, Paths.KeptIn(baseDir), "capture", true, active);
+        }
+
+        static void Add(List<LibraryItem> list, string baseDir, string dir, string kind, bool kept, string active)
         {
             try
             {
@@ -53,15 +107,26 @@ namespace MetricLens.Data
                         Path = f.FullName,
                         Name = System.IO.Path.GetFileNameWithoutExtension(f.Name),
                         Kind = kind,
+                        Kept = kept,
+                        Folder = baseDir,
                         Started = f.CreationTime,
                         Modified = f.LastWriteTime,
                         Bytes = f.Length
                     };
-                    // The file name starts with the time the file was opened; creation time changes when a file is copied.
+                    var head = ReadHead(f.FullName);
+                    string v;
+                    if (head.TryGetValue("benchmark", out v)) it.Benchmark = v;
+                    // A kept recording keeps what it was; one moved here by hand without the line counts as a capture.
+                    if (kept && head.TryGetValue("kind", out v) && v.Length > 0) it.Kind = v.ToLowerInvariant();
+                    // The file name starts with the time the file was opened (creation time changes when a file is copied);
+                    // a kept recording has the user's name, so its "# started," line is used.
                     DateTime t;
-                    if (it.Name.Length >= 19 && DateTime.TryParseExact(it.Name.Substring(0, 19), "yyyy-MM-dd HH-mm-ss", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out t))
+                    DateTimeOffset o;
+                    if (it.Name.Length >= 19 && DateTime.TryParseExact(it.Name.Substring(0, 19), TimeName, CultureInfo.InvariantCulture, DateTimeStyles.None, out t))
                         it.Started = t;
-                    it.Active = activePath != null && string.Equals(System.IO.Path.GetFullPath(activePath), f.FullName, StringComparison.OrdinalIgnoreCase);
+                    else if (head.TryGetValue("started", out v) && DateTimeOffset.TryParse(v, CultureInfo.InvariantCulture, DateTimeStyles.None, out o))
+                        it.Started = o.LocalDateTime;
+                    it.Active = active.Length > 0 && string.Equals(active, f.FullName, StringComparison.OrdinalIgnoreCase);
                     string note;
                     it.Ended = RecordingWriter.ReadEndNote(f.FullName, out note);
                     it.EndNote = note;
@@ -69,6 +134,205 @@ namespace MetricLens.Data
                 }
             }
             catch (Exception ex) { Log.Warn("Recordings in " + dir + " could not be listed: " + ex.Message); }
+        }
+
+        // "2026-12-14 13-45-10 3DMark" -> "3DMark".
+        internal static string WithoutTime(string name)
+        {
+            DateTime t;
+            if (name != null && name.Length > 20 && name[19] == ' '
+                && DateTime.TryParseExact(name.Substring(0, 19), TimeName, CultureInfo.InvariantCulture, DateTimeStyles.None, out t))
+                return name.Substring(20);
+            return name ?? "";
+        }
+
+        // The "# key,value" lines at the top of a recording, from its first 8 KB only (a session can be hundreds of MB).
+        // Keys are lower case; the first value of a key wins.
+        internal static Dictionary<string, string> ReadHead(string path)
+        {
+            var meta = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                byte[] buf = new byte[8192];
+                int read = 0;
+                using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                    while (read < buf.Length) { int r = fs.Read(buf, read, buf.Length - read); if (r <= 0) break; read += r; }
+                // A cut character at the end becomes U+FFFD; the cut line is dropped below anyway.
+                string text = new UTF8Encoding(false, false).GetString(buf, 0, read);
+                var lines = text.Split('\n');
+                // The last piece of a full buffer may be half a line.
+                int count = read == buf.Length ? lines.Length - 1 : lines.Length;
+                for (int i = 0; i < count; i++)
+                {
+                    string line = lines[i].TrimEnd('\r');
+                    if (line.StartsWith("sep=", StringComparison.OrdinalIgnoreCase) || line.Length == 0) continue;
+                    if (line[0] != '#') break;
+                    var c = Csv.Split(line.Substring(1).TrimStart(), ',');
+                    if (c.Count < 2) continue;
+                    string key = c[0].Trim();
+                    if (key.Length > 0 && !meta.ContainsKey(key)) meta[key] = c[1];
+                }
+            }
+            catch { }
+            return meta;
+        }
+
+        // ---------- keeping, renaming and moving ----------
+
+        // Moves a recording to kept\ of baseDir under the given name, so the clean-up never deletes it. The files the
+        // collector is writing are refused. newPath: where it is now.
+        public static bool Keep(string path, string name, string baseDir, string activeSession, string activeCapture, out string newPath, out string error)
+        {
+            newPath = path ?? "";
+            error = "";
+            try
+            {
+                if (string.IsNullOrEmpty(path) || !File.Exists(path)) { error = "The recording was not found."; return false; }
+                string full = System.IO.Path.GetFullPath(path);
+                if (IsSame(full, activeSession) || IsSame(full, activeCapture))
+                {
+                    error = "The collector is still writing this recording. Keep it after it has ended.";
+                    return false;
+                }
+                if (string.IsNullOrWhiteSpace(baseDir)) { error = "No recordings folder given."; return false; }
+                string dir = Paths.KeptIn(baseDir);
+                Directory.CreateDirectory(dir);
+                string target = Unique(dir, FileName(name, System.IO.Path.GetFileNameWithoutExtension(full)), full);
+                if (!IsSame(full, target)) File.Move(full, target);
+                newPath = target;
+                Log.Info("Kept " + full + " as " + target);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                error = "The recording could not be kept: " + ex.Message;
+                return false;
+            }
+        }
+
+        // Moves a kept recording back to sessions\ or captures\ of baseDir (by its "# kind," line; captures when unknown),
+        // under the same file name. The clean-up may then delete it.
+        public static bool Unkeep(string path, string baseDir, out string newPath, out string error)
+        {
+            newPath = path ?? "";
+            error = "";
+            try
+            {
+                if (string.IsNullOrEmpty(path) || !File.Exists(path)) { error = "The recording was not found."; return false; }
+                if (string.IsNullOrWhiteSpace(baseDir)) { error = "No recordings folder given."; return false; }
+                string full = System.IO.Path.GetFullPath(path);
+                string kind;
+                ReadHead(full).TryGetValue("kind", out kind);
+                string dir = string.Equals(kind, "session", StringComparison.OrdinalIgnoreCase) ? Paths.SessionsIn(baseDir) : Paths.CapturesIn(baseDir);
+                Directory.CreateDirectory(dir);
+                string target = Unique(dir, System.IO.Path.GetFileNameWithoutExtension(full), full);
+                if (!IsSame(full, target)) File.Move(full, target);
+                newPath = target;
+                Log.Info("No longer kept: " + full + " moved to " + target);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                error = "The recording could not be moved back: " + ex.Message;
+                return false;
+            }
+        }
+
+        // Renames a kept recording in its folder. Only files in kept\ are renamed: the collector finds the others by name.
+        public static bool Rename(string path, string name, out string newPath, out string error)
+        {
+            newPath = path ?? "";
+            error = "";
+            try
+            {
+                if (string.IsNullOrEmpty(path) || !File.Exists(path)) { error = "The recording was not found."; return false; }
+                string full = System.IO.Path.GetFullPath(path);
+                string dir = System.IO.Path.GetDirectoryName(full);
+                if (!string.Equals(System.IO.Path.GetFileName(dir), "kept", StringComparison.OrdinalIgnoreCase))
+                {
+                    error = "Only kept recordings can be renamed.";
+                    return false;
+                }
+                if (string.IsNullOrWhiteSpace(name)) { error = "Enter a name."; return false; }
+                string target = Unique(dir, FileName(name, ""), full);
+                if (string.Equals(full, target, StringComparison.Ordinal)) { newPath = full; return true; }
+                File.Move(full, target);
+                newPath = target;
+                return true;
+            }
+            catch (Exception ex)
+            {
+                error = "The recording could not be renamed: " + ex.Message;
+                return false;
+            }
+        }
+
+        // Moves the closed recordings (sessions\, captures\, kept\) of one recordings folder to another, after the folder
+        // was changed. Files in skip (being written) stay. Returns how many were moved; error says how many could not be.
+        public static int MoveAll(string fromBase, string toBase, ISet<string> skip, out string error)
+        {
+            error = "";
+            if (string.IsNullOrWhiteSpace(fromBase) || string.IsNullOrWhiteSpace(toBase) || Paths.SameFolder(fromBase, toBase)) return 0;
+            var keep = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (skip != null)
+                foreach (var p in skip)
+                    try { if (!string.IsNullOrEmpty(p)) keep.Add(System.IO.Path.GetFullPath(p)); } catch { }
+            int moved = 0, failed = 0;
+            string first = "";
+            foreach (var sub in new[] { "sessions", "captures", "kept" })
+            {
+                string from = System.IO.Path.Combine(fromBase, sub), to = System.IO.Path.Combine(toBase, sub);
+                FileInfo[] files;
+                try { files = Directory.Exists(from) ? new DirectoryInfo(from).GetFiles("*.csv") : new FileInfo[0]; }
+                catch (Exception ex) { failed++; if (first.Length == 0) first = ex.Message; continue; }
+                foreach (var f in files)
+                {
+                    if (keep.Contains(f.FullName)) continue;
+                    try
+                    {
+                        Directory.CreateDirectory(to);
+                        string target = Unique(to, System.IO.Path.GetFileNameWithoutExtension(f.Name), f.FullName);
+                        File.Move(f.FullName, target);
+                        moved++;
+                    }
+                    catch (Exception ex) { failed++; if (first.Length == 0) first = f.Name + ": " + ex.Message; }
+                }
+            }
+            if (failed > 0) error = failed + (failed == 1 ? " recording" : " recordings") + " could not be moved (" + first + ").";
+            Log.Info("Moved " + moved + " recordings from " + fromBase + " to " + toBase + (failed > 0 ? "; " + error : "."));
+            return moved;
+        }
+
+        static bool IsSame(string full, string other)
+        {
+            if (string.IsNullOrEmpty(other)) return false;
+            try { return string.Equals(full, System.IO.Path.GetFullPath(other), StringComparison.OrdinalIgnoreCase); }
+            catch { return false; }
+        }
+
+        // A file name (without .csv) from what the user typed: safe characters, no trailing dot or space (Windows drops them),
+        // not a device name like CON or NUL.
+        static string FileName(string name, string fallback)
+        {
+            string n = string.IsNullOrWhiteSpace(name) ? fallback : name;
+            if (n.EndsWith(".csv", StringComparison.OrdinalIgnoreCase)) n = n.Substring(0, n.Length - 4);
+            n = Paths.Safe(n).TrimEnd('.', ' ');
+            if (n.Length == 0) n = "recording";
+            string stem = n.Split('.')[0].Trim().ToUpperInvariant();
+            if (stem == "CON" || stem == "PRN" || stem == "AUX" || stem == "NUL"
+                || (stem.Length == 4 && (stem.StartsWith("COM", StringComparison.Ordinal) || stem.StartsWith("LPT", StringComparison.Ordinal)) && char.IsDigit(stem[3])))
+                n = "_" + n;
+            return n;
+        }
+
+        // dir\name.csv, or dir\name (2).csv ... when taken by another file. The file itself (self) does not count as taken,
+        // so renaming to the same name, or only changing upper and lower case, works.
+        static string Unique(string dir, string name, string self)
+        {
+            string path = System.IO.Path.Combine(dir, name + ".csv");
+            for (int n = 2; File.Exists(path) && !string.Equals(path, self, StringComparison.OrdinalIgnoreCase); n++)
+                path = System.IO.Path.Combine(dir, name + " (" + n + ").csv");
+            return path;
         }
     }
 }

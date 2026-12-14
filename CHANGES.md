@@ -10,6 +10,13 @@ What changed in each version, newest first. The text of a version can be copied 
 - **Visible range** is a Min / Avg / Max table: per sensor, a row per run and a "B vs A" row of differences (the average also in percent). It is worked out again only when the time shown changes, so long sessions stay smooth.
 - The **mouse wheel** over a graph zooms in and out at the pointer (Ctrl is no longer needed), and the visible range follows. Shift + wheel scrolls the page.
 
+### Storage
+- **Recordings folder**: sessions and captures can go to a folder you choose (for example on another drive) instead of `%ProgramData%\MetricLens`. Settings, state and the log stay in `%ProgramData%\MetricLens`. The folder must be a full path on a local drive, not a drive root, not in Windows or Program Files and not a user profile itself. When it changes, the collector closes the session file and starts a new one there. If the folder cannot be used, the collector records to `%ProgramData%\MetricLens` and says why. Recordings already made can be moved to the new folder.
+- **Kept recordings**: a recording you keep moves to `kept\` under a name you choose and is never deleted automatically, for comparisons over months. It can be renamed, or put back.
+- Captures are now deleted after **90 days** by default (0 keeps them until you delete them). This is the default for new settings; settings saved by 0.0.1 keep their value. Old recordings in `%ProgramData%\MetricLens` are still cleaned up after the folder changed.
+- The recordings list names captures by their benchmark, shows kept recordings by their name, and can find earlier runs of the same benchmark.
+- Lighter collector: the full sensor list (`sensors.json`) is refreshed every 10 minutes instead of every minute, and when the Settings window opens; the commands folder is checked at most once a second; a poll no longer allocates per value.
+
 ### Fixed
 - Adding a second run to compare showed "Index was outside the bounds of the array". The values table was drawn before it had a column for the new run. It is now built first, and it rebuilds itself if it is ever asked to draw runs it was not built for.
 - An error now shows one message box at a time, at most every 10 seconds, with the path of the log, instead of a pile of boxes. Every error is still written to the log with its details.

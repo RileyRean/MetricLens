@@ -26,23 +26,33 @@ namespace MetricLens.Collector
         public Func<DateTime> Now = () => DateTime.Now;
         public bool AsService;
         public string Version = "";
-        // Seconds between benchmark scans and catalog writes (shorter in tests).
-        public double ScanSeconds = 2, CatalogSeconds = 60, StateSeconds = 5;
+        // Seconds between benchmark scans, catalog writes, PawnIO checks and state writes (shorter in tests). The catalog
+        // updates every sensor of every device (not only the recorded ones), so it is written rarely: at the start, every
+        // 10 minutes and when the viewer asks (CollectorCommand.RefreshCatalog).
+        public double ScanSeconds = 2, CatalogSeconds = 600, PawnIoSeconds = 60, StateSeconds = 5;
+        // The commands folder is looked at no more often than this.
+        public double CommandSeconds = 1;
         // Whether the PawnIO driver is installed (replaced in the tests).
         public Func<bool> PawnIoInstalled = PawnIo.IsInstalled;
         bool _pawnAtOpen;
 
         CollectorSettings _s;
         DateTime _settingsWrite = DateTime.MinValue;
+        string _settingsPath = "";
         string _hwKey = "", _colKey = "";
         ISensorSource _src;
         List<SensorInfo> _cols = new List<SensorInfo>();
-        float[] _vals = new float[0];
+        // A row the ring buffer no longer needs, reused for the next sample instead of a new array per poll.
+        float[] _spare;
+        // The recordings folder new files go to (Paths.RecordingsBase, or the data folder when that cannot be used).
+        string _base = "";
+        string _folderMessage = "";
+        bool _catalogDue;
         RecordingWriter _session;
         Capture _cap;
         readonly Queue<KeyValuePair<DateTime, float[]>> _ring = new Queue<KeyValuePair<DateTime, float[]>>();
         readonly BenchmarkWatcher _bench = new BenchmarkWatcher();
-        DateTime _started, _lastScan, _lastState, _lastCatalog, _lastRetention, _lastRotate, _lastError;
+        DateTime _started, _lastScan, _lastState, _lastCatalog, _lastPawnCheck, _lastCommands, _lastRetention, _lastRotate, _lastError;
         string _message = "";
         bool _sessionBroken;
 
@@ -56,15 +66,15 @@ namespace MetricLens.Collector
         public string SessionPath { get { return _session != null ? _session.Path : ""; } }
         public string CapturePath { get { return _cap != null ? _cap.W.Path : ""; } }
         public IList<SensorInfo> Columns { get { return _cols; } }
+        public string RecordingsBase { get { return _base; } }
 
         public void Start()
         {
             _started = Now();
             Directory.CreateDirectory(Paths.Root);
-            Directory.CreateDirectory(Paths.Sessions);
-            Directory.CreateDirectory(Paths.Captures);
             Directory.CreateDirectory(Paths.Commands);
-            bool existed = File.Exists(Paths.Settings);
+            _settingsPath = Paths.Settings;
+            bool existed = File.Exists(_settingsPath);
             _s = CollectorSettings.Load();
             if (!existed) _s.Save();
             _settingsWrite = SettingsTime();
@@ -73,14 +83,15 @@ namespace MetricLens.Collector
             OpenSession("");
             WriteCatalog();
             WriteState(true);
-            _lastScan = _lastCatalog = _lastState = _lastRotate = _started;
-            _lastRetention = DateTime.MinValue;
+            _lastScan = _lastCatalog = _lastPawnCheck = _lastState = _lastRotate = _started;
+            _lastRetention = _lastCommands = DateTime.MinValue;
             Log.Info("Collector started: " + _cols.Count + " sensors every " + _s.IntervalMs + " ms to " + SessionPath);
         }
 
-        static DateTime SettingsTime()
+        // Checked at every poll: one call (a missing file gives a fixed time in 1601, so no File.Exists first).
+        DateTime SettingsTime()
         {
-            try { return File.Exists(Paths.Settings) ? File.GetLastWriteTimeUtc(Paths.Settings) : DateTime.MinValue; } catch { return DateTime.MinValue; }
+            try { return File.GetLastWriteTimeUtc(_settingsPath); } catch { return DateTime.MinValue; }
         }
 
         // A session or capture the last run left open ended in a crash (of the PC, or of the collector).
@@ -124,9 +135,46 @@ namespace MetricLens.Collector
         {
             _cols = _src.All.Where(_s.IsRecorded).ToList();
             _src.Select(_cols);
-            _vals = new float[_cols.Count];
             _colKey = _s.ColumnsKey();
             _ring.Clear();
+            _spare = null;
+        }
+
+        // The recordings folder for new files: the chosen one when it passes the check and can be created, otherwise the
+        // data folder, with a message for the viewer (state.json) and the log.
+        string ChooseBase()
+        {
+            string wanted = _s.RecordingsFolder ?? "";
+            string why;
+            _folderMessage = "";
+            if (wanted.Length > 0 && !CollectorSettings.CheckRecordingsFolder(wanted, out why))
+                _folderMessage = "The recordings folder " + wanted + " cannot be used: " + why + " Recording to " + Paths.Root + " instead.";
+            else
+            {
+                string b = Paths.RecordingsBase(_s);
+                try
+                {
+                    Directory.CreateDirectory(Paths.SessionsIn(b));
+                    Directory.CreateDirectory(Paths.CapturesIn(b));
+                    // Checked again now that they exist: sessions\ or captures\ may have been made a link to elsewhere.
+                    if (Paths.SameFolder(b, Paths.Root) || !(Paths.HasLink(Paths.SessionsIn(b)) || Paths.HasLink(Paths.CapturesIn(b))))
+                        return b;
+                    _folderMessage = "The recordings folder " + b + " holds a link to another place. Recording to " + Paths.Root + " instead.";
+                }
+                catch (Exception ex)
+                {
+                    _folderMessage = "The recordings folder " + b + " could not be created (" + ex.Message + "). Recording to " + Paths.Root + " instead.";
+                }
+            }
+            Log.Warn(_folderMessage);
+            string root = Paths.Root;
+            try
+            {
+                Directory.CreateDirectory(Paths.SessionsIn(root));
+                Directory.CreateDirectory(Paths.CapturesIn(root));
+            }
+            catch (Exception ex) { Log.Error("The data folder could not be created: " + ex.Message); }
+            return root;
         }
 
         static string NewPath(string dir, string name)
@@ -149,7 +197,8 @@ namespace MetricLens.Collector
             if (_cap != null) FinishCapture(reason.Length > 0 ? reason : "clean", true);
             if (_session != null) { _session.Close(reason.Length > 0 ? reason : "clean"); _session = null; }
             ChooseColumns();
-            string path = NewPath(Paths.Sessions, Now().ToString("yyyy-MM-dd HH-mm-ss"));
+            _base = ChooseBase();
+            string path = NewPath(Paths.SessionsIn(_base), Now().ToString("yyyy-MM-dd HH-mm-ss"));
             try
             {
                 var meta = CommonMeta().ToList();
@@ -174,13 +223,16 @@ namespace MetricLens.Collector
                 ReloadSettings();
                 if (_sessionBroken && (now - _lastRotate).TotalSeconds > 30) { _lastRotate = now; OpenSession("write error"); }
 
-                try { _src.Read(_cols, _vals); }
+                // The row goes into the ring buffer (pre-roll), so it is a new array, or one the ring buffer let go of.
+                float[] row = _spare != null && _spare.Length == _cols.Count ? _spare : new float[_cols.Count];
+                _spare = null;
+                Array.Fill(row, float.NaN);
+                try { _src.Read(_cols, row); }
                 catch (Exception ex)
                 {
-                    for (int i = 0; i < _vals.Length; i++) _vals[i] = float.NaN;
+                    Array.Fill(row, float.NaN);
                     Throttled("Sensor read failed: " + ex.Message, now);
                 }
-                var row = (float[])_vals.Clone();
 
                 if (_session != null)
                 {
@@ -194,10 +246,19 @@ namespace MetricLens.Collector
                     }
                 }
                 _ring.Enqueue(new KeyValuePair<DateTime, float[]>(now, row));
-                while (_ring.Count > 0 && (now - _ring.Peek().Key).TotalSeconds > _s.PreRollSeconds) _ring.Dequeue();
-                if (_cap != null) SafeCapture(c => c.W.Write(now, row));
+                while (_ring.Count > 0 && (now - _ring.Peek().Key).TotalSeconds > _s.PreRollSeconds) _spare = _ring.Dequeue().Value;
+                // No lambda here: a captured local would cost an allocation at every poll.
+                if (_cap != null)
+                {
+                    try { _cap.W.Write(now, row); }
+                    catch (Exception ex) { CaptureFailed(ex); }
+                }
 
-                foreach (var cmd in CollectorCommand.Take(10)) Handle(cmd, now);
+                if ((now - _lastCommands).TotalSeconds >= CommandSeconds)
+                {
+                    _lastCommands = now;
+                    foreach (var cmd in CollectorCommand.Take(10)) Handle(cmd, now);
+                }
 
                 if ((now - _lastScan).TotalSeconds >= ScanSeconds)
                 {
@@ -207,11 +268,19 @@ namespace MetricLens.Collector
                 if (_cap != null && !_cap.Manual && _cap.IdleSince.HasValue && (now - _cap.IdleSince.Value).TotalSeconds >= _s.PostRollSeconds)
                     FinishCapture("clean", false);
 
-                if ((now - _lastCatalog).TotalSeconds >= CatalogSeconds) { _lastCatalog = now; PawnIoArrived(); WriteCatalog(); NewSensors(now); }
+                if ((now - _lastPawnCheck).TotalSeconds >= PawnIoSeconds) { _lastPawnCheck = now; PawnIoArrived(); }
+                if (_catalogDue || (now - _lastCatalog).TotalSeconds >= CatalogSeconds)
+                {
+                    _catalogDue = false;
+                    _lastCatalog = now;
+                    WriteCatalog();
+                    NewSensors(now);
+                }
                 if ((now - _lastState).TotalSeconds >= StateSeconds) { _lastState = now; WriteState(true); }
                 if ((now - _lastRetention).TotalHours >= 1)
                 {
                     _lastRetention = now;
+                    FolderBack();
                     Retention.Run(_s, new[] { SessionPath, CapturePath }, now);
                 }
             }
@@ -233,10 +302,27 @@ namespace MetricLens.Collector
             var s = CollectorSettings.Load();
             bool hw = s.HardwareKey() != _hwKey;
             bool cols = s.ColumnsKey() != _colKey;
+            bool folderText = !string.Equals(s.RecordingsFolder, _s.RecordingsFolder, StringComparison.Ordinal);
+            bool folder = folderText && !Paths.SameFolder(Paths.RecordingsBase(s), _base);
             _s = s;
-            Log.Info("Settings changed" + (hw ? " (hardware)" : cols ? " (sensors)" : ""));
+            Log.Info("Settings changed" + (hw ? " (hardware)" : cols ? " (sensors)" : "") + (folderText ? " (recordings folder: " + (s.RecordingsFolder.Length > 0 ? s.RecordingsFolder : "default") + ")" : ""));
             if (hw) OpenSensors();
-            if (hw || cols) OpenSession("settings changed");
+            if (hw || cols || folder) OpenSession(folder ? "folder changed" : "settings changed");
+            // Same folder in effect (for example another folder that cannot be used either): only the message changes.
+            else if (folderText) ChooseBase();
+        }
+
+        // The chosen folder could not be used at the last file change (a drive that was not there yet): try it again, at
+        // most hourly and never during a capture, and move the session there when it works.
+        void FolderBack()
+        {
+            if (_folderMessage.Length == 0 || _cap != null) return;
+            string wanted = Paths.RecordingsBase(_s);
+            if (Paths.SameFolder(wanted, _base)) return;
+            try { Directory.CreateDirectory(Paths.SessionsIn(wanted)); }
+            catch { return; }
+            Log.Info("The recordings folder " + wanted + " can be used now.");
+            OpenSession("folder changed");
         }
 
         // Hardware that appeared after the start (a GPU that woke up, a USB device): its sensors start a new session file,
@@ -282,7 +368,7 @@ namespace MetricLens.Collector
 
         void StartCapture(string name, string process, bool manual, DateTime now)
         {
-            string path = NewPath(Paths.Captures, now.ToString("yyyy-MM-dd HH-mm-ss") + " " + Paths.Safe(name));
+            string path = NewPath(Paths.CapturesIn(_base), now.ToString("yyyy-MM-dd HH-mm-ss") + " " + Paths.Safe(name));
             try
             {
                 var meta = new List<KeyValuePair<string, string>>
@@ -320,12 +406,14 @@ namespace MetricLens.Collector
         void SafeCapture(Action<Capture> a)
         {
             try { a(_cap); }
-            catch (Exception ex)
-            {
-                Log.Error("Writing the capture failed: " + ex.Message);
-                try { _cap.W.Close("write error"); } catch { }
-                _cap = null;
-            }
+            catch (Exception ex) { CaptureFailed(ex); }
+        }
+
+        void CaptureFailed(Exception ex)
+        {
+            Log.Error("Writing the capture failed: " + ex.Message);
+            try { _cap.W.Close("write error"); } catch { }
+            _cap = null;
         }
 
         void Event(DateTime now, string text, bool capture)
@@ -353,6 +441,9 @@ namespace MetricLens.Collector
                     if (_cap == null) break;
                     Event(now, "end: " + _cap.Name, true);
                     FinishCapture("clean", true);
+                    break;
+                case CollectorCommand.RefreshCatalog:
+                    _catalogDue = true;
                     break;
             }
         }
@@ -389,7 +480,8 @@ namespace MetricLens.Collector
                     CapturePath = CapturePath,
                     CaptureName = _cap != null ? _cap.Name : "",
                     Benchmarks = _bench.Running.Keys.ToList(),
-                    Message = _message
+                    RecordingsBase = _base,
+                    Message = string.Join(" ", new[] { _message, _folderMessage }.Where(m => m.Length > 0))
                 });
             }
             catch (Exception ex) { Log.Warn("State not written: " + ex.Message); }

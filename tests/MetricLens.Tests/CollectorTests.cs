@@ -173,7 +173,7 @@ namespace MetricLens.Tests
             int opened = 0;
             var e = new CollectorEngine(_ => { opened++; return new FakeSensors { CpuTemp = pawn }; }, () => new string[0])
             {
-                Now = () => clock, CatalogSeconds = 10, PawnIoInstalled = () => pawn
+                Now = () => clock, CatalogSeconds = 10, PawnIoSeconds = 10, PawnIoInstalled = () => pawn
             };
             e.Start();
             string first = e.SessionPath;
