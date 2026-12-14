@@ -1,0 +1,447 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Threading;
+using MetricLens.Collector;
+using MetricLens.Data;
+
+namespace MetricLens.Viewer
+{
+    // One recording in the comparison. All runs share one time axis in "view seconds": a run's view time 0 is its anchor
+    // (the start of the file, or an event such as "start: 3DMark"), moved by Offset seconds. So two runs of the same
+    // benchmark line up at the benchmark start even when they were recorded days apart.
+    public sealed class Run
+    {
+        public Recording Rec;
+        public RecordingReader Reader;
+        public bool Live;
+        public int Slot;
+        public double Anchor;
+        public string AnchorText = "Start of the recording";
+        public double Offset;
+
+        public string Letter { get { return ((char)('A' + Slot)).ToString(); } }
+        public double ToView(double recT) { return recT - Anchor + Offset; }
+        public double ToRec(double viewT) { return viewT + Anchor - Offset; }
+        public double ViewStart { get { return ToView(0); } }
+        public double ViewEnd { get { return ToView(Rec.Duration); } }
+
+        // Line style that tells the runs apart in the overlay layout (colour stays the series' colour).
+        public static readonly double[][] Dashes = { null, new double[] { 4, 2 }, new double[] { 1, 1.6 }, new double[] { 5, 2, 1, 2 } };
+        public double[] Dash { get { return Dashes[Slot % Dashes.Length]; } }
+
+        public void SetAnchor(Marker m)
+        {
+            Anchor = m != null ? m.T : 0;
+            AnchorText = m != null ? m.Text : "Start of the recording";
+        }
+
+        // Captures line up at their first benchmark start; sessions at their start.
+        public void DefaultAnchor()
+        {
+            var start = Rec.Kind == "capture" || Rec.Format == "RogControl" ? Rec.Markers.FirstOrDefault(m => m.Kind == MarkerKind.Start) : null;
+            SetAnchor(start);
+        }
+    }
+
+    public sealed class Group
+    {
+        public string Key = "";
+        public string Title = "";
+        public string Type = "";
+        public string Unit = "";
+        public readonly List<SeriesInfo> Series = new List<SeriesInfo>();
+    }
+
+    // Everything the charts, the readout and the side panels share: runs, the shown series, the time window and the cursor.
+    public sealed class Workspace
+    {
+        public const int MaxRuns = 4;
+
+        public readonly ViewerSettings S = ViewerSettings.Load();
+        public readonly List<Run> Runs = new List<Run>();
+        public readonly HashSet<string> Selected;
+        public List<Group> Groups = new List<Group>();
+
+        // The time window (view seconds).
+        public double XMin = 0, XMax = 60;
+        // The cursor: where the pointer is, or where it was pinned with a click.
+        public double? Cursor;
+        public bool Pinned;
+        // A range being selected with the mouse (drag), drawn on every chart.
+        public double? SelA, SelB;
+        // The series under the pointer in the readout: drawn on top, the others faded.
+        public string Highlight;
+        public bool Follow = true;
+
+        // Runs or series changed: charts and tables are built again.
+        public event Action Rebuild;
+        // The window, the cursor or the data changed: everything is drawn again.
+        public event Action Redraw;
+        public event Action<string> Message;
+
+        readonly DispatcherTimer _live = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+
+        public Workspace()
+        {
+            Selected = new HashSet<string>(S.Selected, StringComparer.OrdinalIgnoreCase);
+            _live.Tick += (s, a) => LiveTick();
+            _live.Start();
+        }
+
+        public void Say(string m) { var h = Message; if (h != null) h(m); }
+
+        // ---------- runs ----------
+
+        public bool CanAdd(out string why)
+        {
+            why = Runs.Count >= MaxRuns ? "Up to " + MaxRuns + " runs can be compared. Remove one first (× next to it)." : "";
+            return why.Length == 0;
+        }
+
+        public bool IsOpen(string path)
+        {
+            return Runs.Any(r => string.Equals(Path.GetFullPath(r.Rec.Path), Path.GetFullPath(path), StringComparison.OrdinalIgnoreCase));
+        }
+
+        public async void OpenFile(string path, bool live = false)
+        {
+            string why;
+            if (!CanAdd(out why)) { Say(why); return; }
+            if (IsOpen(path)) { Say(Path.GetFileName(path) + " is already open."); return; }
+            Say("Opening " + Path.GetFileName(path) + "…");
+            try
+            {
+                var reader = new RecordingReader(path);
+                await Task.Run(() => reader.ReadMore(!live));
+                if (reader.Rec.Count == 0 && !live) throw new InvalidDataException("No samples with a time this program understands.");
+                AddRun(reader, live);
+                Say(Describe(reader.Rec));
+            }
+            catch (Exception ex)
+            {
+                Log.Warn("Open " + path + ": " + ex);
+                Say("Could not open " + Path.GetFileName(path) + ": " + ex.Message);
+            }
+        }
+
+        static string Describe(Recording r)
+        {
+            return "Opened " + r.Title + " (" + r.Format + ", " + r.Count + " samples, " + Ui.Dur(r.Duration) + ", " + r.Series.Count + " series"
+                + (r.Markers.Count > 0 ? ", " + r.Markers.Count + " events" : "") + ")."
+                + (r.HasEnd && r.EndNote.StartsWith("unexpected", StringComparison.OrdinalIgnoreCase) ? " It ended unexpectedly (crash or power loss)." : "");
+        }
+
+        void AddRun(RecordingReader reader, bool live)
+        {
+            if (Runs.Count >= MaxRuns) return;
+            int slot = Enumerable.Range(0, MaxRuns).First(i => Runs.All(r => r.Slot != i));
+            var run = new Run { Rec = reader.Rec, Reader = live ? reader : null, Live = live, Slot = slot };
+            run.DefaultAnchor();
+            Runs.Add(run);
+            Runs.Sort((a, b) => a.Slot.CompareTo(b.Slot));
+            // A recording none of whose series are shown starts with the essentials.
+            if (!run.Rec.Series.Any(x => Selected.Contains(x.Info.Id))) SelectEssentials(run.Rec, false);
+            BuildGroups();
+            Fit();
+            if (live) FollowEnd();
+            FireRebuild();
+        }
+
+        public void RemoveRun(Run r)
+        {
+            Runs.Remove(r);
+            BuildGroups();
+            if (Runs.Count == 0) Cursor = null;
+            FireRebuild();
+        }
+
+        public void SetAnchor(Run r, Marker m)
+        {
+            double keep = Cursor.HasValue ? r.ToRec(Cursor.Value) : double.NaN;
+            r.SetAnchor(m);
+            if (Runs.Count == 1 && !double.IsNaN(keep)) Cursor = r.ToView(keep);
+            Fit();
+            FireRebuild();
+        }
+
+        public void SetOffset(Run r, double offset)
+        {
+            r.Offset = offset;
+            FireRedraw();
+        }
+
+        // ---------- series ----------
+
+        public IEnumerable<SeriesInfo> AllSeries()
+        {
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var r in Runs)
+                foreach (var s in r.Rec.Series)
+                    if (seen.Add(s.Info.Id)) yield return s.Info;
+        }
+
+        public void SetSelected(IEnumerable<string> ids, bool on)
+        {
+            foreach (var id in ids) { if (on) Selected.Add(id); else Selected.Remove(id); }
+            SaveSelection();
+            BuildGroups();
+            FireRebuild();
+        }
+
+        public void SelectOnly(IEnumerable<string> ids)
+        {
+            foreach (var s in AllSeries()) Selected.Remove(s.Id);
+            foreach (var id in ids) Selected.Add(id);
+            SaveSelection();
+            BuildGroups();
+            FireRebuild();
+        }
+
+        public void SelectEssentials(Recording rec, bool fire)
+        {
+            var list = rec.Series.Select(s => s.Info).ToList();
+            var pick = list.Count <= 12 ? list : list.Where(Essential).ToList();
+            if (pick.Count == 0) pick = list.Take(8).ToList();
+            foreach (var s in pick) Selected.Add(s.Id);
+            SaveSelection();
+            if (fire) { BuildGroups(); FireRebuild(); }
+        }
+
+        public IEnumerable<string> EssentialIds()
+        {
+            var all = AllSeries().ToList();
+            return (all.Count <= 12 ? all : all.Where(Essential)).Select(s => s.Id);
+        }
+
+        // The values most people look at: package and core temperatures, total loads, package powers, fans, average clocks.
+        public static bool Essential(SeriesInfo s)
+        {
+            string id = s.Id ?? "", n = (s.Name ?? "").ToLowerInvariant();
+            if (id.StartsWith(SensorInfo.DerivedPrefix, StringComparison.OrdinalIgnoreCase)) return true;
+            if (id.StartsWith("rog:", StringComparison.OrdinalIgnoreCase)) return !id.StartsWith("rog:core", StringComparison.OrdinalIgnoreCase);
+            switch (s.Type)
+            {
+                case "Temperature": return n.Contains("package") || n.Contains("tctl") || n.StartsWith("gpu core") || n.Contains("hot spot") || n == "cpu" || n.StartsWith("cpu ");
+                case "Load": return n == "cpu total" || n.Contains("total cpu") || n.StartsWith("gpu core") || n == "gpu" || n == "memory";
+                case "Power": return n.Contains("package") || n.StartsWith("gpu power") || n == "gpu" || n.Contains("board power");
+                case "Fan": return true;
+                case "Clock": return n.StartsWith("gpu core") || n.Contains("(avg)") || n.Contains("average");
+            }
+            return false;
+        }
+
+        void SaveSelection()
+        {
+            S.Selected = Selected.ToList();
+            S.Save();
+        }
+
+        // One chart per type and unit, in a fixed order, with colours that stay with their series.
+        void BuildGroups()
+        {
+            var groups = new Dictionary<string, Group>();
+            foreach (var s in AllSeries())
+            {
+                if (!Selected.Contains(s.Id)) continue;
+                Group g;
+                if (!groups.TryGetValue(s.Group, out g))
+                    groups[s.Group] = g = new Group { Key = s.Group, Title = s.GroupTitle, Type = s.Type, Unit = s.Unit };
+                g.Series.Add(s);
+            }
+            Groups = groups.Values.OrderBy(g => Units.Rank(g.Type)).ThenBy(g => g.Title).ToList();
+            bool changed = false;
+            foreach (var g in Groups)
+            {
+                var used = new HashSet<int>();
+                var later = new List<SeriesInfo>();
+                foreach (var s in g.Series)
+                {
+                    int slot;
+                    if (S.Colors.TryGetValue(s.Id, out slot) && slot >= 0 && slot < Ui.Slots.Length && used.Add(slot)) continue;
+                    later.Add(s);
+                }
+                foreach (var s in later)
+                {
+                    int free = Enumerable.Range(0, Ui.Slots.Length).FirstOrDefault(i => !used.Contains(i), -1);
+                    if (free >= 0) used.Add(free);
+                    int old;
+                    if (!S.Colors.TryGetValue(s.Id, out old) || old != free) { S.Colors[s.Id] = free; changed = true; }
+                }
+            }
+            if (changed) S.Save();
+        }
+
+        public System.Windows.Media.Brush ColorOf(string id)
+        {
+            int slot;
+            return S.Colors.TryGetValue(id, out slot) && slot >= 0 && slot < Ui.Slots.Length ? Ui.Slots[slot] : Ui.Extra;
+        }
+
+        // ---------- time window and cursor ----------
+
+        public void DataRange(out double lo, out double hi)
+        {
+            lo = double.MaxValue; hi = double.MinValue;
+            foreach (var r in Runs)
+            {
+                if (r.Rec.Count == 0) continue;
+                lo = Math.Min(lo, r.ViewStart);
+                hi = Math.Max(hi, r.ViewEnd);
+            }
+            if (lo == double.MaxValue) { lo = 0; hi = 60; }
+            if (hi - lo < 1) hi = lo + 1;
+        }
+
+        public void Fit()
+        {
+            double lo, hi;
+            DataRange(out lo, out hi);
+            XMin = lo; XMax = hi;
+            Follow = true;
+            FireRedraw();
+        }
+
+        public void ZoomTo(double a, double b)
+        {
+            if (b < a) { var t = a; a = b; b = t; }
+            if (b - a < 2) { double c = (a + b) / 2; a = c - 1; b = c + 1; }
+            XMin = a; XMax = b;
+            Follow = false;
+            FireRedraw();
+        }
+
+        public void Zoom(double center, double factor)
+        {
+            double lo, hi;
+            DataRange(out lo, out hi);
+            double a = center - (center - XMin) * factor, b = center + (XMax - center) * factor;
+            double span = hi - lo;
+            if (b - a > span * 1.5) { a = lo - span * 0.25; b = hi + span * 0.25; }
+            ZoomTo(a, b);
+            if (XMax >= hi) Follow = true;
+        }
+
+        public void Pan(double seconds)
+        {
+            XMin += seconds; XMax += seconds;
+            double lo, hi;
+            DataRange(out lo, out hi);
+            Follow = XMax >= hi;
+            FireRedraw();
+        }
+
+        public void SetCursor(double? t)
+        {
+            if (Pinned) return;
+            Cursor = t;
+            FireRedraw();
+        }
+
+        public void Pin(double t)
+        {
+            Pinned = true;
+            Cursor = t;
+            FireRedraw();
+        }
+
+        public void Unpin()
+        {
+            Pinned = false;
+            Cursor = null;
+            FireRedraw();
+        }
+
+        // Moves a pinned cursor by one sample of the first run (arrow keys).
+        public void Step(int dir)
+        {
+            if (!Cursor.HasValue || Runs.Count == 0) return;
+            var r = Runs[0];
+            double step = r.Rec.TypicalStep();
+            Cursor = Cursor.Value + dir * step;
+            Pinned = true;
+            if (Cursor < XMin || Cursor > XMax) Pan(dir * (XMax - XMin) / 4);
+            FireRedraw();
+        }
+
+        public void SetHighlight(string id)
+        {
+            if (Highlight == id) return;
+            Highlight = id;
+            FireRedraw();
+        }
+
+        // Value of a series of a run at a view time, NaN when there is no sample near it.
+        public static double ValueAt(Run r, SeriesInfo s, double viewT, out int index)
+        {
+            index = -1;
+            var data = r.Rec.Get(s.Id);
+            if (data == null) return double.NaN;
+            double t = r.ToRec(viewT);
+            int i = r.Rec.Nearest(t);
+            if (i < 0 || Math.Abs(r.Rec.T[i] - t) > r.Rec.TypicalStep() * 3) return double.NaN;
+            index = i;
+            return i < data.Values.Count ? data.Values[i] : double.NaN;
+        }
+
+        // ---------- live ----------
+
+        void FollowEnd()
+        {
+            double lo, hi;
+            DataRange(out lo, out hi);
+            double span = Math.Min(Math.Max(60, XMax - XMin), 600);
+            XMax = hi; XMin = hi - span;
+        }
+
+        // Reads the lines the collector added since the last second. Only a few lines, so it runs on the UI thread,
+        // which also keeps the lists from changing while a chart draws them.
+        void LiveTick()
+        {
+            var live = Runs.Where(r => r.Live && r.Reader != null).ToList();
+            if (live.Count == 0) return;
+            try
+            {
+                double lo, oldEnd;
+                DataRange(out lo, out oldEnd);
+                bool atEnd = Follow || XMax >= oldEnd - 0.5;
+                bool changed = false;
+                foreach (var r in live)
+                {
+                    if (r.Reader.ReadMore()) changed = true;
+                    // The collector closed the file (a new session started, or it stopped): no longer live.
+                    if (r.Rec.HasEnd) { r.Live = false; changed = true; }
+                }
+                if (!changed) return;
+                if (atEnd)
+                {
+                    double hi;
+                    DataRange(out lo, out hi);
+                    double span = XMax - XMin;
+                    XMax = hi; XMin = hi - span;
+                    Follow = true;
+                }
+                FireRedraw();
+            }
+            catch (Exception ex) { Log.Warn("Live update: " + ex.Message); }
+        }
+
+        // The collector's current session, followed as it grows.
+        public void OpenLive()
+        {
+            var st = CollectorState.Load();
+            if (st == null || !st.IsAlive() || string.IsNullOrEmpty(st.SessionPath) || !File.Exists(st.SessionPath))
+            {
+                Say("The collector is not running. Open 'Settings' to install or start it.");
+                return;
+            }
+            OpenFile(st.SessionPath, true);
+        }
+
+        public void FireRebuild() { var h = Rebuild; if (h != null) h(); FireRedraw(); }
+        public void FireRedraw() { var h = Redraw; if (h != null) h(); }
+    }
+}

@@ -1,0 +1,158 @@
+using System;
+using System.Collections.Generic;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+
+namespace MetricLens.Viewer
+{
+    // The card kit from RogControl (Views/UiKit.cs): one look for every card, title, note, row and fold-out.
+    public static class Ui
+    {
+        static readonly Dictionary<string, Brush> Cache = new Dictionary<string, Brush>(StringComparer.OrdinalIgnoreCase);
+
+        // Frozen and cached: charts ask for the same colours at every frame.
+        public static Brush Br(string hex)
+        {
+            lock (Cache)
+            {
+                Brush b;
+                if (Cache.TryGetValue(hex, out b)) return b;
+                b = (Brush)new BrushConverter().ConvertFromString(hex);
+                b.Freeze();
+                Cache[hex] = b;
+                return b;
+            }
+        }
+
+        public static readonly Brush Text = Br("#E6E6E6");
+        public static readonly Brush Muted = Br("#A8A8A8");
+        public static readonly Brush Good = Br("#7BD88F");
+        public static readonly Brush Warn = Br("#FFB74D");
+        public static readonly Brush Bad = Br("#FF6E6E");
+        public static readonly Brush Accent = Br("#3A5FCD");
+        public static readonly Brush Surface = Br("#242424");
+        public static readonly Brush Page = Br("#1B1B1F");
+
+        // Categorical series colours in fixed order: the dataviz reference palette's dark steps, validated on the #242424
+        // card (lightness band, chroma, colour-blind separation of neighbours, contrast). A ninth series in one chart is grey.
+        public static readonly Brush[] Slots =
+        {
+            Br("#338CED"), Br("#E76624"), Br("#00A888"), Br("#D28E05"), Br("#E24D8B"), Br("#0AAC23"), Br("#9887EF"), Br("#EB6263")
+        };
+        public static readonly Brush Extra = Br("#8A8A8A");
+
+        public static Border Card(UIElement child, double bottom = 12)
+        {
+            return new Border
+            {
+                Child = child,
+                Background = Surface,
+                BorderBrush = Br("#373737"),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(6),
+                Padding = new Thickness(14, 10, 14, 12),
+                Margin = new Thickness(0, 0, 0, bottom)
+            };
+        }
+
+        public static UIElement Title(string text, params UIElement[] right)
+        {
+            var t = new TextBlock { Text = text, FontSize = 15, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+            if (right == null || right.Length == 0) return t;
+            var dock = new DockPanel { LastChildFill = true };
+            var bar = new StackPanel { Orientation = Orientation.Horizontal };
+            foreach (var r in right) { var fe = r as FrameworkElement; if (fe != null) fe.Margin = new Thickness(6, 0, 0, 0); bar.Children.Add(r); }
+            DockPanel.SetDock(bar, Dock.Right);
+            dock.Children.Add(bar);
+            dock.Children.Add(t);
+            return dock;
+        }
+
+        public static TextBlock Section(string text)
+        {
+            return new TextBlock { Text = text, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 12, 0, 2) };
+        }
+
+        public static TextBlock Note(string text)
+        {
+            return new TextBlock { Text = text, Foreground = Muted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 6) };
+        }
+
+        public static TextBlock Status()
+        {
+            return new TextBlock { Foreground = Muted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
+        }
+
+        public static CheckBox Check(string text, double indent = 0)
+        {
+            return new CheckBox { Content = text, Margin = new Thickness(indent, 4, 0, 4) };
+        }
+
+        public static TextBox Number(double width = 64)
+        {
+            return new TextBox { Width = width, Margin = new Thickness(0, 2, 8, 2), TextAlignment = TextAlignment.Right, VerticalContentAlignment = VerticalAlignment.Center };
+        }
+
+        public static StackPanel Row(string label, params UIElement[] items)
+        {
+            var r = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 3, 0, 3) };
+            if (!string.IsNullOrEmpty(label)) r.Children.Add(new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) });
+            foreach (var i in items) r.Children.Add(i);
+            return r;
+        }
+
+        public static WrapPanel Buttons(params Button[] buttons)
+        {
+            var w = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
+            foreach (var b in buttons) { b.Margin = new Thickness(0, 0, 8, 4); w.Children.Add(b); }
+            return w;
+        }
+
+        public static Button Button(string text, string tip = null)
+        {
+            var b = new Button { Content = text };
+            if (tip != null) b.ToolTip = tip;
+            return b;
+        }
+
+        public static Expander Advanced(UIElement content, string header = "Advanced settings", bool open = false)
+        {
+            return new Expander
+            {
+                Header = new TextBlock { Text = header, FontWeight = FontWeights.SemiBold, Foreground = Muted },
+                Content = content,
+                IsExpanded = open,
+                Margin = new Thickness(0, 10, 0, 0)
+            };
+        }
+
+        public static StackPanel Stack(params UIElement[] items)
+        {
+            var s = new StackPanel();
+            foreach (var i in items) if (i != null) s.Children.Add(i);
+            return s;
+        }
+
+        // "1:05", "-0:30", "1:02:03" (seconds -> text). With tenths when the step is below a second.
+        public static string Dur(double sec, bool tenths = false)
+        {
+            if (double.IsNaN(sec)) return "–";
+            string sign = sec < 0 ? "-" : "";
+            sec = Math.Abs(sec);
+            var t = TimeSpan.FromSeconds(sec);
+            string s = t.TotalHours >= 1 ? ((int)t.TotalHours) + ":" + t.ToString("mm\\:ss") : ((int)t.TotalMinutes) + ":" + t.ToString("ss");
+            if (tenths) s += "." + ((int)(sec * 10) % 10);
+            return sign + s;
+        }
+
+        // A value with as many decimals as makes sense for its size.
+        public static string Num(double v)
+        {
+            if (double.IsNaN(v) || double.IsInfinity(v)) return "–";
+            double a = Math.Abs(v);
+            string f = a >= 1000 ? "0" : a >= 100 ? "0.#" : a >= 10 ? "0.#" : a >= 1 ? "0.##" : "0.###";
+            return v.ToString(f, System.Globalization.CultureInfo.CurrentCulture);
+        }
+    }
+}

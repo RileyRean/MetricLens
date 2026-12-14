@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The viewer: opens recordings (MetricLens, RogControl, HWiNFO, CSV), compares up to four runs with one cursor,
+       and sets up the collector service. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <RootNamespace>MetricLens.Viewer</RootNamespace>
+    <AssemblyName>MetricLens</AssemblyName>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../MetricLens.Core/MetricLens.Core.csproj" />
+  </ItemGroup>
+</Project>

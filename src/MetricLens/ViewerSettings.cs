@@ -1,0 +1,42 @@
+using System;
+using System.Collections.Generic;
+
+namespace MetricLens.Viewer
+{
+    // The viewer's choices, per Windows user: %APPDATA%\MetricLens\viewer.json.
+    public sealed class ViewerSettings
+    {
+        // Series shown, by id (the same id in every recording of the same sensor).
+        public List<string> Selected { get; set; } = new List<string>();
+        // Colour slot per series id, kept so a series keeps its colour when others are switched on or off.
+        public Dictionary<string, int> Colors { get; set; } = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        public bool Stacked { get; set; } = true;
+        public bool StatsMode { get; set; } = false;
+        public double Width { get; set; } = 1500;
+        public double Height { get; set; } = 900;
+        public bool Maximized { get; set; } = false;
+        public string LastFolder { get; set; } = "";
+        // "No" to installing PawnIO at start: the viewer does not ask again (the Settings window still offers it).
+        public bool PawnIoDeclined { get; set; } = false;
+
+        // Updates: how often to look for a new release (daily, weekly or off), when it last looked, and where.
+        public string UpdateCheck { get; set; } = "daily";
+        public DateTime UpdateLastCheck { get; set; } = DateTime.MinValue;
+        public string UpdateRepo { get; set; } = MetricLens.Update.UpdateRelease.DefaultRepo;
+
+        public static ViewerSettings Load()
+        {
+            var s = Json.Read<ViewerSettings>(Paths.ViewerSettings) ?? new ViewerSettings();
+            if (s.Selected == null) s.Selected = new List<string>();
+            if (s.Colors == null) s.Colors = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            else s.Colors = new Dictionary<string, int>(s.Colors, StringComparer.OrdinalIgnoreCase);
+            return s;
+        }
+
+        public void Save()
+        {
+            try { Json.Write(Paths.ViewerSettings, this); }
+            catch (Exception ex) { Log.Warn("Viewer settings not saved: " + ex.Message); }
+        }
+    }
+}

@@ -6,23 +6,30 @@ What changed in each version, newest first. The text of a version can be copied 
 
 First version.
 
+### Name
+- BenchLens is now **MetricLens**: the program files, the service, the data folder (`%ProgramData%\MetricLens`) and the repository. Recordings from the BenchLens test builds still open. Installing the MetricLens service removes a BenchLens test service if there is one.
+
+### Updates
+- Updater ported from RogControl: looks for a new GitHub release daily (or weekly, or never), checks the download's SHA-256, refuses a program folder that is not MetricLens's own, stops the collector service during the update, keeps the old version in `<folder>.previous`, restores it if the copy fails, and starts the service and the viewer again.
+- The Collector window is now the **Settings** window, with an Updates card.
+
 ### Not yet tested on Windows
 The solution builds and the core tests pass (format, importers, captures, crash marking), but the viewer and the service have not been started on Windows yet.
 
 ### PawnIO
-- BenchLens checks for the PawnIO driver, the same one RogControl uses, and offers to install it with winget: at the first start of the viewer and in the Collector window, which also shows its version.
+- MetricLens checks for the PawnIO driver, the same one RogControl uses, and offers to install it with winget: at the first start of the viewer and in the Settings window, which also shows its version.
 - The collector says when PawnIO is missing. When PawnIO is installed while the collector runs, it reopens the sensors and starts a new session file within a minute, with no restart.
 
 ### Collector
-- Windows service `BenchLens` that records the chosen sensors from every start of Windows into a session file, crash-safe (every sample handed to Windows at once, forced to disk every 2 s, end line on a clean close, files left open marked as ended unexpectedly at the next start).
+- Windows service `MetricLens` that records the chosen sensors from every start of Windows into a session file, crash-safe (every sample handed to Windows at once, forced to disk every 2 s, end line on a clean close, files left open marked as ended unexpectedly at the next start).
 - Benchmark captures with 60 s before and after, start and end events, and discard of runs under 10 s. Manual captures and markers from the viewer.
 - Choice of hardware, sensor types and single sensors; derived average and fastest core clock.
 - Sensor list with last values for the viewer, status file, log, and clean-up of old sessions.
 
 ### Viewer
-- Opens BenchLens, RogControl, HWiNFO and generic CSV logs; up to four runs.
+- Opens MetricLens, RogControl, HWiNFO and generic CSV logs; up to four runs.
 - Runs line up at an anchor (a benchmark start by default for captures) with a fine shift in seconds.
 - Side-by-side and overlay layouts, one graph per sensor type and unit, shared y scale across runs.
 - One cursor across all graphs and runs; values of every run at the cursor with differences to run A; or average, minimum and maximum over the visible range.
 - Zoom by dragging a range or Ctrl + wheel, pan with the right button, pinned cursor with arrow keys, save as PNG, live view of the current session.
-- Collector window: install, start, stop and remove the service; choose what is recorded; edit the benchmark list; retention.
+- Settings window: install, start, stop and remove the service; choose what is recorded; edit the benchmark list; retention.

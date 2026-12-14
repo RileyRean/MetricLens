@@ -29,7 +29,7 @@ jobs:
           dotnet-version: '10.0.x'
 
       - name: Test
-        run: dotnet test tests/BenchLens.Tests -c Release
+        run: dotnet test tests/MetricLens.Tests -c Release
 
       - name: Publish
         shell: pwsh
@@ -41,19 +41,19 @@ jobs:
             if ($num -notmatch '^\d+(\.\d+){1,3}$') { Write-Error "Tag $env:TAG is not a version like v0.1.0"; exit 1 }
             $ver = @("-p:Version=$v", "-p:AssemblyVersion=$num", "-p:FileVersion=$num")
           }
-          # The viewer (BenchLens.exe) and the collector service (BenchLens.Collector.exe) go into one folder.
-          dotnet publish src/BenchLens/BenchLens.csproj -c Release -r win-x64 --self-contained false @ver -o publish
+          # The viewer (MetricLens.exe) and the collector service (MetricLens.Collector.exe) go into one folder.
+          dotnet publish src/MetricLens/MetricLens.csproj -c Release -r win-x64 --self-contained false @ver -o publish
           if ($LASTEXITCODE -ne 0) { exit 1 }
-          dotnet publish src/BenchLens.Collector/BenchLens.Collector.csproj -c Release -r win-x64 --self-contained false @ver -o publish
+          dotnet publish src/MetricLens.Collector/MetricLens.Collector.csproj -c Release -r win-x64 --self-contained false @ver -o publish
           if ($LASTEXITCODE -ne 0) { exit 1 }
-          foreach ($f in 'BenchLens.exe', 'BenchLens.Collector.exe', 'BenchLens.Core.dll', 'LibreHardwareMonitorLib.dll') {
+          foreach ($f in 'MetricLens.exe', 'MetricLens.Collector.exe', 'MetricLens.Core.dll', 'LibreHardwareMonitorLib.dll') {
             if (-not (Test-Path "publish\$f")) { Write-Error "$f is missing from the build"; exit 1 }
           }
           Copy-Item README.md, LICENSE, CREDITS.md publish\
 
       - uses: actions/upload-artifact@v5
         with:
-          name: BenchLens
+          name: MetricLens
           path: publish
 
       - name: Create the release if needed
@@ -64,7 +64,7 @@ jobs:
         run: |
           gh release view "$env:TAG" *> $null
           if ($LASTEXITCODE -ne 0) {
-            gh release create "$env:TAG" --title "BenchLens $env:TAG" --notes "Automated build of $env:TAG." --target ${{ github.sha }} --latest
+            gh release create "$env:TAG" --title "MetricLens $env:TAG" --notes "Automated build of $env:TAG." --target ${{ github.sha }} --latest
             if ($LASTEXITCODE -ne 0) { exit 1 }
           }
 
@@ -74,7 +74,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          Compress-Archive -Path publish\* -DestinationPath BenchLens.zip -Force
-          $h = (Get-FileHash BenchLens.zip -Algorithm SHA256).Hash.ToLower()
-          "$h  BenchLens.zip" | Out-File -Encoding ascii BenchLens.zip.sha256
-          gh release upload "$env:TAG" BenchLens.zip BenchLens.zip.sha256 --clobber
+          Compress-Archive -Path publish\* -DestinationPath MetricLens.zip -Force
+          $h = (Get-FileHash MetricLens.zip -Algorithm SHA256).Hash.ToLower()
+          "$h  MetricLens.zip" | Out-File -Encoding ascii MetricLens.zip.sha256
+          gh release upload "$env:TAG" MetricLens.zip MetricLens.zip.sha256 --clobber

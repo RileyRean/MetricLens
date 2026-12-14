@@ -7,6 +7,6 @@
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <Version>0.1.0</Version>
     <Authors>RileyRean</Authors>
-    <Product>BenchLens</Product>
+    <Product>MetricLens</Product>
   </PropertyGroup>
 </Project>
