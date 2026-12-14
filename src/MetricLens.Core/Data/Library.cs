@@ -64,18 +64,27 @@ namespace MetricLens.Data
             return list.OrderByDescending(x => x.Started).ToList();
         }
 
-        // The recordings in the folder in use and, when another folder is chosen, the older ones in the data folder. Newest first.
+        // The recordings in the folder in use, the older ones in the data folder when another folder is chosen, and those
+        // in earlier recordings folders (Paths.OldRecordingsBases). Newest first.
         public static List<LibraryItem> List(CollectorSettings s, string activePath)
         {
             var list = new List<LibraryItem>();
             string active = Paths.RecordingsBase(s);
             AddBase(list, active, activePath);
             if (!Paths.SameFolder(active, Paths.Root)) AddBase(list, Paths.Root, activePath);
+            foreach (var old in Paths.OldRecordingsBases(s)) AddBase(list, old, activePath);
             return list.OrderByDescending(x => x.Started).ToList();
         }
 
-        // Other runs of the same benchmark (captures and kept recordings), newest first, for "compare with the previous run".
+        // Earlier runs of the same benchmark (captures and kept recordings that started before the item), newest first,
+        // for "compare with the previous run".
         public static List<LibraryItem> Previous(LibraryItem item, List<LibraryItem> all)
+        {
+            return Others(item, all).Where(x => x.Started < item.Started).ToList();
+        }
+
+        // All other runs of the same benchmark, newest first (when there is no earlier one to compare with).
+        public static List<LibraryItem> Others(LibraryItem item, List<LibraryItem> all)
         {
             if (item == null || all == null || string.IsNullOrWhiteSpace(item.Benchmark)) return new List<LibraryItem>();
             return all.Where(x => x != null && x != item
@@ -153,18 +162,11 @@ namespace MetricLens.Data
             var meta = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             try
             {
-                byte[] buf = new byte[8192];
-                int read = 0;
+                List<string> lines;
                 using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
-                    while (read < buf.Length) { int r = fs.Read(buf, read, buf.Length - read); if (r <= 0) break; read += r; }
-                // A cut character at the end becomes U+FFFD; the cut line is dropped below anyway.
-                string text = new UTF8Encoding(false, false).GetString(buf, 0, read);
-                var lines = text.Split('\n');
-                // The last piece of a full buffer may be half a line.
-                int count = read == buf.Length ? lines.Length - 1 : lines.Length;
-                for (int i = 0; i < count; i++)
+                    lines = HeadLines(fs, 8192);
+                foreach (var line in lines)
                 {
-                    string line = lines[i].TrimEnd('\r');
                     if (line.StartsWith("sep=", StringComparison.OrdinalIgnoreCase) || line.Length == 0) continue;
                     if (line[0] != '#') break;
                     var c = Csv.Split(line.Substring(1).TrimStart(), ',');
@@ -175,6 +177,46 @@ namespace MetricLens.Data
             }
             catch { }
             return meta;
+        }
+
+        // The complete lines in the first max bytes of a stream (from where it is), without line ends.
+        internal static List<string> HeadLines(Stream fs, int max)
+        {
+            byte[] buf = new byte[max];
+            int read = 0;
+            while (read < buf.Length) { int r = fs.Read(buf, read, buf.Length - read); if (r <= 0) break; read += r; }
+            // A cut character at the end becomes U+FFFD; the cut line is dropped below anyway.
+            string text = new UTF8Encoding(false, false).GetString(buf, 0, read);
+            var lines = text.Split('\n');
+            // The last piece of a full buffer may be half a line.
+            int count = read == buf.Length ? lines.Length - 1 : lines.Length;
+            var list = new List<string>(count);
+            for (int i = 0; i < count; i++) list.Add(lines[i].TrimEnd('\r'));
+            return list;
+        }
+
+        // Whether a stream starts like a MetricLens (or BenchLens) recording: "sep=," and then the magic line among the
+        // first lines. The collector changes or deletes only such files in a recordings folder (a user may write there).
+        public static bool IsRecording(Stream fs)
+        {
+            var lines = HeadLines(fs, 1024);
+            if (lines.Count < 2 || !string.Equals(lines[0].TrimStart('\uFEFF'), "sep=,", StringComparison.Ordinal)) return false;
+            for (int i = 1; i < lines.Count && i < 4; i++)
+                if (lines[i].StartsWith("# " + RecordingWriter.Magic + ",", StringComparison.Ordinal)
+                    || lines[i].StartsWith("# " + RecordingWriter.LegacyMagic + ",", StringComparison.Ordinal)) return true;
+            return false;
+        }
+
+        // IsRecording for a plain file (not a link or other reparse point). Never throws.
+        public static bool IsRecording(string path)
+        {
+            try
+            {
+                if (!Paths.IsPlainFile(path)) return false;
+                using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                    return IsRecording(fs);
+            }
+            catch { return false; }
         }
 
         // ---------- keeping, renaming and moving ----------
@@ -268,7 +310,9 @@ namespace MetricLens.Data
         }
 
         // Moves the closed recordings (sessions\, captures\, kept\) of one recordings folder to another, after the folder
-        // was changed. Files in skip (being written) stay. Returns how many were moved; error says how many could not be.
+        // was changed. Files in skip (being written) stay, and so does every file that cannot be opened for this process
+        // alone: skip comes from state.json, which can be a few seconds old, and moving a file the collector still writes
+        // (it shares it for deleting) would lose the rest of it. Returns how many were moved; error says how many stayed.
         public static int MoveAll(string fromBase, string toBase, ISet<string> skip, out string error)
         {
             error = "";
@@ -277,7 +321,7 @@ namespace MetricLens.Data
             if (skip != null)
                 foreach (var p in skip)
                     try { if (!string.IsNullOrEmpty(p)) keep.Add(System.IO.Path.GetFullPath(p)); } catch { }
-            int moved = 0, failed = 0;
+            int moved = 0, failed = 0, busy = 0;
             string first = "";
             foreach (var sub in new[] { "sessions", "captures", "kept" })
             {
@@ -288,6 +332,7 @@ namespace MetricLens.Data
                 foreach (var f in files)
                 {
                     if (keep.Contains(f.FullName)) continue;
+                    if (InUse(f.FullName)) { busy++; continue; }
                     try
                     {
                         Directory.CreateDirectory(to);
@@ -298,9 +343,25 @@ namespace MetricLens.Data
                     catch (Exception ex) { failed++; if (first.Length == 0) first = f.Name + ": " + ex.Message; }
                 }
             }
-            if (failed > 0) error = failed + (failed == 1 ? " recording" : " recordings") + " could not be moved (" + first + ").";
-            Log.Info("Moved " + moved + " recordings from " + fromBase + " to " + toBase + (failed > 0 ? "; " + error : "."));
+            var errors = new List<string>();
+            if (failed > 0) errors.Add(failed + (failed == 1 ? " recording" : " recordings") + " could not be moved (" + first + ").");
+            if (busy > 0) errors.Add(busy + (busy == 1 ? " file is being written and stayed." : " files are being written and stayed."));
+            error = string.Join(" ", errors);
+            Log.Info("Moved " + moved + " recordings from " + fromBase + " to " + toBase + (error.Length > 0 ? "; " + error : "."));
             return moved;
+        }
+
+        // Whether another program (the collector) has the file open: it cannot be opened with FileShare.None then.
+        static bool InUse(string path)
+        {
+            try
+            {
+                using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None)) { }
+                return false;
+            }
+            catch (FileNotFoundException) { return false; }
+            catch (IOException) { return true; }
+            catch { return false; }
         }
 
         static bool IsSame(string full, string other)
