@@ -389,6 +389,13 @@ namespace BenchLens.Collector
             Log.Info("Collector stopped (" + note + ").");
         }
 
+        // Ends like a crash: files stay without their end line and the state still says running (tests only).
+        internal void SimulateCrash()
+        {
+            if (_cap != null) { _cap.W.Abandon(); _cap = null; }
+            if (_session != null) { _session.Abandon(); _session = null; }
+        }
+
         public void Dispose()
         {
             if (_session != null || _cap != null) Stop("clean");

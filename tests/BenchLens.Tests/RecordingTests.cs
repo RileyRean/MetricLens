@@ -63,10 +63,12 @@ namespace BenchLens.Tests
             string p = Path.Combine(_dir, "crash.csv");
             var w = new RecordingWriter(p, "session", Cols(), null, 0);
             for (int i = 0; i < 5; i++) w.Write(new DateTime(2026, 1, 1).AddSeconds(i), new[] { 50f + i, 10f });
-            // No Close: the process "crashed". Another reader must already see all samples.
+            // Still open: another reader must already see all samples (FileShare.Read).
             var live = RecordingReader.Load(p);
             Assert.Equal(5, live.Count);
             Assert.False(live.HasEnd);
+            // The process "crashes": the handle goes away without the end line.
+            w.Abandon();
             Assert.False(RecordingWriter.HasEndLine(p));
 
             Assert.True(RecordingWriter.MarkUnexpectedEnd(p, "unexpected: test"));

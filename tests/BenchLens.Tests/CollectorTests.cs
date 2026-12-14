@@ -130,6 +130,7 @@ namespace BenchLens.Tests
             e1.Tick();
             string first = e1.SessionPath;
             // e1 is never stopped: the PC "crashed".
+            e1.SimulateCrash();
             clock = clock.AddMinutes(5);
             var e2 = new CollectorEngine(_ => new FakeSensors(), () => new string[0]) { Now = () => clock };
             e2.Start();

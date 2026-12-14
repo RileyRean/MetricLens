@@ -118,6 +118,15 @@ namespace BenchLens.Data
 
         public void Dispose() { Close("clean"); }
 
+        // Lets go of the file without the end line, as a crash does (the tests use it: Windows keeps an open file
+        // locked, a crashed process does not).
+        internal void Abandon()
+        {
+            if (_closed) return;
+            _closed = true;
+            try { _w.Flush(); _fs.Dispose(); } catch { }
+        }
+
         // Appends the end line to a file a crash left open, so it is not reported again.
         public static bool MarkUnexpectedEnd(string path, string note)
         {
