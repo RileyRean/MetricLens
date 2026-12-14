@@ -32,7 +32,14 @@ What changed in each version, newest first. The text of a version can be copied 
 - **Kept recordings**: a recording you keep moves to `kept\` under a name you choose and is never deleted automatically, for comparisons over months. It can be renamed, or put back.
 - Captures are now deleted after **90 days** by default (0 keeps them until you delete them). This is the default for new settings; settings saved by 0.0.1 keep their value. Old recordings in `%ProgramData%\MetricLens` are still cleaned up after the folder changed.
 - The recordings list names captures by their benchmark, shows kept recordings by their name, and can find earlier runs of the same benchmark.
-- Lighter collector: the full sensor list (`sensors.json`) is refreshed every 10 minutes instead of every minute, and when the settings page opens; the commands folder is checked at most once a second; a poll no longer allocates per value.
+- Lighter collector: the full sensor list (`sensors.json`) is refreshed every 10 minutes instead of every minute, and when the settings page opens (at most once a minute); the commands folder is checked at most once a second; a poll no longer allocates per value.
+- The service **protects the recordings folder**: it creates it, owned by Administrators, with the same permissions as `%ProgramData%\MetricLens` (users may read). A folder a user created, a folder inside one that users may rename or delete, and anything with a link (junction or symbolic link) on the way is refused, and the collector records to `%ProgramData%\MetricLens` with the reason. Before it creates, appends to or deletes a file there it checks for links again.
+- The clean-up and the crash marking at the next start only touch MetricLens recordings: other programs' CSV files in the recordings folder are no longer deleted, and links are never followed.
+- Recordings in **earlier recordings folders** stay in the list and are cleaned up, when the folder was changed without moving them.
+- Moving recordings to a new folder leaves the files the collector is still writing, and says how many stayed.
+- **Compare with the previous run** opens an earlier run, never a newer one.
+- A folder written with short names (`C:\PROGRA~1\...`) is recognised as Program Files.
+- A folder that could not be used (a link in it) is no longer retried every hour with a new session file each time; the collector moves there once the folder passes the checks.
 
 ### Fixed
 - Adding a second run to compare showed "Index was outside the bounds of the array". The values table was drawn before it had a column for the new run. It is now built first, and it rebuilds itself if it is ever asked to draw runs it was not built for.

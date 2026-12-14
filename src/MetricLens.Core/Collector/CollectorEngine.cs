@@ -34,7 +34,14 @@ namespace MetricLens.Collector
         public double CommandSeconds = 1;
         // Whether the PawnIO driver is installed (replaced in the tests).
         public Func<bool> PawnIoInstalled = PawnIo.IsInstalled;
-        bool _pawnAtOpen;
+        // Makes a chosen recordings folder (not the data folder) ready and safe for the service: creates it with sessions\,
+        // captures\ and kept\. Returns null when it may be used, else a short reason. The service sets a Windows version that
+        // also checks and sets the folder's permissions (MetricLens.Collector's Program.cs); the default refuses links.
+        public Func<string, string> PrepareFolder = PrepareDefault;
+        // A refresh-catalog request is honoured at most this often: any user may drop one into the commands folder, and
+        // each one reads every sensor of every device.
+        public double CatalogRequestSeconds = 60;
+        bool _pawnAtOpen, _catalogAskLogged;
 
         CollectorSettings _s;
         DateTime _settingsWrite = DateTime.MinValue;
@@ -101,8 +108,32 @@ namespace MetricLens.Collector
             if (old == null) return;
             const string note = "unexpected: the PC or the collector stopped without closing this file (found at the next start)";
             foreach (var p in new[] { old.SessionPath, old.CapturePath })
-                if (!string.IsNullOrEmpty(p) && RecordingWriter.MarkUnexpectedEnd(p, note))
+            {
+                if (string.IsNullOrEmpty(p) || !File.Exists(p)) continue;
+                string why = MayMark(p);
+                if (why != null) { Log.Warn("Not marked: " + p + " (" + why + ")"); continue; }
+                if (RecordingWriter.MarkUnexpectedEnd(p, note))
                     Log.Warn("The last run did not close " + p + "; marked as ended unexpectedly.");
+            }
+        }
+
+        // Null when a file from state.json may get its end line: it is in sessions\ or captures\ of the data folder, or of
+        // a recordings folder PrepareFolder accepts, with no link on the way.
+        string MayMark(string path)
+        {
+            string full = Path.GetFullPath(path);
+            string dir = Path.GetDirectoryName(full);
+            string sub = Path.GetFileName(dir);
+            if (!string.Equals(sub, "sessions", StringComparison.OrdinalIgnoreCase) && !string.Equals(sub, "captures", StringComparison.OrdinalIgnoreCase))
+                return "not in a recordings folder";
+            string b = Path.GetDirectoryName(dir);
+            if (string.IsNullOrEmpty(b)) return "not in a recordings folder";
+            if (Paths.SameFolder(b, Paths.Root)) return null;
+            string why;
+            if (!CollectorSettings.CheckRecordingsFolder(b, out why)) return why;
+            why = Prepare(b);
+            if (why != null) return why;
+            return LinkNow(dir) ? "a link to another place" : null;
         }
 
         void OpenSensors()
@@ -140,8 +171,8 @@ namespace MetricLens.Collector
             _spare = null;
         }
 
-        // The recordings folder for new files: the chosen one when it passes the check and can be created, otherwise the
-        // data folder, with a message for the viewer (state.json) and the log.
+        // The recordings folder for new files: the chosen one when it passes the check and PrepareFolder accepts it,
+        // otherwise the data folder, with a message for the viewer (state.json) and the log.
         string ChooseBase()
         {
             string wanted = _s.RecordingsFolder ?? "";
@@ -152,21 +183,17 @@ namespace MetricLens.Collector
             else
             {
                 string b = Paths.RecordingsBase(_s);
-                try
-                {
-                    Directory.CreateDirectory(Paths.SessionsIn(b));
-                    Directory.CreateDirectory(Paths.CapturesIn(b));
-                    // Checked again now that they exist: sessions\ or captures\ may have been made a link to elsewhere.
-                    if (Paths.SameFolder(b, Paths.Root) || !(Paths.HasLink(Paths.SessionsIn(b)) || Paths.HasLink(Paths.CapturesIn(b))))
-                        return b;
-                    _folderMessage = "The recordings folder " + b + " holds a link to another place. Recording to " + Paths.Root + " instead.";
-                }
-                catch (Exception ex)
-                {
-                    _folderMessage = "The recordings folder " + b + " could not be created (" + ex.Message + "). Recording to " + Paths.Root + " instead.";
-                }
+                if (Paths.SameFolder(b, Paths.Root)) return UseRoot();
+                why = Prepare(b);
+                if (why == null) return b;
+                _folderMessage = "The recordings folder " + b + " cannot be used: " + why + " Recording to " + Paths.Root + " instead.";
             }
             Log.Warn(_folderMessage);
+            return UseRoot();
+        }
+
+        string UseRoot()
+        {
             string root = Paths.Root;
             try
             {
@@ -175,6 +202,39 @@ namespace MetricLens.Collector
             }
             catch (Exception ex) { Log.Error("The data folder could not be created: " + ex.Message); }
             return root;
+        }
+
+        // PrepareFolder, never throwing.
+        string Prepare(string baseDir)
+        {
+            try { return (PrepareFolder ?? PrepareDefault)(baseDir); }
+            catch (Exception ex) { return "It could not be prepared (" + ex.Message + ")."; }
+        }
+
+        // Creates the folder and its subfolders and refuses links on the way (enough where no permissions are set: tests).
+        public static string PrepareDefault(string baseDir)
+        {
+            const string link = "It holds a link to another place, or is inside one.";
+            if (Paths.HasLinkInChain(baseDir)) return link;
+            try
+            {
+                Directory.CreateDirectory(baseDir);
+                Directory.CreateDirectory(Paths.SessionsIn(baseDir));
+                Directory.CreateDirectory(Paths.CapturesIn(baseDir));
+                Directory.CreateDirectory(Paths.KeptIn(baseDir));
+            }
+            catch (Exception ex) { return "It could not be created (" + ex.Message + ")."; }
+            // Again now that they exist: a subfolder may have been a link already.
+            return Paths.HasLinkInChain(baseDir) ? link : null;
+        }
+
+        // Whether a link turned up in a chosen recordings folder since it was prepared (a user may write there). Checked right
+        // before each file is created, appended to or deleted there. The data folder is admin-only and not checked.
+        static bool LinkNow(string dir)
+        {
+            string b = Path.GetDirectoryName(Path.GetFullPath(dir));
+            if (b == null || Paths.SameFolder(b, Paths.Root)) return false;
+            return Paths.HasLink(dir) || Paths.HasLinkInChain(b);
         }
 
         static string NewPath(string dir, string name)
@@ -198,7 +258,16 @@ namespace MetricLens.Collector
             if (_session != null) { _session.Close(reason.Length > 0 ? reason : "clean"); _session = null; }
             ChooseColumns();
             _base = ChooseBase();
-            string path = NewPath(Paths.SessionsIn(_base), Now().ToString("yyyy-MM-dd HH-mm-ss"));
+            string dir = Paths.SessionsIn(_base);
+            if (LinkNow(dir))
+            {
+                // Tried again in 30 s, when ChooseBase refuses the folder and the data folder is used.
+                _session = null;
+                _sessionBroken = true;
+                Log.Warn("Session not started: " + dir + " is a link to another place now.");
+                return;
+            }
+            string path = NewPath(dir, Now().ToString("yyyy-MM-dd HH-mm-ss"));
             try
             {
                 var meta = CommonMeta().ToList();
@@ -281,7 +350,7 @@ namespace MetricLens.Collector
                 {
                     _lastRetention = now;
                     FolderBack();
-                    Retention.Run(_s, new[] { SessionPath, CapturePath }, now);
+                    Retention.Run(_s, new[] { SessionPath, CapturePath }, now, _base);
                 }
             }
             catch (Exception ex) { Throttled("Collector tick failed: " + ex, now); }
@@ -308,19 +377,18 @@ namespace MetricLens.Collector
             Log.Info("Settings changed" + (hw ? " (hardware)" : cols ? " (sensors)" : "") + (folderText ? " (recordings folder: " + (s.RecordingsFolder.Length > 0 ? s.RecordingsFolder : "default") + ")" : ""));
             if (hw) OpenSensors();
             if (hw || cols || folder) OpenSession(folder ? "folder changed" : "settings changed");
-            // Same folder in effect (for example another folder that cannot be used either): only the message changes.
-            else if (folderText) ChooseBase();
+            // Same folder in effect (for example another folder that cannot be used either): only the message changes,
+            // unless the check now gives another folder.
+            else if (folderText && !Paths.SameFolder(ChooseBase(), _base)) OpenSession("folder changed");
         }
 
-        // The chosen folder could not be used at the last file change (a drive that was not there yet): try it again, at
-        // most hourly and never during a capture, and move the session there when it works.
+        // The chosen folder could not be used at the last file change (a drive that was not there yet, a link): try it again
+        // with the same checks, at most hourly and never during a capture, and move the session there when it works.
         void FolderBack()
         {
             if (_folderMessage.Length == 0 || _cap != null) return;
             string wanted = Paths.RecordingsBase(_s);
-            if (Paths.SameFolder(wanted, _base)) return;
-            try { Directory.CreateDirectory(Paths.SessionsIn(wanted)); }
-            catch { return; }
+            if (Paths.SameFolder(wanted, _base) || Prepare(wanted) != null) return;
             Log.Info("The recordings folder " + wanted + " can be used now.");
             OpenSession("folder changed");
         }
@@ -368,7 +436,9 @@ namespace MetricLens.Collector
 
         void StartCapture(string name, string process, bool manual, DateTime now)
         {
-            string path = NewPath(Paths.CapturesIn(_base), now.ToString("yyyy-MM-dd HH-mm-ss") + " " + Paths.Safe(name));
+            string dir = Paths.CapturesIn(_base);
+            if (LinkNow(dir)) { Log.Warn("Capture not started: " + dir + " is a link to another place now."); return; }
+            string path = NewPath(dir, now.ToString("yyyy-MM-dd HH-mm-ss") + " " + Paths.Safe(name));
             try
             {
                 var meta = new List<KeyValuePair<string, string>>
@@ -396,8 +466,14 @@ namespace MetricLens.Collector
             c.W.Close(note);
             if (!c.Manual && !forced && c.BenchSeconds < _s.MinBenchmarkSeconds)
             {
-                try { File.Delete(c.W.Path); } catch { }
-                Log.Info("Capture of " + c.Name + " deleted: the benchmark ran only " + c.BenchSeconds.ToString("0") + " s.");
+                // By path, so only when that path still leads to the file just written.
+                if (LinkNow(Path.GetDirectoryName(c.W.Path)) || !Paths.IsPlainFile(c.W.Path))
+                    Log.Warn("Short capture of " + c.Name + " not deleted: its folder is a link to another place now.");
+                else
+                {
+                    try { File.Delete(c.W.Path); } catch { }
+                    Log.Info("Capture of " + c.Name + " deleted: the benchmark ran only " + c.BenchSeconds.ToString("0") + " s.");
+                }
             }
             else Log.Info("Capture finished: " + c.W.Path);
             WriteState(true);
@@ -443,7 +519,17 @@ namespace MetricLens.Collector
                     FinishCapture("clean", true);
                     break;
                 case CollectorCommand.RefreshCatalog:
-                    _catalogDue = true;
+                    // The catalog written in the last minute (by a request, the timer or the start) is fresh enough.
+                    if ((now - _lastCatalog).TotalSeconds >= CatalogRequestSeconds)
+                    {
+                        _catalogDue = true;
+                        _catalogAskLogged = false;
+                    }
+                    else if (!_catalogAskLogged)
+                    {
+                        _catalogAskLogged = true;
+                        Log.Info("Sensor list request ignored: it is written at most once a minute on request.");
+                    }
                     break;
             }
         }

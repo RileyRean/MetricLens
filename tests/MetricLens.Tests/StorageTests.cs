@@ -473,5 +473,348 @@ namespace MetricLens.Tests
 
             Assert.Equal(0, Library.MoveAll(_rec, _rec, null, out error));
         }
+
+        [Fact]
+        public void PreviousIsOnlyEarlierRunsOthersAreAll()
+        {
+            var s = new CollectorSettings { RecordingsFolder = _rec };
+            string a = Write(Paths.CapturesIn(_rec), "2026-12-01 12-00-00 3DMark", "capture", "3DMark");
+            string b = Write(Paths.CapturesIn(_rec), "2026-12-10 12-00-00 3DMark", "capture", "3DMark");
+            string c = Write(Paths.CapturesIn(_rec), "2026-12-14 12-00-00 3DMark", "capture", "3DMark");
+            var all = Library.List(s, null);
+            var middle = all.Single(x => x.Path == b);
+
+            // "Compare with the previous run" never opens a newer one.
+            Assert.Equal(new[] { a }, Library.Previous(middle, all).Select(x => x.Path).ToArray());
+            Assert.Empty(Library.Previous(all.Single(x => x.Path == a), all));
+            // Others: every other run, newest first (the viewer's fallback when there is no earlier one).
+            Assert.Equal(new[] { c, a }, Library.Others(middle, all).Select(x => x.Path).ToArray());
+            Assert.Equal(new[] { c, b }, Library.Others(all.Single(x => x.Path == a), all).Select(x => x.Path).ToArray());
+        }
+
+        [Fact]
+        public void MoveAllLeavesFilesThatAreBeingWritten()
+        {
+            string closed = Write(Paths.Sessions, "2026-12-01 08-00-00", "session", null);
+            var cols = new List<SeriesInfo> { new SeriesInfo { Id = "/cpu/0/load/0", Name = "Total", Type = "Load", Unit = "%" } };
+            string open = Path.Combine(Paths.Sessions, "2026-12-02 08-00-00.csv");
+            // Open as the collector has it, but not in the skip set (state.json a few seconds old).
+            using (var w = new RecordingWriter(open, "session", cols, null, 0))
+            {
+                w.Write(DateTime.Now, new[] { 1f });
+                string error;
+                int moved = Library.MoveAll(Paths.Root, _rec, new HashSet<string>(), out error);
+                Assert.Equal(1, moved);
+                Assert.Contains("being written", error);
+                Assert.True(File.Exists(open));
+                Assert.False(File.Exists(closed));
+                w.Write(DateTime.Now, new[] { 2f });
+            }
+            var r = RecordingReader.Load(open);
+            Assert.Equal(2, r.Count);
+            Assert.True(r.HasEnd);
+        }
+
+        // ---------- links and other files in a chosen folder (a user may write there) ----------
+
+        [Fact]
+        public void LinkAboveTheChosenFolderIsRefused()
+        {
+            string elsewhere = Path.Combine(_rec, "elsewhere");
+            Directory.CreateDirectory(elsewhere);
+            string link = Path.Combine(_rec, "link");
+            Directory.CreateSymbolicLink(link, elsewhere);
+            string chosen = Path.Combine(link, "MetricLens");
+            Assert.NotNull(CollectorEngine.PrepareDefault(chosen));
+            Assert.False(Directory.Exists(Path.Combine(elsewhere, "MetricLens")));
+            Assert.Null(CollectorEngine.PrepareDefault(Path.Combine(_rec, "real")));
+            Assert.True(Directory.Exists(Paths.KeptIn(Path.Combine(_rec, "real"))));
+
+            Save(new CollectorSettings { RecordingsFolder = chosen });
+            var clock = new DateTime(2026, 12, 14, 12, 0, 0);
+            var e = new CollectorEngine(_ => new FakeSensors(), () => new string[0]) { Now = () => clock };
+            e.Start();
+            e.Tick();
+            Assert.True(Paths.SameFolder(Paths.Root, e.RecordingsBase));
+            Assert.Contains("link", CollectorState.Load().Message);
+            e.Stop("clean");
+        }
+
+        [Fact]
+        public void PrepareFolderRefusalFallsBackWithItsReason()
+        {
+            Save(new CollectorSettings { RecordingsFolder = _rec });
+            var clock = new DateTime(2026, 12, 14, 12, 0, 0);
+            var asked = new List<string>();
+            var e = new CollectorEngine(_ => new FakeSensors(), () => new string[0])
+            {
+                Now = () => clock,
+                PrepareFolder = b => { asked.Add(b); return "Users may rename it."; }
+            };
+            e.Start();
+            e.Tick();
+            Assert.Contains(asked, b => Paths.SameFolder(b, _rec));
+            Assert.True(Paths.SameFolder(Paths.Sessions, Path.GetDirectoryName(e.SessionPath)));
+            Assert.Contains("Users may rename it.", CollectorState.Load().Message);
+            e.Stop("clean");
+            Assert.False(Directory.Exists(Paths.SessionsIn(_rec)));
+        }
+
+        [Fact]
+        public void FolderBackRotatesOnlyWhenTheFolderPassesAgain()
+        {
+            string chosen = Path.Combine(_rec, "chosen");
+            string elsewhere = Path.Combine(_rec, "elsewhere");
+            Directory.CreateDirectory(chosen);
+            Directory.CreateDirectory(elsewhere);
+            string link = Paths.CapturesIn(chosen);
+            Directory.CreateSymbolicLink(link, elsewhere);
+            Save(new CollectorSettings { RecordingsFolder = chosen });
+            var clock = new DateTime(2026, 12, 14, 12, 0, 0);
+            var e = new CollectorEngine(_ => new FakeSensors(), () => new string[0]) { Now = () => clock };
+            e.Start();
+            string first = e.SessionPath;
+            // The first poll and the hourly retries keep the session while the link is there.
+            for (int hour = 0; hour < 3; hour++) { e.Tick(); clock = clock.AddMinutes(61); }
+            Assert.Equal(first, e.SessionPath);
+            Assert.Single(Directory.GetFiles(Paths.Sessions, "*.csv"));
+            Assert.Empty(Directory.GetFiles(elsewhere));
+
+            // Without the link the next retry moves the session there.
+            Directory.Delete(link);
+            e.Tick();
+            Assert.True(Paths.SameFolder(Paths.SessionsIn(chosen), Path.GetDirectoryName(e.SessionPath)));
+            // state.json follows at its next write.
+            clock = clock.AddSeconds(6);
+            e.Tick();
+            Assert.Equal("", CollectorState.Load().Message);
+            e.Stop("clean");
+            Assert.Equal("folder changed", RecordingReader.Load(first).EndNote);
+        }
+
+        [Fact]
+        public void LinkMadeAfterTheStartIsNotFollowed()
+        {
+            Save(new CollectorSettings { RecordingsFolder = _rec, PreRollSeconds = 2, PostRollSeconds = 2, MinBenchmarkSeconds = 10 });
+            var procs = new List<string>();
+            var clock = new DateTime(2026, 12, 14, 12, 0, 0);
+            var e = new CollectorEngine(_ => new FakeSensors(), () => procs) { Now = () => clock, ScanSeconds = 1 };
+            e.Start();
+            for (int i = 0; i < 3; i++) { e.Tick(); clock = clock.AddSeconds(1); }
+            procs.Add("Cinebench");
+            for (int i = 0; i < 2; i++) { e.Tick(); clock = clock.AddSeconds(1); }
+            string capture = e.CapturePath;
+            Assert.True(Paths.SameFolder(Paths.CapturesIn(_rec), Path.GetDirectoryName(capture)));
+
+            // A user swaps captures\ for a link to a folder holding a file of the same name.
+            string elsewhere = Path.Combine(Path.GetTempPath(), "metriclens-victim-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                Directory.CreateDirectory(elsewhere);
+                string victim = Path.Combine(elsewhere, Path.GetFileName(capture));
+                File.Copy(capture, victim);
+                Directory.Move(Paths.CapturesIn(_rec), Path.Combine(_rec, "moved"));
+                Directory.CreateSymbolicLink(Paths.CapturesIn(_rec), elsewhere);
+
+                // The benchmark was too short: its capture is deleted by path, which now leads elsewhere.
+                procs.Clear();
+                for (int i = 0; i < 5; i++) { e.Tick(); clock = clock.AddSeconds(1); }
+                Assert.Equal("", e.CapturePath);
+                Assert.True(File.Exists(victim));
+
+                // No new capture is created through the link either.
+                CollectorCommand.Send(CollectorCommand.CaptureStart, "Fan test");
+                e.Tick(); clock = clock.AddSeconds(1);
+                Assert.Equal("", e.CapturePath);
+                Assert.Single(Directory.GetFiles(elsewhere));
+                e.Stop("clean");
+            }
+            finally { try { Directory.Delete(elsewhere, true); } catch { } }
+        }
+
+        [Fact]
+        public void MarkUnexpectedEndOnlyAppendsToRecordings()
+        {
+            Directory.CreateDirectory(_rec);
+            const string note = "unexpected: test";
+            string text = Path.Combine(_rec, "other.csv");
+            File.WriteAllText(text, "a,b\r\n1,2\r\n");
+            Assert.False(RecordingWriter.MarkUnexpectedEnd(text, note));
+            Assert.Equal("a,b\r\n1,2\r\n", File.ReadAllText(text));
+            // The magic line must follow sep=, at the top, not somewhere further down.
+            string late = Path.Combine(_rec, "late.csv");
+            File.WriteAllText(late, "sep=,\r\nx\r\ny\r\nz\r\n# MetricLens recording,1\r\n");
+            Assert.False(RecordingWriter.MarkUnexpectedEnd(late, note));
+
+            string legacy = Path.Combine(_rec, "legacy.csv");
+            File.WriteAllText(legacy, "sep=,\r\n# BenchLens recording,1\r\n# kind,session\r\ntime,event\r\n");
+            Assert.True(RecordingWriter.MarkUnexpectedEnd(legacy, note));
+            Assert.True(RecordingWriter.HasEndLine(legacy));
+
+            string rec = Path.Combine(_rec, "rec.csv");
+            var cols = new List<SeriesInfo> { new SeriesInfo { Id = "/cpu/0/load/0", Name = "Total", Type = "Load", Unit = "%" } };
+            var w = new RecordingWriter(rec, "session", cols, null, 0);
+            w.Write(DateTime.Now, new[] { 1f });
+            w.Abandon();
+            // Not through a link to it.
+            string link = Path.Combine(_rec, "link.csv");
+            File.CreateSymbolicLink(link, rec);
+            Assert.False(RecordingWriter.MarkUnexpectedEnd(link, note));
+            Assert.False(RecordingWriter.HasEndLine(rec));
+            Assert.True(RecordingWriter.MarkUnexpectedEnd(rec, note));
+            Assert.Equal(note, RecordingReader.Load(rec).EndNote);
+        }
+
+        [Fact]
+        public void MarkPreviousOnlyInFoldersThatPass()
+        {
+            var cols = new List<SeriesInfo> { new SeriesInfo { Id = "/cpu/0/load/0", Name = "Total", Type = "Load", Unit = "%" } };
+            string inRoot = Path.Combine(Paths.Sessions, "2026-12-14 08-00-00.csv");
+            string inChosen = Path.Combine(Paths.CapturesIn(_rec), "2026-12-14 09-00-00 Test.csv");
+            foreach (var p in new[] { inRoot, inChosen })
+            {
+                var w = new RecordingWriter(p, "session", cols, null, 0);
+                w.Write(DateTime.Now, new[] { 1f });
+                w.Abandon();
+            }
+            Json.Write(Paths.State, new CollectorState { Running = true, SessionPath = inRoot, CapturePath = inChosen });
+            Save(new CollectorSettings());
+            var clock = new DateTime(2026, 12, 14, 12, 0, 0);
+            var e = new CollectorEngine(_ => new FakeSensors(), () => new string[0])
+            {
+                Now = () => clock,
+                PrepareFolder = b => Paths.SameFolder(b, _rec) ? "Users may rename it." : null
+            };
+            e.Start();
+            e.Stop("clean");
+            Assert.True(RecordingWriter.HasEndLine(inRoot));
+            Assert.False(RecordingWriter.HasEndLine(inChosen));
+
+            // A folder that passes gets its file marked.
+            Json.Write(Paths.State, new CollectorState { Running = true, CapturePath = inChosen });
+            var e2 = new CollectorEngine(_ => new FakeSensors(), () => new string[0]) { Now = () => clock };
+            e2.Start();
+            e2.Stop("clean");
+            Assert.True(RecordingWriter.HasEndLine(inChosen));
+        }
+
+        [Fact]
+        public void CleanUpDeletesOnlyMetricLensRecordings()
+        {
+            var now = new DateTime(2026, 12, 14, 12, 0, 0);
+            var s = new CollectorSettings { RecordingsFolder = _rec, KeepCapturesDays = 30 };
+            // Another program's CSV files that happen to be in the chosen folder.
+            Directory.CreateDirectory(Paths.SessionsIn(_rec));
+            Directory.CreateDirectory(Paths.CapturesIn(_rec));
+            string foreignSession = Path.Combine(Paths.SessionsIn(_rec), "export.csv");
+            string foreignCapture = Path.Combine(Paths.CapturesIn(_rec), "prices.csv");
+            File.WriteAllText(foreignSession, new string('x', 2 * 1024 * 1024));
+            File.WriteAllText(foreignCapture, "a,b\r\n");
+            // A link to an old recording somewhere else.
+            string elsewhere = Path.Combine(_rec, "elsewhere");
+            string target = Write(elsewhere, "2026-01-01 12-00-00 Old", "capture", "Old");
+            string link = Path.Combine(Paths.CapturesIn(_rec), "2026-01-01 12-00-00 Old.csv");
+            File.CreateSymbolicLink(link, target);
+            string old = Write(Paths.CapturesIn(_rec), "2026-02-01 12-00-00 3DMark", "capture", "3DMark");
+            foreach (var p in new[] { foreignSession, foreignCapture, target, old }) Age(p, now, 300);
+
+            // Foreign files do not count towards the size limit either.
+            s.MaxSessionsMB = 50;
+            Retention.Run(s, new string[0], now);
+            Assert.True(File.Exists(foreignSession) && File.Exists(foreignCapture));
+            Assert.True(File.Exists(target));
+            Assert.NotNull(new FileInfo(link).LinkTarget);
+            Assert.False(File.Exists(old));
+        }
+
+        // ---------- earlier recordings folders ----------
+
+        [Fact]
+        public void OldRecordingsFoldersAreNormalized()
+        {
+            string old = Path.Combine(_rec, "old");
+            var s = new CollectorSettings
+            {
+                RecordingsFolder = Path.Combine(_rec, "now"),
+                OldRecordingsFolders = new List<string> { null, "", "  ", old, old + "/", " " + old, Paths.Root, Path.Combine(_rec, "now") }
+            }.Normalize();
+            Assert.Equal(new[] { old }, s.OldRecordingsFolders.ToArray());
+            Assert.Empty(new CollectorSettings { OldRecordingsFolders = null }.Normalize().OldRecordingsFolders);
+
+            var many = new CollectorSettings { OldRecordingsFolders = Enumerable.Range(0, 12).Select(i => Path.Combine(_rec, "f" + i)).ToList() }.Normalize();
+            Assert.Equal(10, many.OldRecordingsFolders.Count);
+            Assert.Equal(Path.Combine(_rec, "f2"), many.OldRecordingsFolders[0]);
+            Assert.Equal(Path.Combine(_rec, "f11"), many.OldRecordingsFolders[9]);
+
+            // Saved and loaded.
+            Save(s);
+            Assert.Equal(new[] { old }, CollectorSettings.Load().OldRecordingsFolders.ToArray());
+        }
+
+        [Fact]
+        public void OldRecordingsFoldersAreListedAndCleanedUp()
+        {
+            var now = new DateTime(2026, 12, 14, 12, 0, 0);
+            string current = Path.Combine(_rec, "current");
+            string old = Path.Combine(_rec, "old");
+            string linked = Path.Combine(_rec, "linked");
+            string missing = Path.Combine(_rec, "missing");
+            var s = new CollectorSettings { RecordingsFolder = current, OldRecordingsFolders = new List<string> { old, linked, missing } }.Normalize();
+
+            string oldSession = Write(Paths.SessionsIn(old), "2026-01-01 08-00-00", "session", null);
+            string oldCapture = Write(Paths.CapturesIn(old), "2026-12-01 12-00-00 3DMark", "capture", "3DMark");
+            string oldKept = Write(Paths.KeptIn(old), "Reference", "capture", "3DMark");
+            string foreign = Path.Combine(Paths.SessionsIn(old), "export.csv");
+            File.WriteAllText(foreign, "a,b\r\n");
+            string elsewhere = Path.Combine(_rec, "elsewhere");
+            string behindLink = Write(elsewhere, "2026-01-01 09-00-00", "session", null);
+            Directory.CreateDirectory(linked);
+            Directory.CreateSymbolicLink(Paths.SessionsIn(linked), elsewhere);
+            foreach (var p in new[] { oldSession, oldKept, foreign, behindLink }) Age(p, now, 300);
+
+            Assert.Equal(new[] { old }, Paths.OldRecordingsBases(s).ToArray());
+            var all = Library.List(s, null);
+            Assert.Contains(all, x => x.Path == oldSession && Paths.SameFolder(x.Folder, old));
+            Assert.Contains(all, x => x.Path == oldKept && x.Kept);
+            Assert.DoesNotContain(all, x => x.Path.StartsWith(elsewhere, StringComparison.Ordinal));
+            Assert.DoesNotContain(all, x => x.Path.StartsWith(linked, StringComparison.Ordinal));
+
+            Retention.Run(s, new string[0], now, current);
+            Assert.False(File.Exists(oldSession));
+            Assert.True(File.Exists(oldCapture) && File.Exists(oldKept) && File.Exists(foreign));
+            Assert.True(File.Exists(behindLink));
+        }
+
+        [Fact]
+        public void RefreshCatalogAtMostOnceAMinute()
+        {
+            Save(new CollectorSettings());
+            var clock = new DateTime(2026, 12, 14, 12, 0, 0);
+            var e = new CollectorEngine(_ => new FakeSensors(), () => new string[0]) { Now = () => clock };
+            e.Start();
+            for (int i = 0; i < 120; i++) { e.Tick(); clock = clock.AddSeconds(1); }
+
+            CollectorCommand.Send(CollectorCommand.RefreshCatalog, "");
+            var asked = clock;
+            e.Tick(); clock = clock.AddSeconds(1);
+            Assert.Equal(asked, SensorCatalog.Load().Updated);
+
+            // Again within the minute (a user flooding the commands folder): ignored.
+            for (int i = 0; i < 30; i++)
+            {
+                CollectorCommand.Send(CollectorCommand.RefreshCatalog, "");
+                e.Tick(); clock = clock.AddSeconds(1);
+            }
+            Assert.Equal(asked, SensorCatalog.Load().Updated);
+            Assert.Empty(Directory.GetFiles(Paths.Commands));
+
+            // After the minute it works again.
+            while (clock < asked.AddSeconds(61)) { e.Tick(); clock = clock.AddSeconds(1); }
+            CollectorCommand.Send(CollectorCommand.RefreshCatalog, "");
+            var again = clock;
+            e.Tick(); clock = clock.AddSeconds(1);
+            Assert.Equal(again, SensorCatalog.Load().Updated);
+            e.Stop("clean");
+        }
     }
 }

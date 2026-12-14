@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
 using System.Security.AccessControl;
@@ -62,7 +63,8 @@ namespace MetricLens.CollectorHost
             var engine = new CollectorEngine(s => new SensorHub(s), null)
             {
                 AsService = WindowsServiceHelpers.IsWindowsService(),
-                Version = Assembly.GetExecutingAssembly().GetName().Version?.ToString() ?? ""
+                Version = Assembly.GetExecutingAssembly().GetName().Version?.ToString() ?? "",
+                PrepareFolder = PrepareRecordingsFolder
             };
             try
             {
@@ -87,6 +89,31 @@ namespace MetricLens.CollectorHost
             }
         }
 
+        static readonly InheritanceFlags Inherit = InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit;
+        static readonly SecurityIdentifier Admins = new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null);
+        static readonly SecurityIdentifier LocalSystem = new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);
+        static readonly SecurityIdentifier Users = new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null);
+        // Groups every signed-in user is in: rights given to them are rights of any user.
+        static readonly SecurityIdentifier[] AnyUser =
+        {
+            Users,
+            new SecurityIdentifier(WellKnownSidType.AuthenticatedUserSid, null),
+            new SecurityIdentifier(WellKnownSidType.WorldSid, null),
+            new SecurityIdentifier(WellKnownSidType.InteractiveSid, null)
+        };
+        const int GenericAll = 0x10000000;
+
+        // Administrators and SYSTEM may change everything, users may read; not inherited from the folder above.
+        static DirectorySecurity AdminOnly()
+        {
+            var sec = new DirectorySecurity();
+            sec.SetAccessRuleProtection(true, false);
+            sec.AddAccessRule(new FileSystemAccessRule(LocalSystem, FileSystemRights.FullControl, Inherit, PropagationFlags.None, AccessControlType.Allow));
+            sec.AddAccessRule(new FileSystemAccessRule(Admins, FileSystemRights.FullControl, Inherit, PropagationFlags.None, AccessControlType.Allow));
+            sec.AddAccessRule(new FileSystemAccessRule(Users, FileSystemRights.ReadAndExecute, Inherit, PropagationFlags.None, AccessControlType.Allow));
+            return sec;
+        }
+
         // The service writes as SYSTEM. Its folder: administrators and SYSTEM may change it, users may read it, and users
         // may drop requests (markers, captures) into the commands folder. Settings stay admin-only, so nobody without
         // administrator rights can change what the service does.
@@ -97,23 +124,98 @@ namespace MetricLens.CollectorHost
                 string root = MetricLens.Paths.Root;
                 Directory.CreateDirectory(root);
                 Directory.CreateDirectory(MetricLens.Paths.Commands);
-                var inherit = InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit;
-                var admins = new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null);
-                var system = new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);
-                var users = new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null);
-
-                var sec = new DirectorySecurity();
-                sec.SetAccessRuleProtection(true, false);
-                sec.AddAccessRule(new FileSystemAccessRule(system, FileSystemRights.FullControl, inherit, PropagationFlags.None, AccessControlType.Allow));
-                sec.AddAccessRule(new FileSystemAccessRule(admins, FileSystemRights.FullControl, inherit, PropagationFlags.None, AccessControlType.Allow));
-                sec.AddAccessRule(new FileSystemAccessRule(users, FileSystemRights.ReadAndExecute, inherit, PropagationFlags.None, AccessControlType.Allow));
-                new DirectoryInfo(root).SetAccessControl(sec);
+                new DirectoryInfo(root).SetAccessControl(AdminOnly());
 
                 var cmd = new DirectoryInfo(MetricLens.Paths.Commands).GetAccessControl();
-                cmd.AddAccessRule(new FileSystemAccessRule(users, FileSystemRights.CreateFiles | FileSystemRights.Write, inherit, PropagationFlags.None, AccessControlType.Allow));
+                cmd.AddAccessRule(new FileSystemAccessRule(Users, FileSystemRights.CreateFiles | FileSystemRights.Write, Inherit, PropagationFlags.None, AccessControlType.Allow));
                 new DirectoryInfo(MetricLens.Paths.Commands).SetAccessControl(cmd);
             }
             catch (Exception ex) { Log.Warn("Folder permissions not set: " + ex.Message); }
+        }
+
+        // CollectorEngine.PrepareFolder for a chosen recordings folder. The service creates, appends to and deletes files
+        // there as SYSTEM, so no user may be able to put a link in its way: no folder on the path is a link, no user may
+        // rename or delete a folder above it (and put a junction in its place), and the folder itself is owned by
+        // Administrators with an ACL like the data folder's. A folder a user made is refused: they could have put anything
+        // inside before it was protected. Returns null when the folder may be used, else a short reason.
+        static string PrepareRecordingsFolder(string baseDir)
+        {
+            try
+            {
+                string full = Path.GetFullPath(baseDir).TrimEnd('\\');
+                string root = Path.GetPathRoot(full);
+                if (string.IsNullOrEmpty(root) || full.Length <= root.TrimEnd('\\').Length) return "Choose a folder, not the root of a drive.";
+                // The drive root first, the recordings folder last.
+                var chain = new List<string>();
+                for (var d = new DirectoryInfo(full); d != null; d = d.Parent) chain.Insert(0, d.FullName);
+
+                string why = CheckPath(chain);
+                if (why != null) return why;
+                if (Directory.Exists(full))
+                {
+                    var owner = new DirectoryInfo(full).GetAccessControl(AccessControlSections.Owner).GetOwner(typeof(SecurityIdentifier)) as SecurityIdentifier;
+                    if (owner == null || !(owner.Equals(Admins) || owner.Equals(LocalSystem)))
+                        return "Choose a new folder: MetricLens creates it and protects it, or one created by an administrator.";
+                }
+                else
+                {
+                    Directory.CreateDirectory(full);
+                    // Folders above it that were missing were made just now with their parents' permissions: check them too.
+                    why = CheckPath(chain);
+                    if (why != null) return why;
+                }
+
+                var sec = AdminOnly();
+                sec.SetOwner(Admins);
+                new DirectoryInfo(full).SetAccessControl(sec);
+                foreach (var sub in new[] { MetricLens.Paths.SessionsIn(full), MetricLens.Paths.CapturesIn(full), MetricLens.Paths.KeptIn(full) })
+                {
+                    Directory.CreateDirectory(sub);
+                    var info = new DirectoryInfo(sub);
+                    if ((info.Attributes & FileAttributes.ReparsePoint) != 0) return sub + " is a link to another place.";
+                    // Only what it inherits from the folder, owned by Administrators (a user may have made it before).
+                    var own = info.GetAccessControl();
+                    foreach (FileSystemAccessRule r in own.GetAccessRules(true, false, typeof(SecurityIdentifier))) own.RemoveAccessRuleSpecific(r);
+                    own.SetAccessRuleProtection(false, false);
+                    own.SetOwner(Admins);
+                    info.SetAccessControl(own);
+                }
+                return null;
+            }
+            catch (Exception ex) { return "Its permissions could not be checked or set (" + ex.Message + ")."; }
+        }
+
+        // The folders from the drive root down: none may be a link, and below the root no user may rename or delete one.
+        static string CheckPath(List<string> chain)
+        {
+            for (int i = 0; i < chain.Count; i++)
+            {
+                var d = new DirectoryInfo(chain[i]);
+                // Nothing below a missing folder exists either.
+                if (!d.Exists) break;
+                if ((d.Attributes & FileAttributes.ReparsePoint) != 0) return d.FullName + " is a link to another place.";
+                if (i == 0) continue;
+                // The recordings folder's own permissions are replaced; those of the folders above it are not.
+                bool above = i < chain.Count - 1;
+                if ((above && AnyUserMay(d, FileSystemRights.Delete | FileSystemRights.ChangePermissions | FileSystemRights.TakeOwnership))
+                    || AnyUserMay(new DirectoryInfo(chain[i - 1]), FileSystemRights.DeleteSubdirectoriesAndFiles))
+                    return "Users may rename or delete " + d.FullName + ". Choose a folder only administrators can change, such as D:\\MetricLens.";
+            }
+            return null;
+        }
+
+        // Whether an Allow entry that applies to the folder itself gives one of the rights to a group every user is in.
+        static bool AnyUserMay(DirectoryInfo d, FileSystemRights rights)
+        {
+            var rules = d.GetAccessControl(AccessControlSections.Access).GetAccessRules(true, true, typeof(SecurityIdentifier));
+            foreach (FileSystemAccessRule r in rules)
+            {
+                if (r.AccessControlType != AccessControlType.Allow || (r.PropagationFlags & PropagationFlags.InheritOnly) != 0) continue;
+                if (Array.IndexOf(AnyUser, r.IdentityReference as SecurityIdentifier) < 0) continue;
+                int mask = (int)r.FileSystemRights;
+                if ((mask & GenericAll) != 0 || (mask & (int)rights) != 0) return true;
+            }
+            return false;
         }
     }
 }

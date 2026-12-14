@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 
 namespace MetricLens
 {
@@ -60,8 +61,12 @@ namespace MetricLens
         // ---------- storage ----------
         // Where sessions, captures and kept recordings go; "" = the data folder (%ProgramData%\MetricLens, Paths.Root).
         // settings.json is writable by administrators only, so this cannot be used to make the SYSTEM service write
-        // somewhere an ordinary user chose. It is still checked (CheckRecordingsFolder) because the service writes there.
+        // somewhere an ordinary user chose. It is still checked (CheckRecordingsFolder), and the service checks and protects
+        // the folder before it writes there (CollectorEngine.PrepareFolder): users may be able to write near it.
         public string RecordingsFolder { get; set; } = "";
+        // Recordings folders used before (newest last, at most 10): the viewer adds the old one when the folder changes and
+        // its recordings stay there. Listed and cleaned up like the folder in use, never written to (Paths.OldRecordingsBases).
+        public List<string> OldRecordingsFolders { get; set; } = new List<string>();
         public int KeepSessionsDays { get; set; } = 30;
         public int MaxSessionsMB { get; set; } = 4096;
         // Captures older than this are deleted; 0 = keep them until you delete them. Kept recordings are never deleted.
@@ -119,6 +124,7 @@ namespace MetricLens
             if (Exclude == null) Exclude = new List<string>();
             if (Benchmarks == null) Benchmarks = DefaultBenchmarks();
             RecordingsFolder = (RecordingsFolder ?? "").Trim();
+            OldRecordingsFolders = NormalizeOld(OldRecordingsFolders, Paths.RecordingsBase(this));
             Benchmarks.RemoveAll(b => b == null);
             foreach (var b in Benchmarks)
             {
@@ -138,6 +144,21 @@ namespace MetricLens
         }
 
         static int Clamp(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
+
+        // No blanks or duplicates, never the folder in use or the data folder (both are listed anyway), the newest 10.
+        static List<string> NormalizeOld(List<string> folders, string inUse)
+        {
+            var list = new List<string>();
+            if (folders == null) return list;
+            foreach (var f in folders)
+            {
+                string t = (f ?? "").Trim();
+                if (t.Length == 0 || Paths.SameFolder(t, Paths.Root) || Paths.SameFolder(t, inUse) || list.Any(x => Paths.SameFolder(x, t))) continue;
+                list.Add(t);
+            }
+            if (list.Count > 10) list.RemoveRange(0, list.Count - 10);
+            return list;
+        }
 
         // Settings that need a new recording file (the columns change) or a new sensor reader.
         public string HardwareKey()
@@ -188,6 +209,8 @@ namespace MetricLens
                 string error;
                 string full = FolderKey(p, out error);
                 if (full == null) { why = error; return false; }
+                // C:\PROGRA~1\x is Program Files too: compare the long names.
+                if (OperatingSystem.IsWindows()) full = LongPath(full);
                 if (IsRoot(full))
                 {
                     why = "Choose a folder, not the root of a drive. For example D:\\MetricLens.";
@@ -283,6 +306,28 @@ namespace MetricLens
                 ? char.ToUpperInvariant(p[0]) + ":\\" + string.Join("\\", parts)
                 : "/" + string.Join("/", parts);
         }
+
+        // The path with the 8.3 short names of its existing part expanded (Windows only); unchanged when that fails.
+        static string LongPath(string key)
+        {
+            try
+            {
+                string existing = key;
+                while (existing != null && !Directory.Exists(existing)) existing = Parent(existing);
+                if (existing == null) return key;
+                var buf = new char[32768];
+                uint n = GetLongPathNameW(existing, buf, (uint)buf.Length);
+                if (n == 0 || n >= buf.Length) return key;
+                string longer = new string(buf, 0, (int)n);
+                string rest = key.Substring(existing.Length).Trim('\\');
+                string error;
+                return FolderKey(rest.Length > 0 ? longer.TrimEnd('\\') + "\\" + rest : longer, out error) ?? key;
+            }
+            catch { return key; }
+        }
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        static extern uint GetLongPathNameW(string shortPath, [Out] char[] longPath, uint length);
 
         static bool IsAsciiLetter(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); }
 
