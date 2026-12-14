@@ -33,6 +33,9 @@ It is written in C# with WPF on .NET 10. The graphs, the recording format and th
 - **Shown** (Sensors panel in the viewer): tick any sensor of the open runs. **Essentials** picks package temperatures, total loads, package powers, fans and average clocks. A sensor has the same id in every recording, so it shows in every run that has it, and it keeps its colour when you switch others on or off.
 - One graph per sensor type and unit, so a graph never has two y axes.
 
+### Works next to RogControl
+Both programs read the hardware through LibreHardwareMonitor and the PawnIO driver. They can run at the same time: they share the driver and take turns through LibreHardwareMonitor's global locks. BenchLens only reads sensors and never writes to the hardware.
+
 ### Logs it reads
 | Format | Notes |
 |---|---|
@@ -45,12 +48,12 @@ Recordings are plain CSV and also open in Excel.
 
 ## Requirements
 - Windows 10 or 11, 64-bit, and the **.NET 10 Desktop Runtime** (`winget install Microsoft.DotNet.DesktopRuntime.10`).
-- The **PawnIO** driver for CPU temperatures, clocks and power (`winget install namazso.PawnIO`). LibreHardwareMonitor needs it since version 0.9.5. Without it, GPU and battery sensors still work, and the viewer says that the CPU temperature is missing.
+- The **PawnIO** driver, the same one RogControl uses. LibreHardwareMonitor reads the CPU's registers and the motherboard's sensor chip through it, so CPU temperatures, core clocks, CPU power and motherboard fans and voltages need it. GPU, load, battery and drive sensors don't. If PawnIO is missing, BenchLens offers to install it with winget at start and in the Collector window (or run `winget install namazso.PawnIO`). The collector notices a new install within a minute, reopens the sensors and starts a new session file, so no restart is needed. If RogControl is already set up, PawnIO is already there.
 - Administrator rights. The service runs as SYSTEM, and the viewer asks for administrator rights so it can control the service and save its settings.
 
 ## Install
 1. Download `BenchLens.zip` from the Releases page and unzip it to **`C:\Program Files\BenchLens`**. The service runs with full system rights, so keep its program files where only administrators can change them. The viewer warns you when it is in a user folder.
-2. Start `BenchLens.exe`, press **Collector…**, then **Install service**. The collector starts right away and with every start of Windows after that.
+2. Start `BenchLens.exe`. If PawnIO is missing, let it install it. Then press **Collector…** and **Install service**. The collector starts right away and with every start of Windows after that.
 3. Use the PC or run a benchmark. Captures appear under **Recordings**, and **Live** follows the current session.
 
 To try the collector without installing the service, run `BenchLens.Collector.exe` in an administrator terminal. It collects until you press Ctrl+C.

@@ -11,6 +11,7 @@ namespace BenchLens.Tests
     sealed class FakeSensors : ISensorSource
     {
         public int Reads;
+        public bool CpuTemp = true;
         public List<SensorInfo> All { get; } = new List<SensorInfo>
         {
             new SensorInfo { Id = "/cpu/0/temperature/0", Name = "Package", Hardware = "CPU", HardwareType = "Cpu", Type = "Temperature", Unit = "°C", Value = 50 },
@@ -24,7 +25,7 @@ namespace BenchLens.Tests
             for (int i = 0; i < columns.Count; i++) into[i] = Reads + i * 1000;
         }
         public List<SensorInfo> Snapshot() { return All; }
-        public bool HasCpuTemperature() { return true; }
+        public bool HasCpuTemperature() { return CpuTemp; }
         public void Dispose() { }
     }
 
@@ -161,6 +162,32 @@ namespace BenchLens.Tests
             var cap = RecordingReader.Load(Directory.GetFiles(Paths.Captures).Single());
             Assert.Equal(new[] { "start: Fan test", "door opened", "end: Fan test" }, cap.Markers.Select(m => m.Text).ToArray());
             Assert.Empty(Directory.GetFiles(Paths.Commands));
+        }
+
+        [Fact]
+        public void PawnIoInstalledLaterReopensSensorsWithoutRestart()
+        {
+            Directory.CreateDirectory(_dir);
+            var clock = new DateTime(2026, 12, 14, 12, 0, 0);
+            bool pawn = false;
+            int opened = 0;
+            var e = new CollectorEngine(_ => { opened++; return new FakeSensors { CpuTemp = pawn }; }, () => new string[0])
+            {
+                Now = () => clock, CatalogSeconds = 10, PawnIoInstalled = () => pawn
+            };
+            e.Start();
+            string first = e.SessionPath;
+            Assert.Equal(1, opened);
+            Assert.Contains("PawnIO driver not installed", CollectorState.Load().Message);
+            for (int i = 0; i < 12; i++) { e.Tick(); clock = clock.AddSeconds(1); }
+            Assert.Equal(1, opened);
+            pawn = true;
+            for (int i = 0; i < 12; i++) { e.Tick(); clock = clock.AddSeconds(1); }
+            Assert.Equal(2, opened);
+            Assert.NotEqual(first, e.SessionPath);
+            Assert.Equal("PawnIO installed", RecordingReader.Load(first).EndNote);
+            e.Stop("clean");
+            Assert.Equal("", CollectorState.Load().Message);
         }
 
         [Fact]

@@ -26,6 +26,9 @@ namespace BenchLens.Viewer
         readonly Button _remove = Ui.Button("Remove service");
         readonly Button _start = Ui.Button("Start");
         readonly Button _stop = Ui.Button("Stop");
+        readonly TextBlock _pawn = Ui.Status();
+        bool? _pawnShown;
+        readonly Button _pawnInstall = Ui.Button("Install PawnIO", "Installs the PawnIO driver with winget (winget install namazso.PawnIO).");
 
         readonly TextBox _interval = Ui.Number();
         readonly TextBox _flush = Ui.Number();
@@ -71,13 +74,23 @@ namespace BenchLens.Viewer
             };
             _start.Click += (s, a) => { _status.Text = ServiceControl.Start(); ShowState(); };
             _stop.Click += (s, a) => { _status.Text = ServiceControl.Stop(); ShowState(); };
+            _pawnInstall.Click += (s, a) =>
+            {
+                _pawnInstall.IsEnabled = false;
+                var main = owner as MainWindow;
+                if (main != null) App.InstallPawnIo(main, m => { _status.Text = m; ShowState(); });
+            };
             folder.Click += (s, a) => Shell(Paths.Root);
             log.Click += (s, a) => Shell(Paths.CollectorLog);
             page.Children.Add(Ui.Card(Ui.Stack(
                 Ui.Title("Collector"),
                 Ui.Note("The collector is a Windows service: it starts with Windows, before anyone signs in, and writes every poll to a session file at once, so a crash or power loss loses at most the last couple of seconds. The next start marks such a file as ended unexpectedly."),
                 _state, _stateMore,
-                Ui.Buttons(_install, _remove, _start, _stop, folder, log))));
+                Ui.Buttons(_install, _remove, _start, _stop, folder, log),
+                Ui.Section("PawnIO driver"),
+                Ui.Note("LibreHardwareMonitor reads the CPU's registers and the motherboard's sensor chip through PawnIO, the driver RogControl uses too. CPU temperatures, core clocks, CPU power and motherboard fans and voltages need it; GPU, load, battery and drive sensors do not. Both programs can run at the same time."),
+                _pawn,
+                Ui.Buttons(_pawnInstall))));
 
             // ---------- sampling ----------
             _interval.Text = _s.IntervalMs.ToString(CultureInfo.InvariantCulture);
@@ -188,6 +201,15 @@ namespace BenchLens.Viewer
                 ? st.Columns + " sensors every " + st.IntervalMs + " ms, " + st.SessionSamples + " samples in " + Path.GetFileName(st.SessionPath)
                     + (st.CaptureName.Length > 0 ? ". Capturing: " + st.CaptureName : "") + "." + (st.Message.Length > 0 ? "\n" + st.Message : "")
                 : _cat == null ? "Once the collector has run, its sensors are listed below." : "";
+            // The version comes from Windows' program list, so it is read only when the state changes.
+            bool pawn = PawnIo.IsInstalled();
+            if (_pawnShown != pawn)
+            {
+                _pawnShown = pawn;
+                _pawn.Text = PawnIo.Describe();
+                _pawn.Foreground = pawn ? Ui.Good : Ui.Warn;
+                _pawnInstall.Visibility = pawn ? Visibility.Collapsed : Visibility.Visible;
+            }
             _install.IsEnabled = svc == "not installed";
             _remove.IsEnabled = svc != "not installed" && svc != "unknown";
             _start.IsEnabled = svc == "stopped";

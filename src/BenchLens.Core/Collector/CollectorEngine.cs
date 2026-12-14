@@ -28,6 +28,9 @@ namespace BenchLens.Collector
         public string Version = "";
         // Seconds between benchmark scans and catalog writes (shorter in tests).
         public double ScanSeconds = 2, CatalogSeconds = 60, StateSeconds = 5;
+        // Whether the PawnIO driver is installed (replaced in the tests).
+        public Func<bool> PawnIoInstalled = PawnIo.IsInstalled;
+        bool _pawnAtOpen;
 
         CollectorSettings _s;
         DateTime _settingsWrite = DateTime.MinValue;
@@ -96,10 +99,25 @@ namespace BenchLens.Collector
             if (_src != null) { try { _src.Dispose(); } catch { } }
             _src = _open(_s);
             _hwKey = _s.HardwareKey();
-            _message = _s.Cpu && !_src.HasCpuTemperature()
-                ? "No CPU temperature: install the PawnIO driver (winget install namazso.PawnIO) and restart the collector."
-                : "";
+            _pawnAtOpen = PawnIoInstalled();
+            _message = "";
+            if (_s.Cpu && !_src.HasCpuTemperature())
+                _message = _pawnAtOpen
+                    ? "No CPU temperature although PawnIO is installed. Restart Windows once after installing PawnIO; if it stays, see collector.log."
+                    : "PawnIO driver not installed: no CPU temperatures, clocks or power. Install it in the viewer's Collector window, or: " + PawnIo.ManualCommand;
+            Log.Info(PawnIo.Describe());
             if (_message.Length > 0) Log.Warn(_message);
+        }
+
+        // PawnIO was installed while the collector ran: open the sensors again (LibreHardwareMonitor looks for the driver
+        // only when it opens) and start a new session file with the CPU sensors in it. No restart needed.
+        void PawnIoArrived()
+        {
+            if (_pawnAtOpen || !_s.Cpu || !PawnIoInstalled()) return;
+            Log.Info("PawnIO was installed; opening the sensors again.");
+            OpenSensors();
+            OpenSession("PawnIO installed");
+            WriteCatalog();
         }
 
         void ChooseColumns()
@@ -189,7 +207,7 @@ namespace BenchLens.Collector
                 if (_cap != null && !_cap.Manual && _cap.IdleSince.HasValue && (now - _cap.IdleSince.Value).TotalSeconds >= _s.PostRollSeconds)
                     FinishCapture("clean", false);
 
-                if ((now - _lastCatalog).TotalSeconds >= CatalogSeconds) { _lastCatalog = now; WriteCatalog(); NewSensors(now); }
+                if ((now - _lastCatalog).TotalSeconds >= CatalogSeconds) { _lastCatalog = now; PawnIoArrived(); WriteCatalog(); NewSensors(now); }
                 if ((now - _lastState).TotalSeconds >= StateSeconds) { _lastState = now; WriteState(true); }
                 if ((now - _lastRetention).TotalHours >= 1)
                 {

@@ -9,6 +9,10 @@ First version.
 ### Not yet tested on Windows
 The solution builds and the core tests pass (format, importers, captures, crash marking), but the viewer and the service have not been started on Windows yet.
 
+### PawnIO
+- BenchLens checks for the PawnIO driver, the same one RogControl uses, and offers to install it with winget: at the first start of the viewer and in the Collector window, which also shows its version.
+- The collector says when PawnIO is missing. When PawnIO is installed while the collector runs, it reopens the sensors and starts a new session file within a minute, with no restart.
+
 ### Collector
 - Windows service `BenchLens` that records the chosen sensors from every start of Windows into a session file, crash-safe (every sample handed to Windows at once, forced to disk every 2 s, end line on a clean close, files left open marked as ended unexpectedly at the next start).
 - Benchmark captures with 60 s before and after, start and end events, and discard of runs under 10 s. Manual captures and markers from the viewer.

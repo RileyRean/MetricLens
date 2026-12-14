@@ -16,6 +16,8 @@ namespace BenchLens.Viewer
         public double Height { get; set; } = 900;
         public bool Maximized { get; set; } = false;
         public string LastFolder { get; set; } = "";
+        // "No" to installing PawnIO at start: the viewer does not ask again (the Collector window still offers it).
+        public bool PawnIoDeclined { get; set; } = false;
 
         public static ViewerSettings Load()
         {
