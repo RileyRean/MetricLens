@@ -19,6 +19,7 @@ The owner builds and tests on Windows. Assistants can build and run the tests on
 6. Charts: one unit per chart (never two y axes), the 8 fixed colour slots in `Ui.Slots` (validated palette; a ninth series is grey, never a generated hue), colour stays with the series id (`ViewerSettings.Colors`). Runs differ by dash style in the overlay, by lane in side by side.
 7. Docs are README.md (humans), this file (agents) and CHANGES.md (per version, newest first). Update all three when behaviour changes. CREDITS.md lists every source with its license; RogControl code reuse is fine (same author, GPL-3.0-or-later).
 8. Do not commit bin/ or obj/.
+9. Versions: a release is made by publishing a GitHub release with a tag like v0.0.2 (or running the workflow with that tag); the tag becomes the assembly version. Keep `<Version>` in Directory.Build.props at the latest release, so local builds compare correctly in the updater.
 
 ## File map
 - Core/Paths.cs: folders and files. Core/Log.cs: text log (2 MB, then .old). Core/Json.cs: read, and atomic write (tmp + move).

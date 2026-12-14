@@ -2,7 +2,7 @@
 
 What changed in each version, newest first. The text of a version can be copied into its GitHub release.
 
-## 0.1.0 (not released yet)
+## 0.0.1
 
 First version.
 
@@ -14,7 +14,7 @@ First version.
 - The Collector window is now the **Settings** window, with an Updates card.
 
 ### Not yet tested on Windows
-The solution builds and the core tests pass (format, importers, captures, crash marking), but the viewer and the service have not been started on Windows yet.
+The solution builds on Windows and the core tests pass there (format, importers, captures, crash marking, updates), but the viewer and the service have not been started on a real PC yet.
 
 ### PawnIO
 - MetricLens checks for the PawnIO driver, the same one RogControl uses, and offers to install it with winget: at the first start of the viewer and in the Settings window, which also shows its version.
