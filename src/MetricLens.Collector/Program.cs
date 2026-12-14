@@ -93,14 +93,6 @@ namespace MetricLens.CollectorHost
         static readonly SecurityIdentifier Admins = new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null);
         static readonly SecurityIdentifier LocalSystem = new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);
         static readonly SecurityIdentifier Users = new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null);
-        // Groups every signed-in user is in: rights given to them are rights of any user.
-        static readonly SecurityIdentifier[] AnyUser =
-        {
-            Users,
-            new SecurityIdentifier(WellKnownSidType.AuthenticatedUserSid, null),
-            new SecurityIdentifier(WellKnownSidType.WorldSid, null),
-            new SecurityIdentifier(WellKnownSidType.InteractiveSid, null)
-        };
         const int GenericAll = 0x10000000;
 
         // Administrators and SYSTEM may change everything, users may read; not inherited from the folder above.
@@ -197,21 +189,42 @@ namespace MetricLens.CollectorHost
                 if (i == 0) continue;
                 // The recordings folder's own permissions are replaced; those of the folders above it are not.
                 bool above = i < chain.Count - 1;
-                if ((above && AnyUserMay(d, FileSystemRights.Delete | FileSystemRights.ChangePermissions | FileSystemRights.TakeOwnership))
-                    || AnyUserMay(new DirectoryInfo(chain[i - 1]), FileSystemRights.DeleteSubdirectoriesAndFiles))
+                // An owner may always change a folder's permissions, so a folder above the recordings folder must be owned by
+                // the system or administrators. This refuses folders in a user profile (Documents, Desktop, ...): a program
+                // running as that user could rename them and put a link in their place.
+                if (above && !TrustedOwner(d))
+                    return d.FullName + " belongs to a user, who could rename it. Choose a folder outside user profiles, such as D:\\MetricLens.";
+                if ((above && NonAdminMay(d, FileSystemRights.Delete | FileSystemRights.ChangePermissions | FileSystemRights.TakeOwnership))
+                    || NonAdminMay(new DirectoryInfo(chain[i - 1]), FileSystemRights.DeleteSubdirectoriesAndFiles))
                     return "Users may rename or delete " + d.FullName + ". Choose a folder only administrators can change, such as D:\\MetricLens.";
             }
             return null;
         }
 
-        // Whether an Allow entry that applies to the folder itself gives one of the rights to a group every user is in.
-        static bool AnyUserMay(DirectoryInfo d, FileSystemRights rights)
+        // NT SERVICE\TrustedInstaller owns Windows' own folders.
+        static readonly SecurityIdentifier TrustedInstaller = new SecurityIdentifier("S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464");
+
+        static bool Trusted(SecurityIdentifier sid)
+        {
+            return sid != null && (sid.IsWellKnown(WellKnownSidType.BuiltinAdministratorsSid) || sid.IsWellKnown(WellKnownSidType.LocalSystemSid) || sid.Equals(TrustedInstaller));
+        }
+
+        static bool TrustedOwner(DirectoryInfo d)
+        {
+            return Trusted(d.GetAccessControl(AccessControlSections.Owner).GetOwner(typeof(SecurityIdentifier)) as SecurityIdentifier);
+        }
+
+        // Whether an Allow entry that applies to the folder itself gives one of the rights to anyone but administrators,
+        // SYSTEM and TrustedInstaller (any user or group, not only the well-known ones).
+        static bool NonAdminMay(DirectoryInfo d, FileSystemRights rights)
         {
             var rules = d.GetAccessControl(AccessControlSections.Access).GetAccessRules(true, true, typeof(SecurityIdentifier));
             foreach (FileSystemAccessRule r in rules)
             {
                 if (r.AccessControlType != AccessControlType.Allow || (r.PropagationFlags & PropagationFlags.InheritOnly) != 0) continue;
-                if (Array.IndexOf(AnyUser, r.IdentityReference as SecurityIdentifier) < 0) continue;
+                var sid = r.IdentityReference as SecurityIdentifier;
+                // CREATOR OWNER only stands for the creator in entries passed on to new folders (inherit-only, skipped above).
+                if (Trusted(sid) || (sid != null && sid.IsWellKnown(WellKnownSidType.CreatorOwnerSid))) continue;
                 int mask = (int)r.FileSystemRights;
                 if ((mask & GenericAll) != 0 || (mask & (int)rights) != 0) return true;
             }
