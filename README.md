@@ -8,6 +8,12 @@ It is written in C# with WPF on .NET 10. The graphs, the recording format and th
 
 > This is a new project. It builds and its tests pass, but **it has not been started on Windows yet**. Expect rough edges on the first run, and please report what you see.
 
+## The window
+MetricLens looks like RogControl: a dark dotted background, its own title bar, and a menu on the left.
+- **Analyze**: **Compare** (graphs and the values table, with the toolbar and the compared runs on top), **Recordings** (everything recorded, by day) and **Sensors** (what the graphs show).
+- **Collector**: Collector (service and PawnIO), Measuring, Recorded sensors, Benchmarks, Storage. **App**: Updates. These are sections of one settings page; the menu jumps to a section and marks the one you are looking at, as in RogControl.
+- The pill in the title bar shows what the collector is doing (green: recording, orange: capturing or needs attention); click it for the collector settings.
+
 ## What it does
 
 ### 1. Collects from boot, crash-safe
@@ -23,7 +29,7 @@ It is written in C# with WPF on .NET 10. The graphs, the recording format and th
 
 ### 3. Opens logs again and compares them
 - Open up to **four runs** at once (A, B, C, D): double-click a recording, select several (Ctrl+click) and press **Compare**, use **Open** in the toolbar, or drop files on the window. Right-click a benchmark capture for **Compare with the previous run** of the same benchmark.
-- The **Recordings** tab lists everything under day headings (Today, Yesterday, ...), with the recordings you keep at the top.
+- The **Recordings** page lists everything under day headings (Today, Yesterday, ...), with the recordings you keep at the top.
 - Each run has an **anchor**, the moment that counts as time 0. A capture starts at its benchmark start, so two Time Spy runs line up even if they were recorded weeks apart. Any event in the file can be the anchor, and **Shift** moves a run by seconds for fine alignment.
 - **Side by side**: one graph per run, stacked, on the same scales. **Overlay**: all runs in one graph, told apart by line style (A solid, B dashed, C dotted, D dash-dot).
 - **Point at any graph** and the cursor moves in every graph and every run at the same time. A box next to the cursor shows that graph's sensors for every run. The table on the right (**At the cursor**) has one line per sensor: a column per run, and a column per run B to D with its difference to A (▲ higher, ▼ lower). **Click** pins the cursor, the **arrow keys** move it one sample at a time, and **Esc** or a right click frees it.
@@ -34,14 +40,14 @@ It is written in C# with WPF on .NET 10. The graphs, the recording format and th
 - **Save image** saves the graphs as a PNG.
 
 ### 4. You choose what is collected and what is shown
-- **Collected** (Settings window): which hardware to read, which sensor types are recorded automatically (temperatures, load, clocks, power, fans, fan control and levels by default), single sensors on or off, and how often to measure. Changes take effect at the next poll and start a new session file.
-- **Shown** (Sensors panel in the viewer): tick any sensor of the open runs. **Essentials** picks package temperatures, total loads, package powers, fans and average clocks. A sensor has the same id in every recording, so it shows in every run that has it, and it keeps its colour when you switch others on or off.
+- **Collected** (Collector, Measuring and Recorded sensors in the menu): which hardware to read, which sensor types are recorded automatically (temperatures, load, clocks, power, fans, fan control and levels by default), single sensors on or off, and how often to measure. Changes take effect at the next poll and start a new session file.
+- **Shown** (the Sensors page): tick any sensor of the open runs. **Essentials** picks package temperatures, total loads, package powers, fans and average clocks. A sensor has the same id in every recording, so it shows in every run that has it, and it keeps its colour when you switch others on or off.
 - One graph per kind of hardware and sensor type: **CPU · Load**, **GPU · Temperatures**, **Drives · Load** and so on. CPU threads, GPU engines and drive activity are never mixed in one graph, legends use short names, and a graph never has two y axes.
 - **How often to measure** (Settings): Light (every 2 s), Normal (1 s), Detailed (0.5 s) or Custom (250 ms to 60 s). Settings shows about how much disk space a day takes with your sensors.
 - Network "adapters" that are only filter layers of a real one (Npcap, WFP, QoS, Wi-Fi Direct) are not recorded, and they are hidden in older recordings.
 
 ### 5. Where recordings go and how long they stay
-- On the first start a short **setup** installs what MetricLens needs (the PawnIO driver and the collector service) and asks **where to keep the recordings** and **for how long**. From then on everything is automatic: recording starts with every start of Windows. **Settings → Run setup** shows it again.
+- On the first start a short **setup** installs what MetricLens needs (the PawnIO driver and the collector service) and asks **where to keep the recordings** and **for how long**. From then on everything is automatic: recording starts with every start of Windows. **Run setup** (Collector in the menu) shows it again.
 - Everyday recordings (sessions) are deleted after 30 days, and benchmark captures after 90 days. Both limits can be changed, and the oldest sessions also go once they take more than 4 GB together.
 - **Keep** (right-click a recording) moves it into a `kept` folder under a name you choose, for example "Before repaste". Kept recordings are never deleted automatically, so you can compare against them months later. **Rename** and **Stop keeping** are on the same menu.
 
@@ -71,7 +77,7 @@ Recordings are plain CSV and also open in Excel.
 To try the collector without installing the service, run `MetricLens.Collector.exe` in an administrator terminal. It collects until you press Ctrl+C.
 
 ## Updates
-MetricLens looks for a new release on GitHub once a day (or weekly, or never: **Settings (gear) → Updates**). When one is out, an **Update to v…** button appears in the title bar. The updater works like RogControl's:
+MetricLens looks for a new release on GitHub once a day (or weekly, or never: **Updates** in the menu). When one is out, an **Update to v…** button appears in the title bar. The updater works like RogControl's:
 1. It downloads `MetricLens.zip` and checks it against the release's `MetricLens.zip.sha256`. A release without a checksum is refused.
 2. It checks that the program folder holds only MetricLens, because the update replaces everything in it.
 3. MetricLens closes. A small script stops the collector service, so its session file closes properly, and keeps the old version in `<folder>.previous`. It then copies the new files and starts the service and the viewer again.
@@ -82,14 +88,15 @@ The download is staged in `%ProgramData%\MetricLens Update`, which only administ
 ## Where things are
 | Path | What |
 |---|---|
-| `%ProgramData%\MetricLens\sessions\` | One file per collector start. |
-| `%ProgramData%\MetricLens\captures\` | Benchmark captures, named after the time and the benchmark. |
-| `%ProgramData%\MetricLens\settings.json` | What the collector records (written by the Settings window). |
+| `<recordings folder>\sessions\` | One file per collector start (the recordings folder is `%ProgramData%\MetricLens` unless you chose another). |
+| `<recordings folder>\captures\` | Benchmark captures, named after the time and the benchmark. |
+| `<recordings folder>\kept\` | Recordings you keep, under the names you gave them. Never deleted automatically. |
+| `%ProgramData%\MetricLens\settings.json` | What the collector records and where (written by the settings pages). |
 | `%ProgramData%\MetricLens\sensors.json` | Every sensor the collector found, with its last value. |
 | `%ProgramData%\MetricLens\state.json`, `collector.log` | Collector status and log. |
 | `%APPDATA%\MetricLens\viewer.json` | The viewer's choices (shown sensors, colours, layout). |
 
-Recordings go to the folder chosen in the setup (`%ProgramData%\MetricLens` unless you pick another), in `sessions`, `captures` and `kept`. Sessions are deleted after 30 days (or earlier when they take more than 4 GB together), captures after 90 days, and kept recordings never. All of this can be changed in Settings.
+Recordings go to the folder chosen in the setup (`%ProgramData%\MetricLens` unless you pick another), in `sessions`, `captures` and `kept`. Sessions are deleted after 30 days (or earlier when they take more than 4 GB together), captures after 90 days, and kept recordings never. All of this can be changed under **Storage** in the menu, which can also move the existing recordings to a new folder.
 
 ## Recording format
 ```
