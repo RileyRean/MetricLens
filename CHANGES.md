@@ -52,6 +52,17 @@ What changed in each version, newest first. The text of a version can be copied 
 - Captures are also deleted, oldest first, while they take more than **2 GB** together (`MaxCapturesMB` in settings.json). Kept recordings and the capture being written are never deleted. A capture can be started from the viewer at most once every 30 seconds.
 
 ### Fixed
+- **Smoother graphs**: moving the mouse redraws only the cursor, its dots and the tooltip, not every graph. The lines and the scale of a graph are worked out again only when the time shown, its size, the data or the hidden lines change, and graphs scrolled out of view are drawn when they come into view. Zooming with the wheel and moving the cursor with the arrow keys draw once instead of twice.
+- A drag zoom cut short (Alt+Tab, or the graphs built again) no longer leaves the range drawn.
+- After removing the last run, a pinned cursor no longer keeps the next run's graphs from following the mouse.
+- **Shift** accepts only numbers up to a million seconds either way; "NaN", "Infinity" or huge numbers blanked the graphs or froze the program.
+- **Live** runs keep the runs bar current: the length grows, "live" goes away when the file is closed, and new benchmark starts appear as anchors (and the Benchmark range) without opening the run again. A live file that cannot be read any more (deleted) stops being followed after a few seconds, with a note, instead of a warning in the log every second.
+- Opening the collector's current session or capture from **Recordings** (also with Compare with the previous run) follows it live instead of reading it as a finished file with half a line at the end.
+- After Keep, Rename or Stop keeping, an open run follows its file: it cannot be opened twice, and deleting the file removes its run.
+- The **Recordings** page builds a recording's right-click menu when it opens, so long lists show quickly.
+- The **setup** no longer says it is done when the collector service (or PawnIO) could not be installed or started: it stays open with what failed. Set up again starts a service that was created but did not start.
+- MetricLens cannot be closed (or updated) while it moves or keeps recordings, which would leave half-copied files on the other drive.
+- Starting MetricLens while it runs brings its window to the front instead of opening a second one that overwrote the first one's settings.
 - Adding a second run to compare showed "Index was outside the bounds of the array". The values table was drawn before it had a column for the new run. It is now built first, and it rebuilds itself if it is ever asked to draw runs it was not built for.
 - An error now shows one message box at a time, at most every 10 seconds, with the path of the log, instead of a pile of boxes. Every error is still written to the log with its details.
 - When the clock went back (daylight saving ends, a time sync), the collector stopped looking for benchmarks, writing its state and ending captures for that long, and kept every sample in memory. It now measures its intervals on a steady clock; the files keep the PC clock's time, and the viewer no longer piles the repeated hour onto one point.

@@ -173,12 +173,13 @@ namespace MetricLens.Viewer
         // "1:05", "-0:30", "1:02:03" (seconds -> text). With tenths when the step is below a second.
         public static string Dur(double sec, bool tenths = false)
         {
-            if (double.IsNaN(sec)) return "–";
+            // Not a number, or beyond what a TimeSpan holds (about 29,000 years): no duration to show.
+            if (double.IsNaN(sec) || double.IsInfinity(sec) || Math.Abs(sec) > 9e11) return "–";
             string sign = sec < 0 ? "-" : "";
             sec = Math.Abs(sec);
             var t = TimeSpan.FromSeconds(sec);
             string s = t.TotalHours >= 1 ? ((int)t.TotalHours) + ":" + t.ToString("mm\\:ss") : ((int)t.TotalMinutes) + ":" + t.ToString("ss");
-            if (tenths) s += "." + ((int)(sec * 10) % 10);
+            if (tenths) s += "." + ((long)(sec * 10) % 10);
             return sign + s;
         }
 
