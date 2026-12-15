@@ -192,11 +192,12 @@ namespace MetricLens.Viewer
                 }
                 if (_service.IsChecked == true && _service.IsEnabled)
                 {
-                    if (ServiceControl.InUserFolder() && MessageBox.Show(this,
-                            "MetricLens is in a folder of a user profile (" + AppContext.BaseDirectory + ").\n\nThe collector service runs with full system rights, so anyone who can change files in this folder could make it run their program. Move MetricLens to C:\\Program Files\\MetricLens first and run the setup from there.\n\nInstall the service from here anyway?",
-                            "Collector service", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
+                    // The service runs as SYSTEM: it is installed only from a program folder only administrators can change.
+                    string problem = await Task.Run(() => ServiceControl.FolderProblem());
+                    if (problem != null)
                     {
-                        _status.Text = "The service was not installed. Move MetricLens to C:\\Program Files\\MetricLens and run the setup again (Collector, Run setup).";
+                        MessageBox.Show(this, ServiceControl.FolderAdvice(problem), "Collector service", MessageBoxButton.OK, MessageBoxImage.Warning);
+                        _status.Text = "The service was not installed. Copy the MetricLens folder to " + ServiceControl.SafePlace + ", start it from there and run the setup again (Collector, Run setup).";
                         _go.IsEnabled = _later.IsEnabled = true;
                         _running = false;
                         return;

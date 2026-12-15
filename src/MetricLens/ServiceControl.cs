@@ -67,9 +67,6 @@ namespace MetricLens.Viewer
                    " and start MetricLens from there.";
         }
 
-        // Kept for the callers that ask before installing.
-        public static bool InUserFolder() { return FolderProblem() != null; }
-
         public static string Install()
         {
             if (!File.Exists(CollectorExe)) return "MetricLens.Collector.exe is missing next to MetricLens.exe.";

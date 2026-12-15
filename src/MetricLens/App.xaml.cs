@@ -33,6 +33,8 @@ namespace MetricLens.Viewer
                 Shutdown();
                 return;
             }
+            // The data folder is admin-only from the start (the service makes sure again at its start).
+            try { DataFolder.EnsureCreated(); } catch (Exception ex) { Log.Warn("The data folder could not be created: " + ex.Message); }
             DispatcherUnhandledException += OnUiError;
             AppDomain.CurrentDomain.UnhandledException += (s, a) => Log.Error("Unhandled: " + a.ExceptionObject);
             var w = new MainWindow();

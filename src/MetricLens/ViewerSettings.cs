@@ -25,7 +25,8 @@ namespace MetricLens.Viewer
         // Updates: how often to look for a new release (daily, weekly or off), when it last looked, and where.
         public string UpdateCheck { get; set; } = "daily";
         public DateTime UpdateLastCheck { get; set; } = DateTime.MinValue;
-        public string UpdateRepo { get; set; } = MetricLens.Update.UpdateRelease.DefaultRepo;
+        // No longer used: updates always come from UpdateRelease.DefaultRepo (kept so older viewer.json files still load).
+        public string UpdateRepo { get; set; } = "";
 
         public static ViewerSettings Load()
         {

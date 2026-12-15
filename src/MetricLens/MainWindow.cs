@@ -312,7 +312,7 @@ namespace MetricLens.Viewer
             if (notes.Length > 700) notes = notes.Substring(0, 700) + "…";
             var r = MessageBox.Show(this,
                 "Install MetricLens " + u.Tag + " (installed: " + Updater.CurrentText + ")?\n\n" +
-                "MetricLens closes and the collector stops for a few seconds (its session file is closed properly and a new one starts). Both start again with the new version. The current version is kept in " + AppContext.BaseDirectory.TrimEnd('\\') + ".previous.\n\n" +
+                "MetricLens closes and the collector stops for a few seconds (its session file is closed properly and a new one starts). Both start again with the new version. The current version is kept in " + Updater.Backup + ".\n\n" +
                 (notes.Length > 0 ? "What changed:\n" + notes : ""),
                 "Update MetricLens", MessageBoxButton.YesNo, MessageBoxImage.Question);
             if (r != MessageBoxResult.Yes) return;

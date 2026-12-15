@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Threading;
@@ -56,7 +57,7 @@ namespace MetricLens.Viewer
         readonly TextBox _pre = Ui.Number(), _post = Ui.Number(), _min = Ui.Number();
         readonly TextBox _rules = new TextBox { AcceptsReturn = true, Height = 200, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, FontFamily = new System.Windows.Media.FontFamily("Consolas"), TextWrapping = TextWrapping.NoWrap };
 
-        readonly TextBox _keepDays = Ui.Number(), _maxMb = Ui.Number(80), _keepCaps = Ui.Number();
+        readonly TextBox _keepDays = Ui.Number(), _maxMb = Ui.Number(80), _keepCaps = Ui.Number(), _maxCapMb = Ui.Number(80);
         readonly TextBlock _status = Ui.Status();
         readonly DispatcherTimer _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
 
@@ -69,7 +70,6 @@ namespace MetricLens.Viewer
         readonly Button _upInstall = Ui.Button("Install update");
         readonly Button _upPage = Ui.Button("Release page");
         readonly ComboBox _upEvery = new ComboBox { MinWidth = 130 };
-        readonly TextBox _upRepo = new TextBox { MinWidth = 220 };
 
         // Sections of the page, in order, for the left menu (RogControl's one-page layout: the menu jumps to a section and
         // marks the one in view).
@@ -248,6 +248,7 @@ namespace MetricLens.Viewer
             _keepDays.Text = _s.KeepSessionsDays.ToString(CultureInfo.InvariantCulture);
             _maxMb.Text = _s.MaxSessionsMB.ToString(CultureInfo.InvariantCulture);
             _keepCaps.Text = _s.KeepCapturesDays.ToString(CultureInfo.InvariantCulture);
+            _maxCapMb.Text = _s.MaxCapturesMB.ToString(CultureInfo.InvariantCulture);
             _folderAtStart = Paths.RecordingsBase(_s);
             _drive = new DrivePicker(_s.RecordingsFolder);
             _drive.Changed += () => CheckFolder();
@@ -262,7 +263,7 @@ namespace MetricLens.Viewer
                 Ui.Card(Ui.Stack(
                     Ui.Title("Automatic clean-up"),
                     Ui.Row("Delete sessions older than", _keepDays, new TextBlock { Text = "days, and the oldest while all sessions take more than", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) }, _maxMb, new TextBlock { Text = "MB", VerticalAlignment = VerticalAlignment.Center }),
-                    Ui.Row("Delete captures older than", _keepCaps, new TextBlock { Text = "days (0 = never)", Foreground = Ui.Muted, VerticalAlignment = VerticalAlignment.Center }),
+                    Ui.Row("Delete captures older than", _keepCaps, new TextBlock { Text = "days (0 = never), and the oldest while all captures take more than", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) }, _maxCapMb, new TextBlock { Text = "MB", VerticalAlignment = VerticalAlignment.Center }),
                     Ui.Note("Recordings you keep (Recordings page, right-click, Keep) are never deleted, so you can compare against them months later."))));
             CheckFolder();
 
@@ -271,8 +272,6 @@ namespace MetricLens.Viewer
             foreach (var t in new[] { "Every day", "Every week", "Never" }) _upEvery.Items.Add(t);
             _upEvery.SelectedIndex = vs.UpdateCheck == "weekly" ? 1 : vs.UpdateCheck == "off" ? 2 : 0;
             _upEvery.SelectionChanged += (s, a) => { vs.UpdateCheck = new[] { "daily", "weekly", "off" }[Math.Max(0, _upEvery.SelectedIndex)]; vs.Save(); };
-            _upRepo.Text = _up.Repo;
-            _upRepo.LostFocus += (s, a) => { vs.UpdateRepo = _upRepo.Text.Trim(); vs.Save(); };
             _upCheck.Click += async (s, a) => { _upCheck.IsEnabled = false; await _up.CheckAsync(); _upCheck.IsEnabled = true; };
             _upInstall.Click += (s, a) => owner.InstallUpdate();
             _upPage.Click += (s, a) =>
@@ -284,10 +283,9 @@ namespace MetricLens.Viewer
             Unloaded += (s, a) => _up.Changed -= ShowUpdate;
             AddSection("Updates", Ui.Card(Ui.Stack(
                 Ui.Title("This version", _upCheck, _upInstall, _upPage),
-                Ui.Note("MetricLens " + Updater.CurrentText + ". An update downloads the release and checks its checksum, closes MetricLens, stops the collector for a few seconds (its file is closed properly), keeps the current version in " + AppContext.BaseDirectory.TrimEnd('\\') + ".previous, and starts both again."),
+                Ui.Note("MetricLens " + Updater.CurrentText + ". An update downloads the release and checks its checksum, closes MetricLens, stops the collector for a few seconds (its file is closed properly), keeps the current version in " + Updater.Backup + ", and starts both again. Updates come from the releases of " + MetricLens.Update.UpdateRelease.DefaultRepo + " on GitHub."),
                 Ui.Row("Look for updates", _upEvery),
-                _upState,
-                Ui.Advanced(Ui.Row("Repository", _upRepo), "Where updates come from"))));
+                _upState)));
             ShowUpdate();
 
             var save = _save = Ui.Button("Save changes");
@@ -430,20 +428,26 @@ namespace MetricLens.Viewer
             _stop.IsEnabled = svc == "running";
         }
 
-        void Install()
+        // The service runs as SYSTEM: it is installed only from a program folder only administrators can change.
+        async void Install()
         {
-            if (ServiceControl.InUserFolder())
+            _install.IsEnabled = false;
+            try
             {
-                var r = MessageBox.Show(Window.GetWindow(this),
-                    "MetricLens is in a folder of a user profile (" + AppContext.BaseDirectory + ").\n\n" +
-                    "The service runs with full system rights, so anyone who can change files in this folder could make it run their program. " +
-                    "Move MetricLens to C:\\Program Files\\MetricLens first and install from there.\n\nInstall from here anyway?",
-                    "Install service", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
-                if (r != MessageBoxResult.Yes) return;
+                _status.Text = "Checking the program folder…";
+                string problem = await Task.Run(() => ServiceControl.FolderProblem());
+                if (problem != null)
+                {
+                    _status.Text = "The service was not installed: MetricLens is in a folder other users can change.";
+                    MessageBox.Show(Window.GetWindow(this), ServiceControl.FolderAdvice(problem), "Install service", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+                if (!File.Exists(Paths.Settings)) Save();
+                _status.Text = "Installing the collector service…";
+                _status.Text = await Task.Run(() => ServiceControl.Install());
             }
-            if (!File.Exists(Paths.Settings)) Save();
-            _status.Text = ServiceControl.Install();
-            ShowState();
+            catch (Exception ex) { _status.Text = "The service was not installed: " + ex.Message; }
+            finally { ShowState(); }
         }
 
         // ---------- sensors ----------
@@ -555,12 +559,12 @@ namespace MetricLens.Viewer
 
         async void Save()
         {
-            int interval, flush, pre, post, min, days, mb, caps;
+            int interval, flush, pre, post, min, days, mb, caps, capMb;
             if (!Int(_interval, 250, 60000, out interval)) { _status.Text = "The interval must be 250 to 60000 ms."; return; }
             if (!Int(_flush, 0, 300, out flush)) { _status.Text = "'Force to disk' must be 0 to 300 s."; return; }
             if (!Int(_pre, 0, 1800, out pre) || !Int(_post, 0, 1800, out post)) { _status.Text = "Time before and after must be 0 to 1800 s."; return; }
             if (!Int(_min, 0, 3600, out min)) { _status.Text = "The shortest run must be 0 to 3600 s."; return; }
-            if (!Int(_keepDays, 1, 3650, out days) || !Int(_maxMb, 50, 1048576, out mb) || !Int(_keepCaps, 0, 3650, out caps)) { _status.Text = "Check the numbers under 'Keeping recordings'."; return; }
+            if (!Int(_keepDays, 1, 3650, out days) || !Int(_maxMb, 50, 1048576, out mb) || !Int(_keepCaps, 0, 3650, out caps) || !Int(_maxCapMb, 50, 1048576, out capMb)) { _status.Text = "Check the numbers under 'Keeping recordings'."; return; }
             string err;
             var rules = ParseRules(_rules.Text, out err);
             if (err.Length > 0) { _status.Text = err; return; }
@@ -577,6 +581,7 @@ namespace MetricLens.Viewer
             _s.KeepSessionsDays = days;
             _s.MaxSessionsMB = mb;
             _s.KeepCapturesDays = caps;
+            _s.MaxCapturesMB = capMb;
             if (!CheckFolder()) { _status.Text = "Choose another drive for the recordings: " + _folderState.Text; return; }
             string folder = _drive.Value;
             string oldBase = Paths.RecordingsBase(_s);
