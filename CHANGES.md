@@ -28,7 +28,7 @@ What changed in each version, newest first. The text of a version can be copied 
 - The **mouse wheel** over a graph zooms in and out at the pointer (Ctrl is no longer needed), and the visible range follows. Shift + wheel scrolls the page.
 
 ### Security
-- **Data folder locked from the start**: the collector creates `%ProgramData%\MetricLens` so that only administrators and SYSTEM can change it (users may read), and moves a folder of that name aside if somebody else made it first. Links and files other users put into it are removed. If the folder cannot be made safe, the collector does not run and says why in its log.
+- **Data folder locked from the start**: the collector creates `%ProgramData%\MetricLens` so that only administrators and SYSTEM can change it (users may read), and takes over a folder of that name that somebody else made first. Links put into it are removed, and what other users made in it is locked or removed. If the folder cannot be made safe, the collector does not run and says why in its log.
 - The **commands folder** is admin-only too: only the viewer (which runs as administrator) sends markers and captures. Requests are read at most 4 KB at a time.
 - Permissions are checked through the folder itself, so a folder swapped for a link during the check is seen as the link. A drive whose root lets other users rename or delete folders (Everyone: Full control) is refused for recordings.
 - The collector service is installed only from a folder that only administrators can change, such as `C:\Program Files\MetricLens` (not a user profile, and not a new folder directly on C:).
