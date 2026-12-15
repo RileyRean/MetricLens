@@ -195,6 +195,13 @@ namespace MetricLens.Viewer
             };
             Closing += (s, a) =>
             {
+                // Moving or keeping recordings runs on a worker: closing now would cut a copy to another drive short.
+                if (Workspace.Busy != null)
+                {
+                    a.Cancel = true;
+                    Workspace.Say("MetricLens closes once it has finished " + Workspace.Busy + ". Please wait.");
+                    return;
+                }
                 Workspace.S.Maximized = WindowState == WindowState.Maximized;
                 if (WindowState == WindowState.Normal) { Workspace.S.Width = Width; Workspace.S.Height = Height; }
                 Workspace.S.Save();
@@ -300,6 +307,7 @@ namespace MetricLens.Viewer
         {
             var u = Updater.Latest;
             if (u == null || !u.Newer) return;
+            if (Workspace.Busy != null) { Workspace.Say("Update after MetricLens has finished " + Workspace.Busy + "."); return; }
             string notes = (u.Notes ?? "").Trim();
             if (notes.Length > 700) notes = notes.Substring(0, 700) + "…";
             var r = MessageBox.Show(this,

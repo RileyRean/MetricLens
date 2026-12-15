@@ -621,7 +621,12 @@ namespace MetricLens.Viewer
                     if (st != null && st.IsAlive()) { skip.Add(st.SessionPath ?? ""); skip.Add(st.CapturePath ?? ""); }
                     string error;
                     _status.Text += " Moving the recordings…";
-                    var r = await System.Threading.Tasks.Task.Run(() => { string e; int n = Library.MoveAll(oldBase, newBase, skip, out e); return Tuple.Create(n, e); });
+                    // The window stays open until the move ends: closing it halfway would leave half-copied files on
+                    // another drive.
+                    _owner.Workspace.BeginBusy("moving the recordings to " + newBase);
+                    Tuple<int, string> r;
+                    try { r = await System.Threading.Tasks.Task.Run(() => { string e; int n = Library.MoveAll(oldBase, newBase, skip, out e); return Tuple.Create(n, e); }); }
+                    finally { _owner.Workspace.EndBusy(); }
                     int moved = r.Item1;
                     error = r.Item2;
                     _status.Text = _status.Text.Replace(" Moving the recordings…", "");
