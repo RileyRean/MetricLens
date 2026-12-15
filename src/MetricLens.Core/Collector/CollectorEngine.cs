@@ -37,7 +37,7 @@ namespace MetricLens.Collector
         // Makes a chosen recordings folder (not the data folder) ready and safe for the service: creates it with sessions\,
         // captures\ and kept\. Returns null when it may be used, else a short reason. The service sets a Windows version that
         // also checks and sets the folder's permissions (MetricLens.Collector's Program.cs); the default refuses links.
-        public Func<string, string> PrepareFolder = PrepareDefault;
+        public Func<string, string> PrepareFolder = RecordingsFolder.Prepare;
         // A refresh-catalog request is honoured at most this often: any user may drop one into the commands folder, and
         // each one reads every sensor of every device.
         public double CatalogRequestSeconds = 60;
@@ -211,22 +211,8 @@ namespace MetricLens.Collector
             catch (Exception ex) { return "It could not be prepared (" + ex.Message + ")."; }
         }
 
-        // Creates the folder and its subfolders and refuses links on the way (enough where no permissions are set: tests).
-        public static string PrepareDefault(string baseDir)
-        {
-            const string link = "It holds a link to another place, or is inside one.";
-            if (Paths.HasLinkInChain(baseDir)) return link;
-            try
-            {
-                Directory.CreateDirectory(baseDir);
-                Directory.CreateDirectory(Paths.SessionsIn(baseDir));
-                Directory.CreateDirectory(Paths.CapturesIn(baseDir));
-                Directory.CreateDirectory(Paths.KeptIn(baseDir));
-            }
-            catch (Exception ex) { return "It could not be created (" + ex.Message + ")."; }
-            // Again now that they exist: a subfolder may have been a link already.
-            return Paths.HasLinkInChain(baseDir) ? link : null;
-        }
+        // The standard preparation (RecordingsFolder.Prepare): on Windows a folder directly on a drive, created locked.
+        public static string PrepareDefault(string baseDir) { return RecordingsFolder.Prepare(baseDir); }
 
         // Whether a link turned up in a chosen recordings folder since it was prepared (a user may write there). Checked right
         // before each file is created, appended to or deleted there. The data folder is admin-only and not checked.

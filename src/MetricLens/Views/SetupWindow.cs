@@ -22,7 +22,8 @@ namespace MetricLens.Viewer
         readonly CheckBox _service = Ui.Check("Record automatically from every start of Windows (install the collector service)");
         readonly TextBlock _pawnState = Ui.Status();
         readonly TextBlock _serviceState = Ui.Status();
-        readonly TextBox _folder = new TextBox { MinWidth = 380, VerticalContentAlignment = VerticalAlignment.Center };
+        DrivePicker _drive;
+        bool _running;
         readonly TextBlock _folderState = Ui.Status();
         readonly CheckBox _moveOld = Ui.Check("Move the recordings that are already there to this folder");
         readonly TextBox _sessionDays = Ui.Number(), _captureDays = Ui.Number();
@@ -53,16 +54,11 @@ namespace MetricLens.Viewer
             _serviceState.Text = installed ? "Installed (" + svc + ")." : "Not installed: nothing is recorded unless MetricLens's collector runs. It starts with Windows, before anyone signs in, and uses little CPU time.";
             _serviceState.Foreground = installed ? Ui.Good : Ui.Warn;
 
-            _folder.Text = string.IsNullOrEmpty(_s.RecordingsFolder) ? Paths.Root : _s.RecordingsFolder;
-            _folder.TextChanged += (s, a) => CheckFolder();
-            var browse = Ui.Button("Browse…");
-            browse.Click += (s, a) =>
-            {
-                var dlg = new OpenFolderDialog { Title = "Where should MetricLens keep its recordings?" };
-                if (Directory.Exists(_folder.Text)) dlg.InitialDirectory = _folder.Text;
-                if (dlg.ShowDialog(this) == true) _folder.Text = dlg.FolderName;
-            };
+            _drive = new DrivePicker(_s.RecordingsFolder);
+            _drive.Changed += () => CheckFolder();
             _moveOld.IsChecked = true;
+            // While the setup installs and moves, the window stays open (it reports when it is done).
+            Closing += (s, a) => { if (_running) a.Cancel = true; };
             _sessionDays.Text = _s.KeepSessionsDays.ToString(CultureInfo.InvariantCulture);
             _captureDays.Text = _s.KeepCapturesDays.ToString(CultureInfo.InvariantCulture);
 
@@ -72,8 +68,8 @@ namespace MetricLens.Viewer
             page.Children.Add(Ui.Card(Ui.Stack(Ui.Title("1. What MetricLens needs"), _pawn, _pawnState, _service, _serviceState)));
             page.Children.Add(Ui.Card(Ui.Stack(
                 Ui.Title("2. Where to keep the recordings"),
-                Ui.Note("A folder on a local drive. Each day of recording takes tens of megabytes (Settings shows an estimate for your sensors)."),
-                Ui.Row(null, _folder, new Border { Width = 8 }, browse),
+                Ui.Note("The standard folder, or a MetricLens folder at the top of another drive, which MetricLens creates locked so only administrators can change it. Each day of recording takes tens of megabytes (Measuring shows an estimate for your sensors)."),
+                Ui.Row(null, _drive),
                 _folderState,
                 _moveOld)));
             page.Children.Add(Ui.Card(Ui.Stack(
@@ -113,20 +109,15 @@ namespace MetricLens.Viewer
             return !PawnIo.IsInstalled() || svc == "not installed";
         }
 
-        static bool IsDefault(string path)
-        {
-            return path.Length == 0 || string.Equals(path.TrimEnd('\\'), Paths.Root.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
-        }
-
         bool CheckFolder()
         {
-            string path = _folder.Text.Trim();
+            string value = _drive.Value;
+            string target = value.Length == 0 ? Paths.Root : value;
             string why = "";
-            bool isDefault = IsDefault(path);
-            bool ok = isDefault || CollectorSettings.CheckRecordingsFolder(path, out why);
-            _folderState.Text = ok ? (isDefault ? "The standard folder (" + Paths.Root + ")." : "Recordings will be kept here.") : why;
+            bool ok = value.Length == 0 || CollectorSettings.CheckRecordingsFolder(value, out why);
+            _folderState.Text = ok ? "Recordings will be kept in " + target + "." : why;
             _folderState.Foreground = ok ? Ui.Muted : Ui.Bad;
-            bool changed = !Paths.SameFolder(isDefault ? Paths.Root : path, Paths.RecordingsBase(_s));
+            bool changed = !Paths.SameFolder(target, Paths.RecordingsBase(_s));
             _moveOld.Visibility = ok && changed ? Visibility.Visible : Visibility.Collapsed;
             _go.IsEnabled = ok;
             return ok;
@@ -140,19 +131,27 @@ namespace MetricLens.Viewer
             if (!int.TryParse(_captureDays.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out captures) || captures < 0 || captures > 3650) { _status.Text = "Captures: 0 to 3650 days."; return; }
             _go.IsEnabled = false;
             _later.IsEnabled = false;
+            _running = true;
             try
             {
-                // Settings first: the service reads them when it starts.
-                string path = _folder.Text.Trim();
+                string folder = _drive.Value;
                 string oldBase = Paths.RecordingsBase(_s);
-                _s.RecordingsFolder = IsDefault(path) ? "" : path;
-                string newBase = Paths.RecordingsBase(_s);
+                string newBase = folder.Length == 0 ? Paths.Root : folder;
                 bool changed = !Paths.SameFolder(oldBase, newBase);
-                // Remember the old folder, so recordings that stay there are still listed and cleaned up.
+                // The new folder is created locked and checked before anything is saved or moved into it.
+                if (changed && folder.Length > 0)
+                {
+                    _status.Text = "Preparing " + newBase + "…";
+                    string why = await Task.Run(() => RecordingsFolder.Prepare(newBase));
+                    if (why != null) { _status.Text = why; _go.IsEnabled = _later.IsEnabled = true; return; }
+                }
+                // Settings first: the service reads them when it starts.
+                _s.RecordingsFolder = folder;
+                // Remember the old folder (newest last), so recordings that stay there are still listed.
                 if (changed && !Paths.SameFolder(oldBase, Paths.Root))
                 {
                     _s.OldRecordingsFolders.RemoveAll(x => Paths.SameFolder(x, newBase) || Paths.SameFolder(x, oldBase));
-                    _s.OldRecordingsFolders.Insert(0, oldBase);
+                    _s.OldRecordingsFolders.Add(oldBase);
                 }
                 _s.KeepSessionsDays = sessions;
                 _s.KeepCapturesDays = captures;
@@ -181,8 +180,9 @@ namespace MetricLens.Viewer
                             "MetricLens is in a folder of a user profile (" + AppContext.BaseDirectory + ").\n\nThe collector service runs with full system rights, so anyone who can change files in this folder could make it run their program. Move MetricLens to C:\\Program Files\\MetricLens first and run the setup from there.\n\nInstall the service from here anyway?",
                             "Collector service", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
                     {
-                        _status.Text = "The service was not installed. Move MetricLens to C:\\Program Files\\MetricLens and run the setup again (Settings, Run setup).";
+                        _status.Text = "The service was not installed. Move MetricLens to C:\\Program Files\\MetricLens and run the setup again (Collector, Run setup).";
                         _go.IsEnabled = _later.IsEnabled = true;
+                        _running = false;
                         return;
                     }
                     _status.Text = "Installing the collector service…";
@@ -193,6 +193,7 @@ namespace MetricLens.Viewer
                 _main.Workspace.S.SetupDismissed = false;
                 _main.Workspace.S.Save();
                 _main.Workspace.Say("MetricLens is set up. Recording starts with every start of Windows; benchmarks are captured on their own.");
+                _running = false;
                 Close();
             }
             catch (Exception ex)
@@ -201,6 +202,7 @@ namespace MetricLens.Viewer
                 _status.Text = "Setup failed: " + ex.Message;
                 _go.IsEnabled = _later.IsEnabled = true;
             }
+            finally { _running = false; }
         }
     }
 }

@@ -35,10 +35,12 @@ namespace MetricLens.Collector
             try
             {
                 bool chosen = !Paths.SameFolder(baseDir, Paths.Root);
-                // Never follow a link a user could have put there.
-                if (chosen && Paths.HasLinkInChain(baseDir))
+                // Only folders MetricLens made and locked: in any other, a user could swap a folder for a link between the
+                // check and the delete. Their recordings are still listed; they are just not deleted automatically.
+                string unsafeWhy = chosen ? RecordingsFolder.Check(baseDir) : null;
+                if (unsafeWhy != null)
                 {
-                    Log.Warn("Clean-up of " + baseDir + " skipped: it holds a link to another place.");
+                    if (Directory.Exists(baseDir)) Log.Warn("Clean-up of " + baseDir + " skipped: " + unsafeWhy);
                     return;
                 }
                 string dir = Paths.SessionsIn(baseDir);

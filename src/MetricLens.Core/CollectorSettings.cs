@@ -216,6 +216,14 @@ namespace MetricLens
                     why = "Choose a folder, not the root of a drive. For example D:\\MetricLens.";
                     return false;
                 }
+                // Drive paths: only a folder directly on the drive (D:\MetricLens). The collector creates it locked, and
+                // users cannot rename or replace a folder they do not own there; deeper folders inherit rights that let
+                // users rename the folders above (see RecordingsFolder). Unix paths (tests) are not limited.
+                if (full.Length >= 3 && full[1] == ':' && !IsRoot(Parent(full)))
+                {
+                    why = "Choose a folder directly on a drive, such as D:\\MetricLens.";
+                    return false;
+                }
                 foreach (var sys in new[] { Environment.SpecialFolder.Windows, Environment.SpecialFolder.ProgramFiles, Environment.SpecialFolder.ProgramFilesX86 })
                 {
                     string dir = Special(sys);

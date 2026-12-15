@@ -78,7 +78,8 @@ namespace MetricLens.Viewer
         readonly MainWindow _owner;
         readonly StackPanel _page = new StackPanel { Margin = new Thickness(0, 0, 6, 24) };
         readonly ScrollViewer _scroll;
-        readonly TextBox _folder = new TextBox { MinWidth = 380, VerticalContentAlignment = VerticalAlignment.Center };
+        DrivePicker _drive;
+        Button _save;
         readonly CheckBox _moveOld = Ui.Check("Move the recordings that are already there to the new folder");
         readonly TextBlock _folderState = Ui.Status();
         string _folderAtStart;
@@ -247,22 +248,15 @@ namespace MetricLens.Viewer
             _keepDays.Text = _s.KeepSessionsDays.ToString(CultureInfo.InvariantCulture);
             _maxMb.Text = _s.MaxSessionsMB.ToString(CultureInfo.InvariantCulture);
             _keepCaps.Text = _s.KeepCapturesDays.ToString(CultureInfo.InvariantCulture);
-            _folderAtStart = string.IsNullOrEmpty(_s.RecordingsFolder) ? Paths.Root : _s.RecordingsFolder;
-            _folder.Text = _folderAtStart;
-            _folder.TextChanged += (s, a) => CheckFolder();
+            _folderAtStart = Paths.RecordingsBase(_s);
+            _drive = new DrivePicker(_s.RecordingsFolder);
+            _drive.Changed += () => CheckFolder();
             _moveOld.IsChecked = true;
-            var browse = Ui.Button("Browse…");
-            browse.Click += (s, a) =>
-            {
-                var dlg = new Microsoft.Win32.OpenFolderDialog { Title = "Where should MetricLens keep its recordings?" };
-                if (Directory.Exists(_folder.Text)) dlg.InitialDirectory = _folder.Text;
-                if (dlg.ShowDialog(Window.GetWindow(this)) == true) _folder.Text = dlg.FolderName;
-            };
             AddSection("Storage",
                 Ui.Card(Ui.Stack(
-                    Ui.Title("Folder"),
-                    Ui.Note("Where the collector writes sessions, captures and kept recordings (in subfolders sessions, captures and kept). A folder on a local drive."),
-                    Ui.Row(null, _folder, new Border { Width = 8 }, browse),
+                    Ui.Title("Drive"),
+                    Ui.Note("Where the collector writes sessions, captures and kept recordings. On another drive MetricLens uses a MetricLens folder at its top and creates it locked, so only administrators can change it: the collector runs with full system rights, and no other program may slip other files into its way."),
+                    Ui.Row(null, _drive),
                     _folderState,
                     _moveOld)),
                 Ui.Card(Ui.Stack(
@@ -296,7 +290,7 @@ namespace MetricLens.Viewer
                 Ui.Advanced(Ui.Row("Repository", _upRepo), "Where updates come from"))));
             ShowUpdate();
 
-            var save = Ui.Button("Save changes");
+            var save = _save = Ui.Button("Save changes");
             save.Click += (s, a) => Save();
             var bar = new DockPanel { Margin = new Thickness(18, 8, 18, 10) };
             var buttons = Ui.Buttons(save);
@@ -340,12 +334,12 @@ namespace MetricLens.Viewer
 
         bool CheckFolder()
         {
-            string path = _folder.Text.Trim();
+            string value = _drive.Value;
+            string target = value.Length == 0 ? Paths.Root : value;
+            bool changed = !Paths.SameFolder(target, _folderAtStart);
             string why = "";
-            bool isDefault = path.Length == 0 || Paths.SameFolder(path, Paths.Root);
-            bool ok = isDefault || CollectorSettings.CheckRecordingsFolder(path, out why);
-            bool changed = !Paths.SameFolder(path.Length == 0 ? Paths.Root : path, _folderAtStart);
-            _folderState.Text = !ok ? why : isDefault ? "The standard folder (" + Paths.Root + ")." : changed ? "New recordings will go here once you save." : "Recordings are kept here.";
+            bool ok = value.Length == 0 || CollectorSettings.CheckRecordingsFolder(value, out why);
+            _folderState.Text = !ok ? why : changed ? "New recordings go to " + target + " once you save." : "Recordings are kept in " + target + ".";
             _folderState.Foreground = ok ? Ui.Muted : Ui.Bad;
             _moveOld.Visibility = ok && changed ? Visibility.Visible : Visibility.Collapsed;
             return ok;
@@ -378,10 +372,15 @@ namespace MetricLens.Viewer
 
         // The collector writes a fresh sensor list when the page asks for it (and every 10 minutes): show it once it is
         // there, keeping the choices not saved yet.
+        bool _catRefreshed;
+
         void ReloadCatalog()
         {
+            // Once: the fresh list this page asked for. Later rewrites (every 10 minutes) would fold the list while you edit.
+            if (_catRefreshed) return;
             var t = CatalogTime();
             if (t == _catTime) return;
+            _catRefreshed = true;
             _catTime = t;
             var c = SensorCatalog.Load();
             if (c == null) return;
@@ -578,26 +577,35 @@ namespace MetricLens.Viewer
             _s.KeepSessionsDays = days;
             _s.MaxSessionsMB = mb;
             _s.KeepCapturesDays = caps;
-            if (!CheckFolder()) { _status.Text = "Choose another folder for the recordings: " + _folderState.Text; return; }
-            string folder = _folder.Text.Trim();
+            if (!CheckFolder()) { _status.Text = "Choose another drive for the recordings: " + _folderState.Text; return; }
+            string folder = _drive.Value;
             string oldBase = Paths.RecordingsBase(_s);
-            _s.RecordingsFolder = folder.Length == 0 || Paths.SameFolder(folder, Paths.Root) ? "" : folder;
-            string newBase = Paths.RecordingsBase(_s);
+            string newBase = folder.Length == 0 ? Paths.Root : folder;
             bool changed = !Paths.SameFolder(oldBase, newBase);
             bool move = changed && _moveOld.IsChecked == true;
-            // The old folder is remembered, so whatever stays there (the file being written, or everything when not moved)
-            // is still listed and cleaned up.
-            if (changed && !Paths.SameFolder(oldBase, Paths.Root))
-            {
-                _s.OldRecordingsFolders.RemoveAll(x => Paths.SameFolder(x, newBase) || Paths.SameFolder(x, oldBase));
-                _s.OldRecordingsFolders.Insert(0, oldBase);
-            }
+            _save.IsEnabled = false;
             try
             {
+                // The new folder is created (locked) and checked before anything is saved or moved into it.
+                if (changed && folder.Length > 0)
+                {
+                    _status.Text = "Preparing " + newBase + "…";
+                    string why = await System.Threading.Tasks.Task.Run(() => RecordingsFolder.Prepare(newBase));
+                    if (why != null) { _status.Text = "Not saved: " + why; return; }
+                }
+                _s.RecordingsFolder = folder;
+                // The old folder is remembered (newest last), so whatever stays there is still listed, and cleaned up if
+                // MetricLens made it.
+                if (changed && !Paths.SameFolder(oldBase, Paths.Root))
+                {
+                    _s.OldRecordingsFolders.RemoveAll(x => Paths.SameFolder(x, newBase) || Paths.SameFolder(x, oldBase));
+                    _s.OldRecordingsFolders.Add(oldBase);
+                }
                 _s.Save();
                 _folderAtStart = newBase;
                 CheckFolder();
-                _status.Text = "Saved. The collector uses the new settings within a poll" + (ServiceControl.State() == "running" ? "." : " once it runs.");
+                bool running = await System.Threading.Tasks.Task.Run(() => ServiceControl.State() == "running");
+                _status.Text = "Saved. The collector uses the new settings within a poll" + (running ? "." : " once it runs.");
                 if (move)
                 {
                     // The files the collector is writing stay where they are; it starts new ones in the new folder.
@@ -615,6 +623,7 @@ namespace MetricLens.Viewer
             }
             catch (UnauthorizedAccessException) { _status.Text = "Not saved: MetricLens needs to run as administrator to change the collector's settings."; }
             catch (Exception ex) { _status.Text = "Not saved: " + ex.Message; }
+            finally { _save.IsEnabled = true; }
         }
     }
 }
