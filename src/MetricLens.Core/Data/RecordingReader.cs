@@ -22,6 +22,7 @@ namespace MetricLens.Data
         Encoding _enc;
         bool _headerDone, _magic;
         char _sep = ',';
+        bool _sepLine;
         Fmt _fmt = Fmt.Unknown;
         int _timeCol, _dateCol = -1, _eventCol = -1, _modeCol = -1, _busyCol = -1;
         SeriesData[] _cols = new SeriesData[0];
@@ -29,7 +30,15 @@ namespace MetricLens.Data
         readonly Dictionary<int, SeriesInfo> _metaSeries = new Dictionary<int, SeriesInfo>();
         string _busyPrev = "";
         double _lastT = double.NegativeInfinity;
+        // Seconds added to every row since the clock went back (daylight saving, a time sync), so T keeps increasing.
+        double _shift;
         int _badRows;
+        // Read buffer, kept between calls (the live view reads every second).
+        byte[] _buf;
+        // Generic logs with only a time of day: the day of the first row, a day more each time the time goes back past midnight.
+        DateTime _day;
+        TimeSpan _lastTimeOfDay;
+        bool _timeOnly;
         // Generic logs with a seconds column instead of a time.
         static readonly DateTime SecondsBase = new DateTime(2000, 1, 1);
         bool _secondsTime;
@@ -65,11 +74,12 @@ namespace MetricLens.Data
                     if (fs.Read(bom, 0, 3) == 3 && bom[0] == 0xEF && bom[1] == 0xBB && bom[2] == 0xBF) _pos = 3;
                 }
                 fs.Seek(_pos, SeekOrigin.Begin);
-                var buf = new byte[1 << 20];
+                if (_buf == null) _buf = new byte[1 << 20];
+                var buf = _buf;
                 int carry = 0;
                 while (true)
                 {
-                    if (carry == buf.Length) Array.Resize(ref buf, buf.Length * 2);
+                    if (carry == buf.Length) { Array.Resize(ref buf, buf.Length * 2); _buf = buf; }
                     int n = fs.Read(buf, carry, buf.Length - carry);
                     if (n <= 0) break;
                     int total = carry + n;
@@ -84,30 +94,44 @@ namespace MetricLens.Data
                 if (final && carry > 0)
                 {
                     if (_enc == null) _enc = DetectEncoding(buf, 0, carry);
-                    Process(_enc.GetString(buf, 0, carry));
+                    // A MetricLens line always ends with a line break: a last data row without one was cut off by a crash.
+                    if (_fmt != Fmt.MetricLens || buf[0] == (byte)'#') Process(_enc.GetString(buf, 0, carry));
                     _pos += carry;
                 }
             }
             return Rec.Count != before || Rec.Markers.Count != markers;
         }
 
-        static Encoding DetectEncoding(byte[] b, int start, int count)
+        internal static Encoding DetectEncoding(byte[] b, int start, int count)
         {
+            count = Math.Min(count, 1 << 16);
+            // The sample may cut a character in two at its end: leave out that last, incomplete one.
+            count = CompleteUtf8(b, start, count);
             try
             {
-                new UTF8Encoding(false, true).GetString(b, start, Math.Min(count, 1 << 16));
+                new UTF8Encoding(false, true).GetString(b, start, count);
                 return new UTF8Encoding(false);
-            }
-            catch (DecoderFallbackException)
-            {
-                // HWiNFO and older tools write the Windows ANSI code page; Latin-1 keeps "°" and most names.
-                return Encoding.Latin1;
             }
             catch (ArgumentException)
             {
-                // The sample may cut a character in two at its end; the text is UTF-8 anyway.
-                return new UTF8Encoding(false);
+                // Not UTF-8 (DecoderFallbackException is an ArgumentException). HWiNFO and older tools write the Windows
+                // ANSI code page; Latin-1 keeps "°" and most names.
+                return Encoding.Latin1;
             }
+        }
+
+        // The number of bytes up to the end of the last complete UTF-8 sequence in b[start, start + count).
+        static int CompleteUtf8(byte[] b, int start, int count)
+        {
+            // Looks back over at most three continuation bytes (10xxxxxx) for the lead byte of the last sequence.
+            for (int back = 1; back <= 4 && back <= count; back++)
+            {
+                byte x = b[start + count - back];
+                if ((x & 0xC0) == 0x80) continue;
+                int need = x >= 0xF0 ? 4 : x >= 0xE0 ? 3 : x >= 0xC0 ? 2 : 1;
+                return need > back ? count - back : count;
+            }
+            return count;
         }
 
         void Process(string text)
@@ -128,7 +152,7 @@ namespace MetricLens.Data
         {
             if (!_headerDone)
             {
-                if (line.StartsWith("sep=", StringComparison.OrdinalIgnoreCase)) { if (line.Length > 4) _sep = line[4]; return; }
+                if (line.StartsWith("sep=", StringComparison.OrdinalIgnoreCase)) { if (line.Length > 4) { _sep = line[4]; _sepLine = true; } return; }
                 if (line.StartsWith("#")) { Meta(line); return; }
                 Header(line);
                 return;
@@ -168,6 +192,8 @@ namespace MetricLens.Data
 
         void Header(string line)
         {
+            // No sep= line: a header with semicolons and no commas is a semicolon file (Excel in many European locales).
+            if (!_sepLine && line.IndexOf(';') >= 0 && line.IndexOf(',') < 0) _sep = ';';
             var h = Csv.Split(line, _sep);
             for (int i = 0; i < h.Count; i++) h[i] = h[i].Trim();
             _cols = new SeriesData[h.Count];
@@ -184,7 +210,7 @@ namespace MetricLens.Data
                     _cols[i] = Rec.AddSeries(info);
                 }
             }
-            else if (h.Count > 2 && Eq(h[0], "time") && h.Contains("busy") && h.Contains("mode"))
+            else if (h.Count > 2 && Eq(h[0], "time") && h.Exists(x => Eq(x, "busy")) && h.Exists(x => Eq(x, "mode")))
             {
                 _fmt = Fmt.RogControl;
                 Rec.Format = "RogControl";
@@ -309,7 +335,7 @@ namespace MetricLens.Data
                     var t = cell.Trim();
                     if (t.Length > 0)
                     {
-                        if (float.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out v)) { _vals[col] = v; any = true; }
+                        if (Num(t, out v)) { _vals[col] = v; any = true; }
                         else if (t.Equals("Yes", StringComparison.OrdinalIgnoreCase)) { _vals[col] = 1; any = true; }
                         else if (t.Equals("No", StringComparison.OrdinalIgnoreCase)) { _vals[col] = 0; any = true; }
                     }
@@ -318,12 +344,22 @@ namespace MetricLens.Data
                 i++;
             }
 
+            // A MetricLens row has every cell (an event row too): fewer means a crash cut it off, and its last value may be
+            // cut as well ("38" of "3800").
+            if (_fmt == Fmt.MetricLens && col < _cols.Length) return;
+
             DateTime time;
             if (!ParseTime(out time)) { _badRows++; return; }
             if (Rec.Start == DateTime.MinValue) Rec.Start = time;
-            double tsec = (time - Rec.Start).TotalSeconds;
-            // The clock went back (daylight saving, a time sync): keep the order, the graphs need it.
-            if (tsec < _lastT) tsec = _lastT;
+            double tsec = (time - Rec.Start).TotalSeconds + _shift;
+            // The clock went back (daylight saving, a time sync): go on one step after the last sample and keep that shift
+            // for the rows after it, so the graphs keep their order and the hour after the change is not piled on one point.
+            if (tsec < _lastT)
+            {
+                double next = _lastT + Rec.TypicalStep();
+                _shift += next - tsec;
+                tsec = next;
+            }
 
             string ev = (_eventText ?? "").Trim();
             if (ev.Length > 0) AddMarker(time, tsec, ev);
@@ -356,6 +392,19 @@ namespace MetricLens.Data
             RecordingWriter.TimeFormat, "yyyy-MM-dd HH:mm:ss", "yyyy-MM-ddTHH:mm:ss.fff", "yyyy-MM-ddTHH:mm:ss", "yyyy-MM-dd HH:mm:ss.ffffff"
         };
 
+        static readonly string[] TimeOnlyFormats = { @"h\:m\:s", @"h\:m\:s\.FFFFFFF", @"h\:m", @"h\:m\:s\,FFFFFFF" };
+
+        // A number; with another separator than the comma (a European CSV), a decimal comma too. No string per value.
+        bool Num(ReadOnlySpan<char> t, out float v)
+        {
+            if (float.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out v)) return true;
+            if (_sep == ',' || t.Length > 64 || t.IndexOf(',') < 0) return false;
+            Span<char> copy = stackalloc char[t.Length];
+            t.CopyTo(copy);
+            copy.Replace(',', '.');
+            return float.TryParse(copy, NumberStyles.Float, CultureInfo.InvariantCulture, out v);
+        }
+
         static readonly string[] HwinfoFormats =
         {
             "d.M.yyyy H:m:s.fff", "d.M.yyyy H:m:s", "d.M.yyyy H:m:s.ff", "d.M.yyyy H:m:s.f",
@@ -374,16 +423,28 @@ namespace MetricLens.Data
                 string d = (_dateText ?? "").Trim();
                 return DateTime.TryParseExact(d + " " + s, HwinfoFormats, inv, DateTimeStyles.AllowWhiteSpaces, out t);
             }
-            if (!_secondsTime && DateTime.TryParseExact(s, ExactFormats, inv, DateTimeStyles.None, out t)) return true;
+            if (!_secondsTime && !_timeOnly && DateTime.TryParseExact(s, ExactFormats, inv, DateTimeStyles.None, out t)) return true;
             if (_fmt != Fmt.Generic) return false;
             double sec;
-            if ((_secondsTime || Rec.Count == 0) && double.TryParse(s, NumberStyles.Float, inv, out sec))
+            if ((_secondsTime || Rec.Count == 0) && double.TryParse(_sep != ',' ? s.Replace(',', '.') : s, NumberStyles.Float, inv, out sec))
             {
                 _secondsTime = true;
                 t = SecondsBase.AddSeconds(sec);
                 return true;
             }
             if (_secondsTime) return false;
+            // A time of day without a date: the day of the first row, and a day more whenever the time goes back by more
+            // than 12 hours (the log went past midnight).
+            TimeSpan tod;
+            if ((_timeOnly || Rec.Count == 0) && TimeSpan.TryParseExact(s, TimeOnlyFormats, inv, out tod) && tod < TimeSpan.FromDays(1))
+            {
+                if (!_timeOnly) { _timeOnly = true; _day = DateTime.Today; }
+                else if (tod < _lastTimeOfDay - TimeSpan.FromHours(12)) _day = _day.AddDays(1);
+                _lastTimeOfDay = tod;
+                t = _day + tod;
+                return true;
+            }
+            if (_timeOnly) return false;
             return DateTime.TryParse(s, inv, DateTimeStyles.AllowWhiteSpaces, out t)
                 || DateTime.TryParse(s, CultureInfo.CurrentCulture, DateTimeStyles.AllowWhiteSpaces, out t);
         }
