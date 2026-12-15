@@ -1,10 +1,12 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using MetricLens.Collector;
+using MetricLens.Data;
 using Microsoft.Win32;
 
 namespace MetricLens.Viewer
@@ -22,6 +24,7 @@ namespace MetricLens.Viewer
         readonly TextBlock _serviceState = Ui.Status();
         readonly TextBox _folder = new TextBox { MinWidth = 380, VerticalContentAlignment = VerticalAlignment.Center };
         readonly TextBlock _folderState = Ui.Status();
+        readonly CheckBox _moveOld = Ui.Check("Move the recordings that are already there to this folder");
         readonly TextBox _sessionDays = Ui.Number(), _captureDays = Ui.Number();
         readonly TextBlock _status = new TextBlock { TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
         readonly Button _go = Ui.Button("Set up");
@@ -59,6 +62,7 @@ namespace MetricLens.Viewer
                 if (Directory.Exists(_folder.Text)) dlg.InitialDirectory = _folder.Text;
                 if (dlg.ShowDialog(this) == true) _folder.Text = dlg.FolderName;
             };
+            _moveOld.IsChecked = true;
             _sessionDays.Text = _s.KeepSessionsDays.ToString(CultureInfo.InvariantCulture);
             _captureDays.Text = _s.KeepCapturesDays.ToString(CultureInfo.InvariantCulture);
 
@@ -70,7 +74,8 @@ namespace MetricLens.Viewer
                 Ui.Title("2. Where to keep the recordings"),
                 Ui.Note("A folder on a local drive. Each day of recording takes tens of megabytes (Settings shows an estimate for your sensors)."),
                 Ui.Row(null, _folder, new Border { Width = 8 }, browse),
-                _folderState)));
+                _folderState,
+                _moveOld)));
             page.Children.Add(Ui.Card(Ui.Stack(
                 Ui.Title("3. How long to keep them"),
                 Ui.Row("Delete everyday recordings after", _sessionDays, new TextBlock { Text = "days", VerticalAlignment = VerticalAlignment.Center }),
@@ -121,6 +126,8 @@ namespace MetricLens.Viewer
             bool ok = isDefault || CollectorSettings.CheckRecordingsFolder(path, out why);
             _folderState.Text = ok ? (isDefault ? "The standard folder (" + Paths.Root + ")." : "Recordings will be kept here.") : why;
             _folderState.Foreground = ok ? Ui.Muted : Ui.Bad;
+            bool changed = !Paths.SameFolder(isDefault ? Paths.Root : path, Paths.RecordingsBase(_s));
+            _moveOld.Visibility = ok && changed ? Visibility.Visible : Visibility.Collapsed;
             _go.IsEnabled = ok;
             return ok;
         }
@@ -137,10 +144,28 @@ namespace MetricLens.Viewer
             {
                 // Settings first: the service reads them when it starts.
                 string path = _folder.Text.Trim();
+                string oldBase = Paths.RecordingsBase(_s);
                 _s.RecordingsFolder = IsDefault(path) ? "" : path;
+                string newBase = Paths.RecordingsBase(_s);
+                bool changed = !Paths.SameFolder(oldBase, newBase);
+                // Remember the old folder, so recordings that stay there are still listed and cleaned up.
+                if (changed && !Paths.SameFolder(oldBase, Paths.Root))
+                {
+                    _s.OldRecordingsFolders.RemoveAll(x => Paths.SameFolder(x, newBase) || Paths.SameFolder(x, oldBase));
+                    _s.OldRecordingsFolders.Insert(0, oldBase);
+                }
                 _s.KeepSessionsDays = sessions;
                 _s.KeepCapturesDays = captures;
                 _s.Save();
+                if (changed && _moveOld.IsChecked == true && Directory.Exists(oldBase))
+                {
+                    _status.Text = "Moving the recordings to " + newBase + "…";
+                    var st = CollectorState.Load();
+                    var skip = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    if (st != null && st.IsAlive()) { skip.Add(st.SessionPath ?? ""); skip.Add(st.CapturePath ?? ""); }
+                    var moved = await Task.Run(() => { string e; int n = Library.MoveAll(oldBase, newBase, skip, out e); return Tuple.Create(n, e); });
+                    _status.Text = "Moved " + moved.Item1 + " recordings." + (string.IsNullOrEmpty(moved.Item2) ? "" : " " + moved.Item2);
+                }
 
                 if (_pawn.IsChecked == true && _pawn.IsEnabled)
                 {

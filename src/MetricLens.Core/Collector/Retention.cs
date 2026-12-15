@@ -2,62 +2,88 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using MetricLens.Data;
 
 namespace MetricLens.Collector
 {
     // Deletes old sessions (older than KeepSessionsDays, then the oldest while all sessions take more than MaxSessionsMB)
     // and, when KeepCapturesDays is set, old captures. Files being written are never deleted, and neither is anything in
     // kept\ (only the files directly in sessions\ and captures\ are looked at).
-    // Works on the recordings folder in use and, when another folder is chosen, on the data folder too, so the recordings
-    // made there before the change do not pile up forever.
+    // Works on the recordings folder in use, on the data folder when another folder is chosen, and on the earlier folders
+    // (Paths.OldRecordingsBases), so recordings made there before a change do not pile up forever.
+    // A chosen folder may be writable by users and the collector runs as SYSTEM: only plain files that start like a
+    // MetricLens recording are deleted (never another program's CSV files, never a link), and never through a link.
     public static class Retention
     {
         public static void Run(CollectorSettings s, IEnumerable<string> keep, DateTime now)
         {
+            Run(s, keep, now, Paths.RecordingsBase(s));
+        }
+
+        // inUse: the folder the collector writes to now (the data folder when the chosen one could not be used).
+        public static void Run(CollectorSettings s, IEnumerable<string> keep, DateTime now, string inUse)
+        {
             var skip = new HashSet<string>(keep.Where(p => !string.IsNullOrEmpty(p)).Select(Path.GetFullPath), StringComparer.OrdinalIgnoreCase);
-            string active = Paths.RecordingsBase(s);
-            Clean(active, s, skip, now);
-            if (!Paths.SameFolder(active, Paths.Root)) Clean(Paths.Root, s, skip, now);
+            var bases = new List<string>();
+            foreach (var b in new[] { inUse, Paths.Root }.Concat(Paths.OldRecordingsBases(s)))
+                if (!string.IsNullOrEmpty(b) && !bases.Any(x => Paths.SameFolder(x, b))) bases.Add(b);
+            foreach (var b in bases) Clean(b, s, skip, now);
         }
 
         static void Clean(string baseDir, CollectorSettings s, HashSet<string> skip, DateTime now)
         {
             try
             {
-                string dir = Paths.SessionsIn(baseDir);
-                // A chosen folder may be writable by users: never follow a link they could have put there.
-                if (!Paths.SameFolder(baseDir, Paths.Root) && (Paths.HasLink(dir) || Paths.HasLink(Paths.CapturesIn(baseDir))))
+                bool chosen = !Paths.SameFolder(baseDir, Paths.Root);
+                // Never follow a link a user could have put there.
+                if (chosen && Paths.HasLinkInChain(baseDir))
                 {
                     Log.Warn("Clean-up of " + baseDir + " skipped: it holds a link to another place.");
                     return;
                 }
-                var sessions = Files(dir).Where(f => !skip.Contains(f.FullName)).OrderBy(f => f.LastWriteTime).ToList();
+                string dir = Paths.SessionsIn(baseDir);
+                var all = Recordings(dir);
+                var sessions = all.Where(f => !skip.Contains(f.FullName)).OrderBy(f => f.LastWriteTime).ToList();
                 foreach (var f in sessions.Where(f => (now - f.LastWriteTime).TotalDays > s.KeepSessionsDays).ToList())
-                    if (Delete(f, "older than " + s.KeepSessionsDays + " days")) sessions.Remove(f);
-                long total = Files(dir).Sum(f => f.Length);
+                    if (Delete(f, baseDir, chosen, "older than " + s.KeepSessionsDays + " days")) sessions.Remove(f);
+                long total = Recordings(dir).Sum(f => f.Length);
                 long max = (long)s.MaxSessionsMB * 1024 * 1024;
                 foreach (var f in sessions)
                 {
                     if (total <= max) break;
                     long len = f.Length;
-                    if (Delete(f, "sessions take more than " + s.MaxSessionsMB + " MB")) total -= len;
+                    if (Delete(f, baseDir, chosen, "sessions take more than " + s.MaxSessionsMB + " MB")) total -= len;
                 }
                 if (s.KeepCapturesDays > 0)
-                    foreach (var f in Files(Paths.CapturesIn(baseDir)).Where(f => !skip.Contains(f.FullName) && (now - f.LastWriteTime).TotalDays > s.KeepCapturesDays))
-                        Delete(f, "older than " + s.KeepCapturesDays + " days");
+                    foreach (var f in Recordings(Paths.CapturesIn(baseDir)).Where(f => !skip.Contains(f.FullName) && (now - f.LastWriteTime).TotalDays > s.KeepCapturesDays))
+                        Delete(f, baseDir, chosen, "older than " + s.KeepCapturesDays + " days");
             }
             catch (Exception ex) { Log.Warn("Clean-up of " + baseDir + " failed: " + ex.Message); }
         }
 
-        // Top level only: kept\ is a sibling of sessions\ and captures\, never below them, and is never listed here.
-        static List<FileInfo> Files(string dir)
+        // The recordings directly in dir (kept\ is a sibling of sessions\ and captures\, never below them, and is never
+        // listed here): plain files with the MetricLens head. Other files are left alone and do not count.
+        static List<FileInfo> Recordings(string dir)
         {
-            return Directory.Exists(dir) ? new DirectoryInfo(dir).GetFiles("*.csv", SearchOption.TopDirectoryOnly).ToList() : new List<FileInfo>();
+            if (!Directory.Exists(dir)) return new List<FileInfo>();
+            return new DirectoryInfo(dir).GetFiles("*.csv", SearchOption.TopDirectoryOnly).Where(f => Library.IsRecording(f.FullName)).ToList();
         }
 
-        static bool Delete(FileInfo f, string why)
+        static bool Delete(FileInfo f, string baseDir, bool chosen, string why)
         {
-            try { f.Delete(); Log.Info("Deleted " + f.FullName + " (" + why + ")"); return true; }
+            try
+            {
+                // Checked again right before: the folders may have been swapped for links since the list was made.
+                if (chosen && (Paths.HasLinkInChain(baseDir) || Paths.HasLink(f.DirectoryName)))
+                {
+                    Log.Warn("Not deleted: " + f.FullName + " (the folder is a link to another place now).");
+                    return false;
+                }
+                if (!Paths.IsPlainFile(f.FullName)) return false;
+                f.Delete();
+                Log.Info("Deleted " + f.FullName + " (" + why + ")");
+                return true;
+            }
             catch (Exception ex) { Log.Warn("Could not delete " + f.FullName + ": " + ex.Message); return false; }
         }
     }

@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 
 namespace MetricLens
 {
@@ -68,6 +70,51 @@ namespace MetricLens
                 return false;
             }
             catch { return true; }
+        }
+
+        // HasLink for a recordings folder as a whole: the folder, its sessions\, captures\ and kept\, or any folder above it
+        // (on Linux too, where HasLink looks at one folder only).
+        public static bool HasLinkInChain(string baseDir)
+        {
+            try
+            {
+                foreach (var sub in new[] { SessionsIn(baseDir), CapturesIn(baseDir), KeptIn(baseDir) })
+                    if (HasLink(sub)) return true;
+                for (var d = new DirectoryInfo(baseDir); d != null; d = d.Parent)
+                    if (HasLink(d.FullName)) return true;
+                return false;
+            }
+            catch { return true; }
+        }
+
+        // Whether a file is a plain file: not a symbolic link, junction or other reparse point. Unknown = not plain.
+        public static bool IsPlainFile(string path)
+        {
+            try
+            {
+                var f = new FileInfo(path);
+                return f.Exists && (f.Attributes & FileAttributes.ReparsePoint) == 0 && f.LinkTarget == null;
+            }
+            catch { return false; }
+        }
+
+        // Earlier recordings folders (CollectorSettings.OldRecordingsFolders) that still exist and pass the same checks as a
+        // chosen folder, without links: listed by the viewer and cleaned up by the collector, never written to.
+        public static List<string> OldRecordingsBases(CollectorSettings s)
+        {
+            var list = new List<string>();
+            if (s == null || s.OldRecordingsFolders == null) return list;
+            string inUse = RecordingsBase(s);
+            foreach (var f in s.OldRecordingsFolders)
+            {
+                string why, error;
+                if (string.IsNullOrWhiteSpace(f) || !CollectorSettings.CheckRecordingsFolder(f, out why)) continue;
+                string key = CollectorSettings.FolderKey(f, out error);
+                if (key == null || SameFolder(key, Root) || SameFolder(key, inUse) || list.Any(x => SameFolder(x, key))) continue;
+                if (!Directory.Exists(key) || HasLinkInChain(key)) continue;
+                list.Add(key);
+            }
+            return list;
         }
 
         static string FolderKey(string p)

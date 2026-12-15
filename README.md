@@ -47,6 +47,7 @@ MetricLens looks like RogControl: a dark dotted background, its own title bar, a
 - Network "adapters" that are only filter layers of a real one (Npcap, WFP, QoS, Wi-Fi Direct) are not recorded, and they are hidden in older recordings.
 
 ### 5. Where recordings go and how long they stay
+- The recordings folder can be any new folder outside user profiles, for example `D:\MetricLens`: the collector creates it and lets only administrators change it, because the collector runs with full system rights. A folder in a user profile (Documents, Desktop) is refused, as is an existing folder a user created.
 - On the first start a short **setup** installs what MetricLens needs (the PawnIO driver and the collector service) and asks **where to keep the recordings** and **for how long**. From then on everything is automatic: recording starts with every start of Windows. **Run setup** (Collector in the menu) shows it again.
 - Everyday recordings (sessions) are deleted after 30 days, and benchmark captures after 90 days. Both limits can be changed, and the oldest sessions also go once they take more than 4 GB together.
 - **Keep** (right-click a recording) moves it into a `kept` folder under a name you choose, for example "Before repaste". Kept recordings are never deleted automatically, so you can compare against them months later. **Rename** and **Stop keeping** are on the same menu.

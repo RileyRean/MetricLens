@@ -132,15 +132,23 @@ namespace MetricLens.Data
             try { _w.Flush(); _fs.Dispose(); } catch { }
         }
 
-        // Appends the end line to a file a crash left open, so it is not reported again.
+        // Appends the end line to a file a crash left open, so it is not reported again. Only to a plain file that starts like
+        // a recording: the path comes from state.json and may lie in a folder a user can write to, where it could have been
+        // replaced by a link or by another file, and the collector runs as SYSTEM.
         public static bool MarkUnexpectedEnd(string path, string note)
         {
             try
             {
-                if (!File.Exists(path) || HasEndLine(path)) return false;
+                if (!File.Exists(path) || !Paths.IsPlainFile(path) || HasEndLine(path)) return false;
                 using (var fs = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.Read))
                 {
-                    // A crash can leave half a line (or zero bytes from a cache that never reached the disk): start on a new line.
+                    // Checked through the handle that writes, so the file cannot be swapped in between.
+                    if (!Library.IsRecording(fs))
+                    {
+                        Log.Warn("Not marked: " + path + " is not a MetricLens recording.");
+                        return false;
+                    }
+                    // A crash can leave half a line: start on a new line. (A file the crash left empty has no head and stays as it is.)
                     fs.Seek(0, SeekOrigin.End);
                     var b = Encoding.UTF8.GetBytes("\r\n# end," + Csv.Q(note) + "\r\n");
                     fs.Write(b, 0, b.Length);

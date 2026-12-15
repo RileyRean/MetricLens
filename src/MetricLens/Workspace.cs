@@ -138,10 +138,15 @@ namespace MetricLens.Viewer
 
         public bool Visible(SeriesInfo s) { return !Hidden.Contains(s.Id); }
 
+        // Only the graphs and their legends change: the table, the runs bar and the sensor list stay as they are.
+        public event Action LegendChanged;
+
         public void ToggleHidden(string id)
         {
             if (!Hidden.Remove(id)) Hidden.Add(id);
-            FireRebuild();
+            var h = LegendChanged;
+            if (h != null) h();
+            FireRedraw();
         }
 
         // ---------- quick time ranges ----------
@@ -201,36 +206,47 @@ namespace MetricLens.Viewer
 
         // ---------- runs ----------
 
+        // Files still being read: they count against the four runs and cannot be opened twice.
+        readonly HashSet<string> _opening = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        // Room for more runs, counting the files that are still being read.
+        public int Room { get { return MaxRuns - Runs.Count - _opening.Count; } }
+
         public bool CanAdd(out string why)
         {
-            why = Runs.Count >= MaxRuns ? "Up to " + MaxRuns + " runs can be compared. Remove one first (× next to it)." : "";
+            why = Room <= 0 ? "Up to " + MaxRuns + " runs can be compared. Remove one first (× next to it)." : "";
             return why.Length == 0;
         }
 
         public bool IsOpen(string path)
         {
-            return Runs.Any(r => string.Equals(Path.GetFullPath(r.Rec.Path), Path.GetFullPath(path), StringComparison.OrdinalIgnoreCase));
+            string full = Path.GetFullPath(path);
+            return _opening.Contains(full) || Runs.Any(r => string.Equals(Path.GetFullPath(r.Rec.Path), full, StringComparison.OrdinalIgnoreCase));
         }
 
         public async void OpenFile(string path, bool live = false)
         {
             string why;
-            if (!CanAdd(out why)) { Say(why); return; }
             if (IsOpen(path)) { Say(Path.GetFileName(path) + " is already open."); return; }
+            if (!CanAdd(out why)) { Say(why); return; }
+            string full = Path.GetFullPath(path);
+            _opening.Add(full);
             Say("Opening " + Path.GetFileName(path) + "…");
             try
             {
                 var reader = new RecordingReader(path);
                 await Task.Run(() => reader.ReadMore(!live));
                 if (reader.Rec.Count == 0 && !live) throw new InvalidDataException("No samples with a time this program understands.");
-                AddRun(reader, live);
-                Say(Describe(reader.Rec));
+                _opening.Remove(full);
+                if (AddRun(reader, live)) Say(Describe(reader.Rec));
+                else Say(Path.GetFileName(path) + " was not added: " + MaxRuns + " runs are open already.");
             }
             catch (Exception ex)
             {
                 Log.Warn("Open " + path + ": " + ex);
                 Say("Could not open " + Path.GetFileName(path) + ": " + ex.Message);
             }
+            finally { _opening.Remove(full); }
         }
 
         static string Describe(Recording r)
@@ -240,9 +256,9 @@ namespace MetricLens.Viewer
                 + (r.HasEnd && r.EndNote.StartsWith("unexpected", StringComparison.OrdinalIgnoreCase) ? " It ended unexpectedly (crash or power loss)." : "");
         }
 
-        void AddRun(RecordingReader reader, bool live)
+        bool AddRun(RecordingReader reader, bool live)
         {
-            if (Runs.Count >= MaxRuns) return;
+            if (Runs.Count >= MaxRuns) return false;
             int slot = Enumerable.Range(0, MaxRuns).First(i => Runs.All(r => r.Slot != i));
             var run = new Run { Rec = reader.Rec, Reader = live ? reader : null, Live = live, Slot = slot };
             run.DefaultAnchor();
@@ -256,6 +272,7 @@ namespace MetricLens.Viewer
             FitWindow();
             if (live) FollowEnd();
             FireRebuild();
+            return true;
         }
 
         public void RemoveRun(Run r)
