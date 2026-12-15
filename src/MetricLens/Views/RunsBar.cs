@@ -62,7 +62,12 @@ namespace MetricLens.Viewer
             off.ToolTip = "Moves this run in time (seconds; + = later). Enter applies.";
             var minus = Ui.Tool("", null, "1 second earlier");
             var plus = Ui.Tool("", null, "1 second later");
-            Action<double> set = v => { _ws.SetOffset(r, v); off.Text = v.ToString("0.#", CultureInfo.CurrentCulture); };
+            // Only finite shifts up to MaxOffset: NaN, infinity or huge numbers would blank the graphs and break the time axis.
+            Action<double> set = v =>
+            {
+                if (!_ws.SetOffset(r, v)) _ws.Say("The shift must be a number of seconds from -" + Workspace.MaxOffset.ToString("0", CultureInfo.CurrentCulture) + " to " + Workspace.MaxOffset.ToString("0", CultureInfo.CurrentCulture) + ".");
+                off.Text = r.Offset.ToString("0.#", CultureInfo.CurrentCulture);
+            };
             minus.Click += (s, a) => set(r.Offset - 1);
             plus.Click += (s, a) => set(r.Offset + 1);
             off.KeyDown += (s, a) =>
@@ -70,6 +75,7 @@ namespace MetricLens.Viewer
                 if (a.Key != Key.Enter) return;
                 double v;
                 if (double.TryParse(off.Text, NumberStyles.Float, CultureInfo.CurrentCulture, out v) || double.TryParse(off.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out v)) set(v);
+                else set(double.NaN);
             };
             var controls = new StackPanel { Orientation = Orientation.Horizontal };
             controls.Children.Add(new TextBlock { Text = "0 =", Foreground = Ui.Muted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 6, 0) });

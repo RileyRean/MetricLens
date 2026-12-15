@@ -298,10 +298,15 @@ namespace MetricLens.Viewer
             FireRebuild();
         }
 
-        public void SetOffset(Run r, double offset)
+        // The largest shift of a run, in seconds (about 11 days): larger values only break the time axis.
+        public const double MaxOffset = 1e6;
+
+        public bool SetOffset(Run r, double offset)
         {
+            if (double.IsNaN(offset) || double.IsInfinity(offset) || Math.Abs(offset) > MaxOffset) return false;
             r.Offset = offset;
             FireRedraw();
+            return true;
         }
 
         // ---------- series ----------

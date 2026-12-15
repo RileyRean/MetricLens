@@ -405,17 +405,20 @@ namespace MetricLens.Viewer
         void DrawTimes(DrawingContext dc, double pw, double h)
         {
             double span = _ws.XMax - _ws.XMin;
+            // A window far beyond any recording (or not a number) gets no times: adding the step would not move t.
+            if (!(span > 0) || double.IsInfinity(span) || Math.Abs(_ws.XMin) > 1e12 || Math.Abs(_ws.XMax) > 1e12) return;
             double want = Math.Max(2, pw / 110);
             double step = TimeSteps.FirstOrDefault(s => span / s <= want, TimeSteps[TimeSteps.Length - 1] * Math.Ceiling(span / want / TimeSteps[TimeSteps.Length - 1]));
             var clock = ClockRun();
             double first = Math.Ceiling(_ws.XMin / step) * step;
             double lastRight = double.MinValue;
-            for (double t = first; t <= _ws.XMax + 1e-9; t += step)
+            int ticks = 0;
+            for (double t = first; t <= _ws.XMax + 1e-9 && ticks < 200; t += step, ticks++)
             {
                 double x = Math.Round(X(t)) + 0.5;
                 dc.DrawLine(GridPen, new Point(x, h - Bottom), new Point(x, h - Bottom + 3));
                 string label = clock != null
-                    ? clock.Rec.TimeAt(clock.ToRec(t)).ToString(step < 60 ? "HH:mm:ss" : "HH:mm", CultureInfo.CurrentCulture)
+                    ? ClockTime(clock, t).ToString(step < 60 ? "HH:mm:ss" : "HH:mm", CultureInfo.CurrentCulture)
                     : Ui.Dur(t, step < 1);
                 var ft = Text(label, Ui.Muted);
                 double lx = Math.Max(0, Math.Min(ActualWidth - ft.Width, x - ft.Width / 2));
@@ -423,6 +426,12 @@ namespace MetricLens.Viewer
                 dc.DrawText(ft, new Point(lx, h - Bottom + 3));
                 lastRight = lx + ft.Width;
             }
+        }
+
+        static DateTime ClockTime(Run r, double viewT)
+        {
+            try { return r.Rec.TimeAt(r.ToRec(viewT)); }
+            catch (ArgumentOutOfRangeException) { return r.Rec.Start; }
         }
 
         // With one run aligned at its start, the time axis shows the clock time; otherwise time from the anchor.
