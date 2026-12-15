@@ -7,7 +7,7 @@ using MetricLens.Data;
 namespace MetricLens.Collector
 {
     // Deletes old sessions (older than KeepSessionsDays, then the oldest while all sessions take more than MaxSessionsMB)
-    // and, when KeepCapturesDays is set, old captures. Files being written are never deleted, and neither is anything in
+    // and captures (older than KeepCapturesDays when it is set, then the oldest while they take more than MaxCapturesMB). Files being written are never deleted, and neither is anything in
     // kept\ (only the files directly in sessions\ and captures\ are looked at).
     // Works on the recordings folder in use, on the data folder when another folder is chosen, and on the earlier folders
     // (Paths.OldRecordingsBases), so recordings made there before a change do not pile up forever.
@@ -43,24 +43,32 @@ namespace MetricLens.Collector
                     if (Directory.Exists(baseDir)) Log.Warn("Clean-up of " + baseDir + " skipped: " + unsafeWhy);
                     return;
                 }
-                string dir = Paths.SessionsIn(baseDir);
-                var all = Recordings(dir);
-                var sessions = all.Where(f => !skip.Contains(f.FullName)).OrderBy(f => f.LastWriteTime).ToList();
-                foreach (var f in sessions.Where(f => (now - f.LastWriteTime).TotalDays > s.KeepSessionsDays).ToList())
-                    if (Delete(f, baseDir, chosen, "older than " + s.KeepSessionsDays + " days")) sessions.Remove(f);
-                long total = Recordings(dir).Sum(f => f.Length);
-                long max = (long)s.MaxSessionsMB * 1024 * 1024;
-                foreach (var f in sessions)
-                {
-                    if (total <= max) break;
-                    long len = f.Length;
-                    if (Delete(f, baseDir, chosen, "sessions take more than " + s.MaxSessionsMB + " MB")) total -= len;
-                }
-                if (s.KeepCapturesDays > 0)
-                    foreach (var f in Recordings(Paths.CapturesIn(baseDir)).Where(f => !skip.Contains(f.FullName) && (now - f.LastWriteTime).TotalDays > s.KeepCapturesDays))
-                        Delete(f, baseDir, chosen, "older than " + s.KeepCapturesDays + " days");
+                Trim(Paths.SessionsIn(baseDir), baseDir, chosen, skip, now, s.KeepSessionsDays, s.MaxSessionsMB, "sessions");
+                Trim(Paths.CapturesIn(baseDir), baseDir, chosen, skip, now, s.KeepCapturesDays, s.MaxCapturesMB, "captures");
             }
             catch (Exception ex) { Log.Warn("Clean-up of " + baseDir + " failed: " + ex.Message); }
+        }
+
+        // Deletes the recordings in dir older than keepDays (0: no age limit), then the oldest while they all take more than
+        // maxMB. Files in skip (being written) are never deleted, but their size counts.
+        static void Trim(string dir, string baseDir, bool chosen, HashSet<string> skip, DateTime now, int keepDays, int maxMB, string what)
+        {
+            var all = Recordings(dir);
+            long total = all.Sum(f => f.Length);
+            var files = all.Where(f => !skip.Contains(f.FullName)).OrderBy(f => f.LastWriteTime).ToList();
+            if (keepDays > 0)
+                foreach (var f in files.Where(f => (now - f.LastWriteTime).TotalDays > keepDays).ToList())
+                {
+                    long len = f.Length;
+                    if (Delete(f, baseDir, chosen, "older than " + keepDays + " days")) { files.Remove(f); total -= len; }
+                }
+            long max = (long)maxMB * 1024 * 1024;
+            foreach (var f in files)
+            {
+                if (total <= max) break;
+                long len = f.Length;
+                if (Delete(f, baseDir, chosen, what + " take more than " + maxMB + " MB")) total -= len;
+            }
         }
 
         // The recordings directly in dir (kept\ is a sibling of sessions\ and captures\, never below them, and is never

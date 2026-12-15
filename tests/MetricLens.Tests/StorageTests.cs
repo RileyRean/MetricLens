@@ -363,6 +363,31 @@ namespace MetricLens.Tests
         }
 
         [Fact]
+        public void CapturesAreCappedBySizeOldestFirst()
+        {
+            var now = new DateTime(2026, 12, 14, 12, 0, 0);
+            var s = new CollectorSettings { KeepCapturesDays = 0, MaxCapturesMB = 1 };
+            Func<string, string, int, string> big = (dir, name, days) =>
+            {
+                string p = Write(dir, name, "capture", "x");
+                File.AppendAllText(p, "# pad," + new string('x', 400 * 1024) + "\r\n");
+                Age(p, now, days);
+                return p;
+            };
+            string oldest = big(Paths.Captures, "a", 30), older = big(Paths.Captures, "b", 20), newer = big(Paths.Captures, "c", 10);
+            string active = big(Paths.Captures, "d", 40);
+            string kept = big(Paths.KeptIn(Paths.Root), "e", 50);
+            Retention.Run(s, new[] { active }, now, Paths.Root);
+            // 4 x 400 KB: the two oldest that are not being written go, until 1 MB is left.
+            Assert.False(File.Exists(oldest));
+            Assert.False(File.Exists(older));
+            Assert.True(File.Exists(newer));
+            Assert.True(File.Exists(active));
+            Assert.True(File.Exists(kept));
+            Assert.Equal(2048, new CollectorSettings().MaxCapturesMB);
+        }
+
+        [Fact]
         public void LinksInTheChosenFolderAreNotFollowed()
         {
             var now = new DateTime(2026, 12, 14, 12, 0, 0);
