@@ -134,15 +134,18 @@ namespace MetricLens
             | FileSystemRights.WriteAttributes | FileSystemRights.WriteExtendedAttributes;
         const int GenericWriteOrAll = 0x40000000 | 0x10000000;
 
-        // A real folder (not a link), owned by Administrators or SYSTEM, that gives nobody else the right to change it.
-        // top: the recordings folder itself must also not inherit anything from the drive.
+        // A real folder (not a link) that gives nobody but Administrators, SYSTEM and TrustedInstaller the right to change
+        // it. top: the recordings folder itself must also be owned by Administrators or SYSTEM and not inherit anything
+        // from the drive.
         static string Guarded(DirectoryInfo d, bool top)
         {
             const string foreign = " already exists and was not made by MetricLens. Choose another drive, or delete or rename that folder first.";
             if ((d.Attributes & FileAttributes.ReparsePoint) != 0) return d.FullName + " is a link to another place.";
             var sec = d.GetAccessControl(AccessControlSections.Owner | AccessControlSections.Access);
+            // The owner matters for the recordings folder itself. Inside it only administrators can create anything, so a
+            // subfolder's owner may also be the administrator's own account (a Windows policy decides which).
             var owner = sec.GetOwner(typeof(SecurityIdentifier)) as SecurityIdentifier;
-            if (!Trusted(owner)) return d.FullName + foreign;
+            if (top && !Trusted(owner)) return d.FullName + foreign;
             if (top && !sec.AreAccessRulesProtected) return d.FullName + foreign;
             foreach (FileSystemAccessRule r in sec.GetAccessRules(true, true, typeof(SecurityIdentifier)))
             {

@@ -606,6 +606,13 @@ namespace MetricLens.Viewer
                 CheckFolder();
                 bool running = await System.Threading.Tasks.Task.Run(() => ServiceControl.State() == "running");
                 _status.Text = "Saved. The collector uses the new settings within a poll" + (running ? "." : " once it runs.");
+                // Moving deletes the originals: only from a folder no user can change (the standard one, or one
+                // MetricLens made); recordings in any other folder stay there and are still listed.
+                if (move && !Paths.SameFolder(oldBase, Paths.Root) && RecordingsFolder.Check(oldBase) != null)
+                {
+                    move = false;
+                    _status.Text += " The recordings in " + oldBase + " stay there (that folder is not protected) and are still listed.";
+                }
                 if (move)
                 {
                     // The files the collector is writing stay where they are; it starts new ones in the new folder.

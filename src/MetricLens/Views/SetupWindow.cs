@@ -156,7 +156,9 @@ namespace MetricLens.Viewer
                 _s.KeepSessionsDays = sessions;
                 _s.KeepCapturesDays = captures;
                 _s.Save();
-                if (changed && _moveOld.IsChecked == true && Directory.Exists(oldBase))
+                // Moving deletes the originals: only from a folder no user can change (see SettingsPage.Save).
+                bool safeToMove = Paths.SameFolder(oldBase, Paths.Root) || RecordingsFolder.Check(oldBase) == null;
+                if (changed && _moveOld.IsChecked == true && Directory.Exists(oldBase) && safeToMove)
                 {
                     _status.Text = "Moving the recordings to " + newBase + "…";
                     var st = CollectorState.Load();
