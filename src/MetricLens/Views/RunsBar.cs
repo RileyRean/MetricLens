@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
@@ -12,18 +13,28 @@ namespace MetricLens.Viewer
     public sealed class RunsBar : StackPanel
     {
         readonly Workspace _ws;
+        // The line under each live run's name, whose length grows while the collector writes.
+        readonly List<Tuple<Run, System.Windows.Documents.Run>> _liveInfo = new List<Tuple<Run, System.Windows.Documents.Run>>();
 
         public RunsBar(Workspace ws)
         {
             _ws = ws;
             Margin = new Thickness(14, 12, 14, 0);
             ws.Rebuild += Fill;
+            ws.Redraw += () => { foreach (var x in _liveInfo) { string t = Info(x.Item1); if (x.Item2.Text != t) x.Item2.Text = t; } };
             Fill();
+        }
+
+        static string Info(Run r)
+        {
+            bool crashed = r.Rec.HasEnd && r.Rec.EndNote.StartsWith("unexpected", StringComparison.OrdinalIgnoreCase);
+            return "   " + r.Rec.Format + " · " + Ui.Dur(r.Rec.Duration) + (r.Live ? " · live" : "") + (crashed ? " · ended unexpectedly" : "");
         }
 
         void Fill()
         {
             Children.Clear();
+            _liveInfo.Clear();
             if (_ws.Runs.Count == 0) { Visibility = Visibility.Collapsed; return; }
             Visibility = Visibility.Visible;
             var list = new StackPanel();
@@ -92,10 +103,9 @@ namespace MetricLens.Viewer
             var name = new TextBlock { TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center, ToolTip = r.Rec.Path };
             name.Inlines.Add(new System.Windows.Documents.Run(r.Letter + "   ") { FontWeight = FontWeights.Bold });
             name.Inlines.Add(new System.Windows.Documents.Run(r.Rec.Title) { FontWeight = FontWeights.SemiBold });
-            name.Inlines.Add(new System.Windows.Documents.Run("   " + r.Rec.Format + " · " + Ui.Dur(r.Rec.Duration) + (r.Live ? " · live" : "") + (crashed ? " · ended unexpectedly" : ""))
-            {
-                Foreground = crashed ? Ui.Warn : Ui.Muted, FontSize = 11
-            });
+            var info = new System.Windows.Documents.Run(Info(r)) { Foreground = crashed ? Ui.Warn : Ui.Muted, FontSize = 11 };
+            name.Inlines.Add(info);
+            if (r.Live) _liveInfo.Add(Tuple.Create(r, info));
             row.Children.Add(name);
             return row;
         }

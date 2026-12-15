@@ -22,6 +22,9 @@ namespace MetricLens.Viewer
         public double Anchor;
         public string AnchorText = "Start of the recording";
         public double Offset;
+        // Live runs: the markers shown in the runs bar and the graphs' top bar, and failed reads in a row.
+        public int MarkersSeen;
+        public int ReadErrors;
 
         public string Letter { get { return ((char)('A' + Slot)).ToString(); } }
         public double ToView(double recT) { return recT - Anchor + Offset; }
@@ -265,7 +268,7 @@ namespace MetricLens.Viewer
         {
             if (Runs.Count >= MaxRuns) return false;
             int slot = Enumerable.Range(0, MaxRuns).First(i => Runs.All(r => r.Slot != i));
-            var run = new Run { Rec = reader.Rec, Reader = live ? reader : null, Live = live, Slot = slot };
+            var run = new Run { Rec = reader.Rec, Reader = live ? reader : null, Live = live, Slot = slot, MarkersSeen = reader.Rec.Markers.Count };
             run.DefaultAnchor();
             Runs.Add(run);
             Runs.Sort((a, b) => a.Slot.CompareTo(b.Slot));
@@ -547,6 +550,9 @@ namespace MetricLens.Viewer
             XMax = hi; XMin = hi - span;
         }
 
+        // Failed reads in a row after which a live run stops following its file (it was deleted or cannot be read).
+        const int MaxReadErrors = 5;
+
         // Reads the lines the collector added since the last second. Only a few lines, so it runs on the UI thread,
         // which also keeps the lists from changing while a chart draws them.
         void LiveTick()
@@ -558,13 +564,31 @@ namespace MetricLens.Viewer
                 double lo, oldEnd;
                 DataRange(out lo, out oldEnd);
                 bool atEnd = Follow || XMax >= oldEnd - 0.5;
-                bool changed = false;
+                bool changed = false, rebuild = false;
                 foreach (var r in live)
                 {
-                    if (r.Reader.ReadMore()) changed = true;
+                    try
+                    {
+                        if (r.Reader.ReadMore()) changed = true;
+                        r.ReadErrors = 0;
+                    }
+                    catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                    {
+                        if (++r.ReadErrors == 1) Log.Warn("Live update of " + r.Rec.Path + ": " + ex.Message);
+                        if (r.ReadErrors < MaxReadErrors) continue;
+                        r.Live = false;
+                        rebuild = true;
+                        Log.Warn("Stopped following " + r.Rec.Path + " after " + MaxReadErrors + " failed reads.");
+                        Say("Run " + r.Letter + " is no longer live: its file cannot be read (" + ex.Message + ").");
+                        continue;
+                    }
                     // The collector closed the file (a new session started, or it stopped): no longer live.
-                    if (r.Rec.HasEnd) { r.Live = false; changed = true; }
+                    if (r.Rec.HasEnd) { r.Live = false; changed = rebuild = true; }
+                    // New events (a benchmark started or ended): the runs bar lists them as anchors, and the
+                    // Benchmark range may now exist.
+                    if (r.Rec.Markers.Count != r.MarkersSeen) { r.MarkersSeen = r.Rec.Markers.Count; rebuild = true; }
                 }
+                if (rebuild && !changed) { FireRebuild(); return; }
                 if (!changed) return;
                 if (atEnd)
                 {
@@ -574,7 +598,7 @@ namespace MetricLens.Viewer
                     XMax = hi; XMin = hi - span;
                     Follow = true;
                 }
-                FireRedraw();
+                if (rebuild) FireRebuild(); else FireRedraw();
             }
             catch (Exception ex) { Log.Warn("Live update: " + ex.Message); }
         }
