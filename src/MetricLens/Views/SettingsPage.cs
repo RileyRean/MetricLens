@@ -630,8 +630,14 @@ namespace MetricLens.Viewer
                     // another drive.
                     _owner.Workspace.BeginBusy("moving the recordings to " + newBase);
                     Tuple<int, string> r;
-                    try { r = await System.Threading.Tasks.Task.Run(() => { string e; int n = Library.MoveAll(oldBase, newBase, skip, out e); return Tuple.Create(n, e); }); }
-                    finally { _owner.Workspace.EndBusy(); }
+                    var pairs = new List<KeyValuePair<string, string>>();
+                    try { r = await System.Threading.Tasks.Task.Run(() => { string e; int n = Library.MoveAll(oldBase, newBase, skip, out e, pairs); return Tuple.Create(n, e); }); }
+                    finally
+                    {
+                        // Open runs follow their files, so they are not opened twice and a delete finds them.
+                        foreach (var kv in pairs) _owner.Workspace.Moved(kv.Key, kv.Value);
+                        _owner.Workspace.EndBusy();
+                    }
                     int moved = r.Item1;
                     error = r.Item2;
                     _status.Text = _status.Text.Replace(" Moving the recordings…", "");

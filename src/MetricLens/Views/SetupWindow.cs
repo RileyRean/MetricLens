@@ -165,7 +165,9 @@ namespace MetricLens.Viewer
                     var st = CollectorState.Load();
                     var skip = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                     if (st != null && st.IsAlive()) { skip.Add(st.SessionPath ?? ""); skip.Add(st.CapturePath ?? ""); }
-                    var moved = await Task.Run(() => { string e; int n = Library.MoveAll(oldBase, newBase, skip, out e); return Tuple.Create(n, e); });
+                    var pairs = new List<KeyValuePair<string, string>>();
+                    var moved = await Task.Run(() => { string e; int n = Library.MoveAll(oldBase, newBase, skip, out e, pairs); return Tuple.Create(n, e); });
+                    foreach (var kv in pairs) _main.Workspace.Moved(kv.Key, kv.Value);
                     _status.Text = "Moved " + moved.Item1 + " recordings." + (string.IsNullOrEmpty(moved.Item2) ? "" : " " + moved.Item2);
                 }
 
@@ -204,9 +206,9 @@ namespace MetricLens.Viewer
                     }
                     _status.Text = "Installing the collector service…";
                     // A service created by an earlier attempt that did not start is started, not created again.
-                    string before = await Task.Run(() => ServiceControl.State());
-                    bool exists = before != "not installed" && before != "unknown";
-                    string r = await Task.Run(() => exists ? ServiceControl.Start() : ServiceControl.Install());
+                    // A service of this copy is started; one that runs another copy (an older one, perhaps from a folder that
+                    // was not safe) is installed again from here.
+                    string r = await Task.Run(() => ServiceControl.InstallOrStart());
                     string after = await Task.Run(() => ServiceControl.State());
                     // Install and Start report in words: success is their "starting" text or a service that runs.
                     bool ok = after == "running" || after == "starting" || r.StartsWith("The collector is starting", StringComparison.Ordinal);

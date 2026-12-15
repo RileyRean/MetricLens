@@ -20,7 +20,14 @@ namespace MetricLens.Viewer
             base.OnStartup(e);
             Log.Init(Paths.ViewerLog);
             bool first;
-            _instance = new Mutex(true, InstanceName, out first);
+            try { _instance = new Mutex(true, InstanceName, out first); }
+            catch (Exception ex) when (ex is UnauthorizedAccessException || ex is WaitHandleCannotBeOpenedException)
+            {
+                // Another account's MetricLens in this Windows session holds the name.
+                MessageBox.Show("MetricLens is already running in this Windows session (as another user).", "MetricLens", MessageBoxButton.OK, MessageBoxImage.Information);
+                Shutdown();
+                return;
+            }
             if (!first)
             {
                 _instance.Dispose();

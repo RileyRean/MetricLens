@@ -28,10 +28,6 @@ namespace MetricLens
             return sid != null && (sid.Equals(Sids.Admins) || sid.Equals(Sids.LocalSystem) || sid.Equals(Sids.TrustedInstaller));
         }
 
-        static bool Trusted(SecurityIdentifier sid, SecurityIdentifier also)
-        {
-            return Trusted(sid) || (also != null && also.Equals(sid));
-        }
 
         // Rights that let someone change an item, what is in it, or who may do so: write data / add file, append data /
         // add folder, write extended attributes, delete child, write attributes, delete, write DACL, write owner, and the
@@ -42,11 +38,7 @@ namespace MetricLens
 
         // The allowed entry that gives someone other than Administrators, SYSTEM and TrustedInstaller one of these rights,
         // as text, or null. selfOnly: only entries that apply to the item itself (not the inherit-only ones for new items).
-        public static string Untrusted(RawAcl acl, int rights, bool selfOnly) { return Untrusted(acl, rights, selfOnly, null); }
-
-        // also: one more account that counts as trusted (the administrator running the viewer: Windows often makes the
-        // account that copied a program into Program Files its owner, with full control).
-        public static string Untrusted(RawAcl acl, int rights, bool selfOnly, SecurityIdentifier also)
+        public static string Untrusted(RawAcl acl, int rights, bool selfOnly)
         {
             if (acl == null) return "it has no access list (everyone may change it)";
             foreach (GenericAce ace in acl)
@@ -56,7 +48,7 @@ namespace MetricLens
                 var q = ace as QualifiedAce;
                 if (q == null) return "it has an access entry of an unknown kind";
                 if (q.AceQualifier != AceQualifier.AccessAllowed) continue;
-                if (Trusted(q.SecurityIdentifier, also)) continue;
+                if (Trusted(q.SecurityIdentifier)) continue;
                 // CREATOR OWNER only matters in entries passed on to new items, which only the others can create here.
                 if (inheritOnly && q.SecurityIdentifier.Equals(Sids.CreatorOwner)) continue;
                 if ((q.AccessMask & rights) != 0) return Name(q.SecurityIdentifier) + " may change it";
@@ -169,30 +161,44 @@ namespace MetricLens
             finally { Marshal.FreeHGlobal(o); Marshal.FreeHGlobal(d); }
         }
 
-        // Why someone other than Administrators, SYSTEM, TrustedInstaller (and also) could change this folder or the files in it,
-        // or null: it is a real folder (not a link), owned by one of them, and nobody else may write, delete, rename or
-        // change permissions in it. parentToo: also nobody else may rename or delete it through the folder above (for
-        // program folders: a renamed folder can be replaced by another one).
-        public static string WhoMayChange(string folder, bool parentToo, SecurityIdentifier also)
+        // Why someone other than Administrators, SYSTEM and TrustedInstaller could change a program folder, or null:
+        //   - the folder, every folder and file in it: real items (no links), owned by one of them, nobody else may change;
+        //   - every folder above it up to the drive: owned by one of them, nobody else may rename or delete it or what is
+        //     in it (a renamed folder above could be replaced by one with other programs in it).
+        // The signed-in administrator's own account does not count: programs of that account that run without
+        // administrator rights could then change what runs as SYSTEM.
+        public static string WhoMayChange(string folder)
         {
             string full = Path.GetFullPath(folder).TrimEnd('\\');
-            using (var h = Open(full, false))
+            string why = Item(full, Changing, false, true);
+            if (why != null) return why;
+            // Recursion does not enter links; a link itself is refused by Item.
+            foreach (var entry in Directory.EnumerateFileSystemEntries(full, "*", SearchOption.AllDirectories))
             {
-                if (h == null) return full + " does not exist";
-                if (IsLink(h)) return full + " is a link to another place";
-                var sd = Read(h);
-                if (!Trusted(sd.Owner, also)) return full + " belongs to " + Name(sd.Owner);
-                string who = Untrusted(sd.DiscretionaryAcl, Changing, false, also);
-                if (who != null) return full + ": " + who;
+                why = Item(entry, Changing, false, false);
+                if (why != null) return why;
             }
-            if (!parentToo) return null;
-            string parent = Path.GetDirectoryName(full);
-            if (string.IsNullOrEmpty(parent)) return null;
-            using (var h = Open(parent, false))
+            for (string up = Path.GetDirectoryName(full); !string.IsNullOrEmpty(up); up = Path.GetDirectoryName(up))
             {
-                if (h == null) return null;
-                string who = Untrusted(Read(h).DiscretionaryAcl, ParentTakeover, true, also);
-                return who != null ? parent + ": " + who : null;
+                why = Item(up, ParentTakeover | 0x10000, true, true);
+                if (why != null) return why;
+            }
+            return null;
+        }
+
+        // Why someone other than Administrators, SYSTEM and TrustedInstaller could change this one item, or null.
+        public static string ItemProblem(string path) { return Item(path, Changing, false, true); }
+
+        static string Item(string path, int rights, bool selfOnly, bool mustExist)
+        {
+            using (var h = Open(path, false))
+            {
+                if (h == null) return mustExist ? path + " does not exist" : null;
+                if (IsLink(h)) return path + " is a link to another place";
+                var sd = Read(h);
+                if (!Trusted(sd.Owner)) return path + " belongs to " + Name(sd.Owner);
+                string who = Untrusted(sd.DiscretionaryAcl, rights, selfOnly);
+                return who != null ? path + ": " + who : null;
             }
         }
 

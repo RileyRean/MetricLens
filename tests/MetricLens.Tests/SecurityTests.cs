@@ -55,7 +55,7 @@ namespace MetricLens.Tests
             if (!OperatingSystem.IsWindows()) return;
             Assert.Null(DataFolder.Secure());
             Assert.True(Directory.Exists(Paths.Commands));
-            Assert.Null(WinAcl.WhoMayChange(_dir, false, null));
+            Assert.Null(WinAcl.ItemProblem(_dir));
             using (var h = WinAcl.Open(_dir, false))
             {
                 var sd = WinAcl.Read(h);
@@ -100,7 +100,16 @@ namespace MetricLens.Tests
             if (linked) Assert.False(Directory.Exists(link) || File.Exists(link));
             Assert.True(File.Exists(Path.Combine(_other, "keep.txt")));
             // Made by this administrator: locked, or moved aside when Windows made the account (not the group) its owner.
-            Assert.True(!Directory.Exists(open) || WinAcl.WhoMayChange(open, false, null) == null);
+            Assert.True(!Directory.Exists(open) || WinAcl.ItemProblem(open) == null);
+        }
+
+        [Fact]
+        public void ProgramFolderInAUserProfileIsRefused()
+        {
+            if (!OperatingSystem.IsWindows()) return;
+            // The temporary folder lies in the user's profile, which that user owns and may change.
+            Directory.CreateDirectory(_other);
+            Assert.NotNull(WinAcl.WhoMayChange(_other));
         }
 
         [Fact]
@@ -119,9 +128,9 @@ namespace MetricLens.Tests
             Assert.Null(WinAcl.Untrusted(root, WinAcl.ParentTakeover, true));
             // A drive that gives everyone full control: refused.
             Assert.NotNull(WinAcl.Untrusted(Acl(Ace(new SecurityIdentifier(WellKnownSidType.WorldSid, null), FullControl, AceFlags.ContainerInherit | AceFlags.ObjectInherit)), WinAcl.ParentTakeover, true));
-            // The administrator's own account counts when it is passed as trusted.
+            // The administrator's own account is not trusted: its programs without administrator rights have it too.
             var me = WindowsIdentity.GetCurrent().User;
-            Assert.Null(WinAcl.Untrusted(Acl(Ace(me, FullControl, AceFlags.None)), WinAcl.Changing, false, me));
+            Assert.NotNull(WinAcl.Untrusted(Acl(Ace(me, FullControl, AceFlags.None)), WinAcl.Changing, false));
         }
 
         [System.Runtime.Versioning.SupportedOSPlatform("windows")]

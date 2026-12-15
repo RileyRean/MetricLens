@@ -248,7 +248,7 @@ namespace MetricLens.Viewer
         {
             var r = RunOf(oldPath);
             if (r == null || string.IsNullOrEmpty(newPath) || SamePath(oldPath, newPath)) return;
-            r.Rec.Path = newPath;
+            if (r.Reader != null) r.Reader.MovedTo(newPath); else r.Rec.Path = newPath;
             FireRebuild();
         }
 
@@ -262,7 +262,17 @@ namespace MetricLens.Viewer
         public string Busy { get; private set; }
         int _busy;
         public void BeginBusy(string what) { _busy++; Busy = what; }
-        public void EndBusy() { if (--_busy <= 0) { _busy = 0; Busy = null; } }
+        public void EndBusy()
+        {
+            if (--_busy > 0) return;
+            _busy = 0;
+            Busy = null;
+            var h = Idle;
+            if (h != null) h();
+        }
+
+        // The busy work ended (the window closes then if that was asked for meanwhile).
+        public event Action Idle;
 
         public async void OpenFile(string path, bool live = false)
         {

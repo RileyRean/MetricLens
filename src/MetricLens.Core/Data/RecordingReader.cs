@@ -17,7 +17,7 @@ namespace MetricLens.Data
         enum Fmt { Unknown, MetricLens, RogControl, HWiNFO, Generic }
 
         public readonly Recording Rec = new Recording();
-        readonly string _path;
+        string _path;
         long _pos;
         Encoding _enc;
         bool _headerDone, _magic;
@@ -61,6 +61,13 @@ namespace MetricLens.Data
 
         // Reads the lines added since the last call. Returns true when samples or events were added.
         // final: also read a last line without a line break (a finished file); otherwise it waits for the rest of it.
+        // The file was moved (kept, renamed): later reads follow it.
+        public void MovedTo(string path)
+        {
+            _path = path;
+            Rec.Path = path;
+        }
+
         public bool ReadMore(bool final = false)
         {
             int before = Rec.Count, markers = Rec.Markers.Count;

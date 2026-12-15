@@ -44,6 +44,8 @@ namespace MetricLens.Viewer
         public string Status = "Not checked yet.";
         public UpdateRelease Latest;
         public event Action Changed;
+        // What the viewer is busy with (moving recordings), or null: the update waits for it, it would be cut short.
+        public Func<string> Busy;
 
         public Updater(ViewerSettings s)
         {
@@ -235,6 +237,8 @@ namespace MetricLens.Viewer
                 if (File.Exists(FailNote)) File.Delete(FailNote);
                 string cmd = Path.Combine(work, "update.cmd");
                 File.WriteAllLines(cmd, UpdateRelease.Script(src, dst, Path.Combine(dst, "MetricLens.exe"), Environment.ProcessId, ServiceControl.Name, restart, Backup, FailNote), new UTF8Encoding(false));
+                string busy = Busy != null ? Busy() : null;
+                if (busy != null) { Set("Update not installed: MetricLens is " + busy + ". Install it when that has finished."); return false; }
                 Process.Start(new ProcessStartInfo("cmd.exe", "/c \"\"" + cmd + "\"\"") { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = work });
                 Log.Info("Installing " + info.Tag + ": the viewer exits, the collector service is stopped" + (restart ? " and started again" : "") + "; the old version is kept in " + Backup);
                 Set("Installing " + info.Tag + ": MetricLens restarts now.");

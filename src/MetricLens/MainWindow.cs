@@ -193,12 +193,15 @@ namespace MetricLens.Viewer
                 if (Workspace.Runs.Count > runs && _page != "Compare") ShowPage("Compare");
                 runs = Workspace.Runs.Count;
             };
+            bool closeWhenIdle = false;
+            Workspace.Idle += () => { if (closeWhenIdle) Dispatcher.BeginInvoke(new Action(Close)); };
             Closing += (s, a) =>
             {
                 // Moving or keeping recordings runs on a worker: closing now would cut a copy to another drive short.
                 if (Workspace.Busy != null)
                 {
                     a.Cancel = true;
+                    closeWhenIdle = true;
                     Workspace.Say("MetricLens closes once it has finished " + Workspace.Busy + ". Please wait.");
                     return;
                 }
@@ -317,6 +320,8 @@ namespace MetricLens.Viewer
                 "Update MetricLens", MessageBoxButton.YesNo, MessageBoxImage.Question);
             if (r != MessageBoxResult.Yes) return;
             Workspace.Say("Downloading the update…");
+            // Checked again right before MetricLens closes for the update: a move may have started during the download.
+            Updater.Busy = () => Workspace.Busy;
             if (await Updater.InstallAsync()) Application.Current.Shutdown();
             else Workspace.Say(Updater.Status);
         }
