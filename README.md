@@ -30,7 +30,7 @@ MetricLens looks like RogControl: a dark dotted background, its own title bar, a
 ### 3. Opens logs again and compares them
 - Open up to **four runs** at once (A, B, C, D): double-click a recording, select several (Ctrl+click) and press **Compare**, use **Open** in the toolbar, or drop files on the window. Right-click a benchmark capture for **Compare with the previous run** of the same benchmark.
 - The **Recordings** page lists everything under day headings (Today, Yesterday, ...), with the recordings you keep at the top.
-- Each run has an **anchor**, the moment that counts as time 0. A capture starts at its benchmark start, so two Time Spy runs line up even if they were recorded weeks apart. Any event in the file can be the anchor, and **Shift** moves a run by seconds for fine alignment.
+- Each run has an **anchor**, the moment that counts as time 0. A capture starts at its benchmark start, so two Time Spy runs line up even if they were recorded weeks apart. Any event in the file can be the anchor, and **Shift** moves a run by seconds for fine alignment (up to a million seconds either way).
 - **Side by side**: one graph per run, stacked, on the same scales. **Overlay**: all runs in one graph, told apart by line style (A solid, B dashed, C dotted, D dash-dot).
 - **Point at any graph** and the cursor moves in every graph and every run at the same time. A box next to the cursor shows that graph's sensors for every run. The table on the right (**At the cursor**) has one line per sensor: a column per run, and a column per run B to D with its difference to A (▲ higher, ▼ lower). **Click** pins the cursor, the **arrow keys** move it one sample at a time, and **Esc** or a right click frees it.
 - **Visible range** switches the table to **Min / Avg / Max** per sensor, with a row per run and a "B vs A" row of differences (the average also in percent). It covers exactly the time shown in the graphs.
@@ -48,7 +48,7 @@ MetricLens looks like RogControl: a dark dotted background, its own title bar, a
 
 ### 5. Where recordings go and how long they stay
 - Recordings go to the standard folder or to a `MetricLens` folder at the top of another local drive (for example `D:\MetricLens`), chosen from a list of your drives. MetricLens creates that folder locked, so only administrators can change it: the collector runs with full system rights, and no other program may slip other files into its way. An existing folder that MetricLens did not make is refused.
-- On the first start a short **setup** installs what MetricLens needs (the PawnIO driver and the collector service) and asks **where to keep the recordings** and **for how long**. From then on everything is automatic: recording starts with every start of Windows. **Run setup** (Collector in the menu) shows it again.
+- On the first start a short **setup** installs what MetricLens needs (the PawnIO driver and the collector service) and asks **where to keep the recordings** and **for how long**. From then on everything is automatic: recording starts with every start of Windows. **Run setup** (Collector in the menu) shows it again. If something cannot be installed, the setup stays open and says what failed.
 - Everyday recordings (sessions) are deleted after 30 days, and benchmark captures after 90 days. Both limits can be changed, and the oldest sessions also go once they take more than 4 GB together.
 - **Keep** (right-click a recording) moves it into a `kept` folder under a name you choose, for example "Before repaste". Kept recordings are never deleted automatically, so you can compare against them months later. **Rename** and **Stop keeping** are on the same menu.
 
@@ -73,7 +73,7 @@ Recordings are plain CSV and also open in Excel.
 ## Install
 1. Download `MetricLens.zip` from the Releases page and unzip it to **`C:\Program Files\MetricLens`**. The service runs with full system rights, so keep its program files where only administrators can change them. The viewer warns you when it is in a user folder.
 2. Start `MetricLens.exe`. The setup installs PawnIO and the collector service and asks where to keep the recordings. The collector starts right away and with every start of Windows after that.
-3. Use the PC or run a benchmark. Captures appear under **Recordings**, and **Live** follows the current session.
+3. Use the PC or run a benchmark. Captures appear under **Recordings**, and **Live** follows the current session. Starting MetricLens a second time brings the open window to the front.
 
 To try the collector without installing the service, run `MetricLens.Collector.exe` in an administrator terminal. It collects until you press Ctrl+C.
 
