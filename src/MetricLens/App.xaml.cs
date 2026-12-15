@@ -1,5 +1,8 @@
 using System;
+using System.Diagnostics;
 using System.Linq;
+using System.Runtime.InteropServices;
+using System.Threading;
 using System.Windows;
 using System.Windows.Threading;
 
@@ -7,10 +10,29 @@ namespace MetricLens.Viewer
 {
     public partial class App : Application
     {
+        // One viewer per Windows sign-in: two would overwrite each other's viewer.json (it is per user, so the name is
+        // in the session's Local\ namespace; a Global\ name could be taken first by another user to keep it from starting).
+        const string InstanceName = "Local\\MetricLensViewer";
+        static Mutex _instance;
+
         protected override void OnStartup(StartupEventArgs e)
         {
             base.OnStartup(e);
             Log.Init(Paths.ViewerLog);
+            bool first;
+            _instance = new Mutex(true, InstanceName, out first);
+            if (!first)
+            {
+                _instance.Dispose();
+                _instance = null;
+                Log.Info("MetricLens is already running: showing its window instead of starting again.");
+                bool shown = ShowRunning();
+                bool files = e.Args.Any(a => !a.StartsWith("-"));
+                if (!shown || files)
+                    MessageBox.Show("MetricLens is already running." + (files ? " Drop the files on its window to open them there." : ""), "MetricLens", MessageBoxButton.OK, MessageBoxImage.Information);
+                Shutdown();
+                return;
+            }
             DispatcherUnhandledException += OnUiError;
             AppDomain.CurrentDomain.UnhandledException += (s, a) => Log.Error("Unhandled: " + a.ExceptionObject);
             var w = new MainWindow();
@@ -19,6 +41,43 @@ namespace MetricLens.Viewer
             foreach (var f in e.Args.Where(a => !a.StartsWith("-")).Take(4)) w.Workspace.OpenFile(f);
             // First start, or something MetricLens needs is missing (PawnIO, the collector service): the setup window.
             w.Dispatcher.BeginInvoke(new Action(() => { if (SetupWindow.Needed(w.Workspace.S)) new SetupWindow(w).ShowDialog(); }), DispatcherPriority.ApplicationIdle);
+        }
+
+        protected override void OnExit(ExitEventArgs e)
+        {
+            if (_instance != null)
+            {
+                try { _instance.ReleaseMutex(); } catch (ApplicationException) { }
+                _instance.Dispose();
+                _instance = null;
+            }
+            base.OnExit(e);
+        }
+
+        [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hWnd);
+        [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+        [DllImport("user32.dll")] static extern bool IsIconic(IntPtr hWnd);
+        const int SwRestore = 9;
+
+        // Brings the other MetricLens window of this sign-in to the front. False when it has no window (yet).
+        static bool ShowRunning()
+        {
+            try
+            {
+                using (var me = Process.GetCurrentProcess())
+                    foreach (var p in Process.GetProcessesByName(me.ProcessName))
+                        using (p)
+                        {
+                            if (p.Id == me.Id || p.SessionId != me.SessionId) continue;
+                            IntPtr h = p.MainWindowHandle;
+                            if (h == IntPtr.Zero) continue;
+                            if (IsIconic(h)) ShowWindow(h, SwRestore);
+                            SetForegroundWindow(h);
+                            return true;
+                        }
+            }
+            catch (Exception ex) { Log.Warn("Could not show the running MetricLens: " + ex.Message); }
+            return false;
         }
 
         // Runs winget off the UI thread and reports in the status line (and to done, for the Settings window).
