@@ -229,8 +229,40 @@ namespace MetricLens.Viewer
         public bool IsOpen(string path)
         {
             string full = Path.GetFullPath(path);
-            return _opening.Contains(full) || Runs.Any(r => string.Equals(Path.GetFullPath(r.Rec.Path), full, StringComparison.OrdinalIgnoreCase));
+            return _opening.Contains(full) || RunOf(path) != null;
         }
+
+        static bool SamePath(string a, string b)
+        {
+            if (string.IsNullOrEmpty(a) || string.IsNullOrEmpty(b)) return false;
+            try { return string.Equals(Path.GetFullPath(a), Path.GetFullPath(b), StringComparison.OrdinalIgnoreCase); }
+            catch (Exception) { return string.Equals(a, b, StringComparison.OrdinalIgnoreCase); }
+        }
+
+        // The open run of a file, or null.
+        public Run RunOf(string path) { return Runs.FirstOrDefault(r => SamePath(r.Rec.Path, path)); }
+
+        // A recording was moved (kept, renamed, put back): its open run follows it, so it is not opened twice and a
+        // delete of the new file finds it.
+        public void Moved(string oldPath, string newPath)
+        {
+            var r = RunOf(oldPath);
+            if (r == null || string.IsNullOrEmpty(newPath) || SamePath(oldPath, newPath)) return;
+            r.Rec.Path = newPath;
+            FireRebuild();
+        }
+
+        // Whether the collector is writing this file now (its session or its capture): such a file opens live.
+        public static bool BeingWritten(CollectorState st, string path)
+        {
+            return st != null && st.IsAlive() && (SamePath(st.SessionPath, path) || SamePath(st.CapturePath, path));
+        }
+
+        // Work that must not be cut off by closing the window (moving recordings): the window stays open until it ends.
+        public string Busy { get; private set; }
+        int _busy;
+        public void BeginBusy(string what) { _busy++; Busy = what; }
+        public void EndBusy() { if (--_busy <= 0) { _busy = 0; Busy = null; } }
 
         public async void OpenFile(string path, bool live = false)
         {

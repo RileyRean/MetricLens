@@ -57,6 +57,16 @@ namespace MetricLens.Viewer
             refresh.Click += (s, a) => FillLibrary();
             _library.MouseDoubleClick += (s, a) => AddSelected();
             _library.KeyDown += (s, a) => { if (a.Key == Key.Enter) AddSelected(); else if (a.Key == Key.Delete) DeleteSelected(); };
+            // One right-click menu for the list, filled for the recording under the pointer when it opens (building one
+            // per recording, each looking for its previous run, made long lists slow to show).
+            _library.ContextMenu = new ContextMenu();
+            _library.ContextMenuOpening += (s, a) =>
+            {
+                var li = ItemUnder(a.OriginalSource as DependencyObject);
+                var it = li != null ? li.DataContext as LibraryItem : null;
+                if (it == null) { a.Handled = true; return; }
+                FillMenu(_library.ContextMenu, it);
+            };
             var top = Ui.Row("Show", _filter);
             var bottom = Ui.Stack(Ui.Buttons(add, del, folder, refresh), _libStatus);
             var dock = new DockPanel();
@@ -145,15 +155,21 @@ namespace MetricLens.Viewer
             t.Inlines.Add(new System.Windows.Documents.LineBreak());
             string kind = it.Kind == "capture" ? (it.Kept && it.Benchmark.Length > 0 ? it.Benchmark + " capture" : "capture") : "session";
             t.Inlines.Add(new System.Windows.Documents.Run(kind + " · " + it.Describe()) { Foreground = it.Crashed ? Ui.Warn : it.Active ? Ui.Good : Ui.Muted, FontSize = 11 });
-            var li = new ListBoxItem { Content = t, Tag = it.Path, ToolTip = it.Path + (it.EndNote.Length > 0 ? "\n" + it.EndNote : "") };
-            li.ContextMenu = Menu(it);
+            var li = new ListBoxItem { Content = t, Tag = it.Path, DataContext = it, ToolTip = it.Path + (it.EndNote.Length > 0 ? "\n" + it.EndNote : "") };
             _library.Items.Add(li);
             if (selected.Contains(it.Path)) li.IsSelected = true;
         }
 
-        ContextMenu Menu(LibraryItem it)
+        static ListBoxItem ItemUnder(DependencyObject d)
         {
-            var m = new ContextMenu();
+            while (d != null && !(d is ListBoxItem))
+                d = d is System.Windows.Media.Visual || d is System.Windows.Media.Media3D.Visual3D ? System.Windows.Media.VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d);
+            return d as ListBoxItem;
+        }
+
+        void FillMenu(ContextMenu m, LibraryItem it)
+        {
+            m.Items.Clear();
             Action<string, Action> add = (text, act) => { var mi = new MenuItem { Header = text }; mi.Click += (s, a) => act(); m.Items.Add(mi); };
             add("Compare", AddSelected);
             // The run of the same benchmark just before this one; if this is the oldest, the newest other one.
@@ -164,7 +180,9 @@ namespace MetricLens.Viewer
                 {
                     var paths = new[] { other.Path, it.Path }.Where(p => !_ws.IsOpen(p)).ToList();
                     if (paths.Count > _ws.Room) { _ws.Say("Remove a run first: " + Workspace.MaxRuns + " can be compared."); return; }
-                    foreach (var p in paths) _ws.OpenFile(p);
+                    // A file the collector is still writing opens live (read as it grows, never as finished).
+                    var st = CollectorState.Load();
+                    foreach (var p in paths) _ws.OpenFile(p, Workspace.BeingWritten(st, p));
                     _toCompare();
                 });
             m.Items.Add(new Separator());
@@ -185,7 +203,6 @@ namespace MetricLens.Viewer
                 var sel = SelectedPaths();
                 Delete(sel.Contains(it.Path) ? sel : new List<string> { it.Path });
             });
-            return m;
         }
 
         void KeepItem(LibraryItem it)
@@ -204,12 +221,20 @@ namespace MetricLens.Viewer
             string session = alive ? st.SessionPath : "", capture = alive ? st.CapturePath : "";
             string baseDir = Paths.RecordingsBase(CollectorSettings.Load());
             _ws.Say("Keeping " + it.Title + "…");
-            var r = await System.Threading.Tasks.Task.Run(() =>
+            // Closing the window while a large file is copied to another drive would leave half a copy.
+            _ws.BeginBusy("keeping " + it.Title);
+            Tuple<bool, string, string> r;
+            try
             {
-                string newPath, error;
-                bool ok = Library.Keep(it.Path, name, baseDir, session, capture, out newPath, out error);
-                return Tuple.Create(ok, newPath, error);
-            });
+                r = await System.Threading.Tasks.Task.Run(() =>
+                {
+                    string newPath, error;
+                    bool ok = Library.Keep(it.Path, name, baseDir, session, capture, out newPath, out error);
+                    return Tuple.Create(ok, newPath, error);
+                });
+            }
+            finally { _ws.EndBusy(); }
+            if (r.Item1) _ws.Moved(it.Path, r.Item2);
             _ws.Say(r.Item1 ? "Kept as '" + Path.GetFileNameWithoutExtension(r.Item2) + "'. It is never deleted automatically." : "Not kept: " + r.Item3);
             FillLibrary();
         }
@@ -220,6 +245,7 @@ namespace MetricLens.Viewer
             if (string.IsNullOrWhiteSpace(name)) return;
             string newPath, error;
             if (!Library.Rename(it.Path, name, out newPath, out error)) _ws.Say("Not renamed: " + error);
+            else _ws.Moved(it.Path, newPath);
             FillLibrary();
         }
 
@@ -227,7 +253,10 @@ namespace MetricLens.Viewer
         {
             string newPath, error;
             if (Library.Unkeep(it.Path, Paths.RecordingsBase(CollectorSettings.Load()), out newPath, out error))
+            {
+                _ws.Moved(it.Path, newPath);
                 _ws.Say("No longer kept: it is deleted with the other recordings once it is old.");
+            }
             else _ws.Say("Not changed: " + error);
             FillLibrary();
         }
@@ -240,11 +269,8 @@ namespace MetricLens.Viewer
             var st = CollectorState.Load();
             int room = _ws.Room;
             if (paths.Count > room) _ws.Say("Up to " + Workspace.MaxRuns + " runs can be compared; opening the first " + Math.Max(0, room) + ".");
-            foreach (var path in paths.Take(Math.Max(0, room)))
-            {
-                bool live = st != null && st.IsAlive() && string.Equals(st.SessionPath, path, StringComparison.OrdinalIgnoreCase);
-                _ws.OpenFile(path, live);
-            }
+            // The collector's session or capture opens live: read as it grows, never as a finished file.
+            foreach (var path in paths.Take(Math.Max(0, room))) _ws.OpenFile(path, Workspace.BeingWritten(st, path));
             if (paths.Count > 0 && room > 0) _toCompare();
         }
 
@@ -269,10 +295,11 @@ namespace MetricLens.Viewer
             string error = "";
             foreach (var path in doomed)
             {
-                var open = _ws.Runs.FirstOrDefault(r => string.Equals(r.Rec.Path, path, StringComparison.OrdinalIgnoreCase));
-                if (open != null) _ws.RemoveRun(open);
                 try { File.Delete(path); done++; }
-                catch (Exception ex) { error = ex.Message; }
+                catch (Exception ex) { error = ex.Message; continue; }
+                // Its run goes too (found by full path, also after it was kept or renamed).
+                var open = _ws.RunOf(path);
+                if (open != null) _ws.RemoveRun(open);
             }
             _ws.Say("Deleted " + done + (done == 1 ? " recording" : " recordings") + "." + (error.Length > 0 ? " Some could not be deleted: " + error : "")
                 + (doomed.Count < paths.Count ? " The file being written was left." : ""));
