@@ -132,6 +132,7 @@ namespace MetricLens.Viewer
             _go.IsEnabled = false;
             _later.IsEnabled = false;
             _running = true;
+            _status.ClearValue(TextBlock.ForegroundProperty);
             try
             {
                 string folder = _drive.Value;
@@ -168,13 +169,26 @@ namespace MetricLens.Viewer
                     _status.Text = "Moved " + moved.Item1 + " recordings." + (string.IsNullOrEmpty(moved.Item2) ? "" : " " + moved.Item2);
                 }
 
+                // What did not work: the window stays open with it, and the setup counts as done only without it.
+                var failed = new List<string>();
                 if (_pawn.IsChecked == true && _pawn.IsEnabled)
                 {
                     _status.Text = "Installing PawnIO with winget… (this can take a minute)";
                     string msg = "";
                     bool ok = await Task.Run(() => PawnIo.Install(out msg));
                     _status.Text = msg;
-                    if (!ok) { MessageBox.Show(this, msg, "PawnIO driver", MessageBoxButton.OK, MessageBoxImage.Warning); }
+                    if (ok)
+                    {
+                        // Done: a second "Set up" after another step failed does not install it again.
+                        _pawn.IsEnabled = false;
+                        _pawnState.Text = "Installed.";
+                        _pawnState.Foreground = Ui.Good;
+                    }
+                    else
+                    {
+                        failed.Add("PawnIO: " + msg);
+                        MessageBox.Show(this, msg, "PawnIO driver", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    }
                 }
                 if (_service.IsChecked == true && _service.IsEnabled)
                 {
@@ -188,8 +202,28 @@ namespace MetricLens.Viewer
                         return;
                     }
                     _status.Text = "Installing the collector service…";
-                    string r = await Task.Run(() => ServiceControl.Install());
+                    // A service created by an earlier attempt that did not start is started, not created again.
+                    string before = await Task.Run(() => ServiceControl.State());
+                    bool exists = before != "not installed" && before != "unknown";
+                    string r = await Task.Run(() => exists ? ServiceControl.Start() : ServiceControl.Install());
+                    string after = await Task.Run(() => ServiceControl.State());
+                    // Install and Start report in words: success is their "starting" text or a service that runs.
+                    bool ok = after == "running" || after == "starting" || r.StartsWith("The collector is starting", StringComparison.Ordinal);
                     _status.Text = r;
+                    if (after != "not installed" && after != "unknown")
+                    {
+                        _serviceState.Text = "Installed (" + after + ").";
+                        _serviceState.Foreground = ok ? Ui.Good : Ui.Warn;
+                    }
+                    if (ok) _service.IsEnabled = false;
+                    else failed.Add("Collector service: " + r);
+                }
+                if (failed.Count > 0)
+                {
+                    _status.Text = string.Join("\n", failed) + "\nFix this and press Set up again, or Not now.";
+                    _status.Foreground = Ui.Bad;
+                    _go.IsEnabled = _later.IsEnabled = true;
+                    return;
                 }
                 _main.Workspace.S.SetupDone = true;
                 _main.Workspace.S.SetupDismissed = false;
