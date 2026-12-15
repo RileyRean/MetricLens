@@ -124,11 +124,13 @@ namespace MetricLens.Tests
             Assert.Null(WinAcl.Untrusted(Acl(Ace(me, FullControl, AceFlags.None)), WinAcl.Changing, false, me));
         }
 
+        [System.Runtime.Versioning.SupportedOSPlatform("windows")]
         static CommonAce Ace(SecurityIdentifier sid, int mask, AceFlags flags)
         {
             return new CommonAce(flags, AceQualifier.AccessAllowed, mask, sid, false, null);
         }
 
+        [System.Runtime.Versioning.SupportedOSPlatform("windows")]
         static RawAcl Acl(params CommonAce[] aces)
         {
             var acl = new RawAcl(GenericAcl.AclRevision, aces.Length);

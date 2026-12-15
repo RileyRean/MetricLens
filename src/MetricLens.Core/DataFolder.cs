@@ -1,13 +1,14 @@
 using System;
 using System.IO;
 using System.Linq;
+using Microsoft.Win32.SafeHandles;
 
 namespace MetricLens
 {
     // The data folder (%ProgramData%\MetricLens): settings, state, commands, log and the default recordings. The SYSTEM
     // service creates, replaces and deletes files there, so only Administrators and SYSTEM may change anything in it;
     // users may read. ProgramData lets every user create folders, so a folder of that name that somebody else made first
-    // (or a link put there) is moved aside, never used.
+    // is taken over and checked, and a link put there is moved aside.
     public static class DataFolder
     {
         // Creates the folder locked when it is missing (the elevated viewer calls this before it writes there). Does not
@@ -36,13 +37,12 @@ namespace MetricLens
                 string root = Path.GetFullPath(Paths.Root).TrimEnd('\\');
                 // Logged once the folder is locked: the log lives in it and would create it with ProgramData's permissions.
                 string moved = null;
-                var h = WinAcl.Open(root, true);
-                if (h != null && (WinAcl.IsLink(h) || !WinAcl.Trusted(WinAcl.Read(h).Owner)))
-                {
-                    h.Dispose();
-                    h = null;
-                    moved = MoveAside(root);
-                }
+                SafeFileHandle h = null;
+                // A folder somebody else made is taken over (owner Administrators, locked) when SYSTEM may still do that,
+                // and what is inside is checked; a link, or a folder that shuts SYSTEM out, is moved aside.
+                try { h = WinAcl.Open(root, true); }
+                catch (IOException) { moved = MoveAside(root); }
+                if (h != null && WinAcl.IsLink(h)) { h.Dispose(); h = null; moved = MoveAside(root); }
                 if (h == null)
                 {
                     new DirectoryInfo(root).Create(WinAcl.Locked(true));
@@ -56,10 +56,12 @@ namespace MetricLens
                 bool wasOpen;
                 using (h)
                 {
-                    wasOpen = !WinAcl.Protected(WinAcl.Read(h)) || WinAcl.Untrusted(WinAcl.Read(h).DiscretionaryAcl, WinAcl.Changing, false) != null;
+                    var sd = WinAcl.Read(h);
+                    wasOpen = !WinAcl.Trusted(sd.Owner) || !WinAcl.Protected(sd) || WinAcl.Untrusted(sd.DiscretionaryAcl, WinAcl.Changing, false) != null;
                     WinAcl.Write(h, WinAcl.Locked(true));
                 }
-                if (moved != null) Log.Warn("Moved " + root + " to " + moved + ": it was not made by MetricLens.");
+                if (moved != null) Log.Warn("Moved " + root + " to " + moved + ": it was a link or not accessible to the collector.");
+                if (wasOpen) Log.Warn("Locked " + root + ": other users could change it; checking what is in it.");
 
                 foreach (var entry in Directory.EnumerateFileSystemEntries(root).ToList())
                     Clean(entry, wasOpen, true);
@@ -69,47 +71,75 @@ namespace MetricLens
             catch (Exception ex) { return "The data folder " + Paths.Root + " could not be made safe: " + ex.Message; }
         }
 
-        // An item of the data folder (deep: one level further for folders): a link is removed (only the link), a file or
-        // folder that belongs to someone else is removed or moved aside, a folder others may change is locked and its
-        // contents checked. open: the data folder itself was open to users, so everything in it is checked.
+        // An item of the data folder (deep: one level further for folders). A link is removed (only the link, never what
+        // it points to), and so is a second name of a file (a hard link). An item another account owns or may change is
+        // locked (owner Administrators); a file that cannot be locked is removed, a folder moved aside. open: the folder
+        // it is in was open to users, so a folder's contents are checked too.
         static void Clean(string path, bool open, bool deep)
         {
             string name = Path.GetFileName(path);
             if (name.IndexOf(".untrusted-", StringComparison.OrdinalIgnoreCase) >= 0) return;
-            bool isDir, link, ownerOk, others;
+            bool isDir, link, fix;
             using (var h = WinAcl.Open(path, false))
             {
                 if (h == null) return;
                 var attr = WinAcl.Attributes(h);
                 isDir = (attr & FileAttributes.Directory) != 0;
                 link = (attr & FileAttributes.ReparsePoint) != 0;
+                if (!isDir && !link && WinAcl.NameCount(h) > 1)
+                {
+                    h.Dispose();
+                    RemoveName(path);
+                    return;
+                }
                 var sd = WinAcl.Read(h);
-                ownerOk = WinAcl.Trusted(sd.Owner);
-                others = WinAcl.Untrusted(sd.DiscretionaryAcl, WinAcl.Changing, false) != null;
+                fix = !WinAcl.Trusted(sd.Owner) || WinAcl.Untrusted(sd.DiscretionaryAcl, WinAcl.Changing, false) != null;
             }
             if (link)
             {
-                // Deletes the link itself, never what it points to.
                 if (isDir) Directory.Delete(path, false); else File.Delete(path);
                 Log.Warn("Removed the link " + path + " from the data folder.");
                 return;
             }
             if (!isDir)
             {
-                if (ownerOk && !others) return;
-                File.SetAttributes(path, FileAttributes.Normal);
-                File.Delete(path);
-                Log.Warn("Removed " + path + ": it was not made by MetricLens.");
+                if (fix && !TryLock(path, false)) RemoveName(path);
                 return;
             }
-            if (!ownerOk) { Log.Warn("Moved " + path + " to " + MoveAside(path) + ": it was not made by MetricLens."); return; }
-            if (others)
+            if (fix)
             {
-                using (var h = WinAcl.Open(path, true)) if (h != null) WinAcl.Write(h, WinAcl.Locked(true));
+                if (!TryLock(path, true)) { Log.Warn("Moved " + path + " to " + MoveAside(path) + ": the collector cannot lock it."); return; }
                 open = true;
             }
             if (open && deep)
                 foreach (var entry in Directory.EnumerateFileSystemEntries(path).ToList()) Clean(entry, true, false);
+        }
+
+        static bool TryLock(string path, bool dir)
+        {
+            try
+            {
+                using (var h = WinAcl.Open(path, true))
+                {
+                    if (h == null || WinAcl.IsLink(h)) return false;
+                    if (dir) WinAcl.Write(h, WinAcl.Locked(true)); else WinAcl.Write(h, WinAcl.LockedFile(true));
+                    return true;
+                }
+            }
+            catch { return false; }
+        }
+
+        // Deletes a file name; if that fails (read-only), renames it aside. Never changes the file itself: with a hard link
+        // that would change the other file.
+        static void RemoveName(string path)
+        {
+            try { File.Delete(path); Log.Warn("Removed " + path + " from the data folder: it was not made by MetricLens."); }
+            catch
+            {
+                string aside = path + ".untrusted-" + DateTime.Now.ToString("yyyyMMdd-HHmmss");
+                File.Move(path, aside);
+                Log.Warn("Moved " + path + " to " + aside + ": it was not made by MetricLens.");
+            }
         }
 
         // Renames the folder (or the link) to <name>.untrusted-<time>: never used again, left for an administrator.

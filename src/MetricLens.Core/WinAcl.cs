@@ -83,6 +83,18 @@ namespace MetricLens
             return sec;
         }
 
+        // The same for a file (no inheritance).
+        public static FileSecurity LockedFile(bool users)
+        {
+            var sec = new FileSecurity();
+            sec.SetAccessRuleProtection(true, false);
+            sec.AddAccessRule(new FileSystemAccessRule(Sids.LocalSystem, FileSystemRights.FullControl, AccessControlType.Allow));
+            sec.AddAccessRule(new FileSystemAccessRule(Sids.Admins, FileSystemRights.FullControl, AccessControlType.Allow));
+            if (users) sec.AddAccessRule(new FileSystemAccessRule(Sids.Users, FileSystemRights.ReadAndExecute, AccessControlType.Allow));
+            sec.SetOwner(Sids.Admins);
+            return sec;
+        }
+
         // ---------- through a handle ----------
 
         const uint ReadControl = 0x20000, WriteDac = 0x40000, WriteOwner = 0x80000, ReadAttributes = 0x80;
@@ -113,6 +125,14 @@ namespace MetricLens
 
         public static bool IsLink(SafeFileHandle h) { return (Attributes(h) & FileAttributes.ReparsePoint) != 0; }
 
+        // How many names the file has (more than 1: a hard link, which may be another file somewhere else).
+        public static int NameCount(SafeFileHandle h)
+        {
+            ByHandleInfo info;
+            if (!GetFileInformationByHandle(h, out info)) throw new IOException("The file information could not be read (Windows error " + Marshal.GetLastWin32Error() + ").");
+            return (int)info.Links;
+        }
+
         // Owner and access list (Owner, DiscretionaryAcl, ControlFlags).
         public static RawSecurityDescriptor Read(SafeFileHandle h)
         {
@@ -131,7 +151,7 @@ namespace MetricLens
         public static bool Protected(RawSecurityDescriptor sd) { return (sd.ControlFlags & ControlFlags.DiscretionaryAclProtected) != 0; }
 
         // Sets owner and access list (not inherited from above) of the item the handle is open on.
-        public static void Write(SafeFileHandle h, DirectorySecurity sec)
+        public static void Write(SafeFileHandle h, ObjectSecurity sec)
         {
             var sd = new RawSecurityDescriptor(sec.GetSecurityDescriptorBinaryForm(), 0);
             var ownerBytes = new byte[sd.Owner.BinaryLength];
