@@ -137,6 +137,8 @@ namespace MetricLens.Viewer
         public readonly HashSet<string> Hidden = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         public bool Visible(SeriesInfo s) { return !Hidden.Contains(s.Id); }
+        // Changes whenever Hidden changes, so the charts know their lines and y scale are out of date.
+        public int HiddenVersion;
 
         // Only the graphs and their legends change: the table, the runs bar and the sensor list stay as they are.
         public event Action LegendChanged;
@@ -144,6 +146,7 @@ namespace MetricLens.Viewer
         public void ToggleHidden(string id)
         {
             if (!Hidden.Remove(id)) Hidden.Add(id);
+            HiddenVersion++;
             var h = LegendChanged;
             if (h != null) h();
             FireRedraw();
@@ -189,8 +192,10 @@ namespace MetricLens.Viewer
 
         // Runs or series changed: charts and tables are built again.
         public event Action Rebuild;
-        // The window, the cursor or the data changed: everything is drawn again.
+        // The window or the data changed: everything is drawn again.
         public event Action Redraw;
+        // Only the cursor, the pin or the dragged range changed: the charts draw just their cursor layer.
+        public event Action CursorChanged;
         public event Action<string> Message;
 
         readonly DispatcherTimer _live = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
@@ -432,52 +437,66 @@ namespace MetricLens.Viewer
 
         public void ZoomTo(double a, double b)
         {
+            SetWindow(a, b);
+            FireRedraw();
+        }
+
+        void SetWindow(double a, double b)
+        {
             if (b < a) { var t = a; a = b; b = t; }
             if (b - a < 2) { double c = (a + b) / 2; a = c - 1; b = c + 1; }
             XMin = a; XMax = b;
             Follow = false;
-            FireRedraw();
         }
 
-        public void Zoom(double center, double factor)
+        // Zooms by factor around center. cursor, when given, says where the (unpinned) cursor is once the window
+        // changed, so the wheel draws once instead of once for the zoom and once for the cursor.
+        public void Zoom(double center, double factor, Func<double> cursor = null)
         {
             double lo, hi;
             DataRange(out lo, out hi);
             double a = center - (center - XMin) * factor, b = center + (XMax - center) * factor;
             double span = hi - lo;
             if (b - a > span * 1.5) { a = lo - span * 0.25; b = hi + span * 0.25; }
-            ZoomTo(a, b);
+            SetWindow(a, b);
             if (XMax >= hi) Follow = true;
+            if (cursor != null && !Pinned) Cursor = cursor();
+            FireRedraw();
         }
 
         public void Pan(double seconds)
+        {
+            MoveWindow(seconds);
+            FireRedraw();
+        }
+
+        void MoveWindow(double seconds)
         {
             XMin += seconds; XMax += seconds;
             double lo, hi;
             DataRange(out lo, out hi);
             Follow = XMax >= hi;
-            FireRedraw();
         }
 
         public void SetCursor(double? t)
         {
-            if (Pinned) return;
+            if (Pinned || Cursor == t) return;
             Cursor = t;
-            FireRedraw();
+            FireCursor();
         }
 
         public void Pin(double t)
         {
             Pinned = true;
             Cursor = t;
-            FireRedraw();
+            FireCursor();
         }
 
         public void Unpin()
         {
             Pinned = false;
             Cursor = null;
-            FireRedraw();
+            FireCursor();
         }
 
         // Moves a pinned cursor by one sample of the first run (arrow keys).
@@ -488,8 +507,8 @@ namespace MetricLens.Viewer
             double step = r.Rec.TypicalStep();
             Cursor = Cursor.Value + dir * step;
             Pinned = true;
-            if (Cursor < XMin || Cursor > XMax) Pan(dir * (XMax - XMin) / 4);
-            FireRedraw();
+            if (Cursor < XMin || Cursor > XMax) { MoveWindow(dir * (XMax - XMin) / 4); FireRedraw(); }
+            else FireCursor();
         }
 
         public void SetHighlight(string id)
@@ -568,5 +587,6 @@ namespace MetricLens.Viewer
 
         public void FireRebuild() { var h = Rebuild; if (h != null) h(); FireRedraw(); }
         public void FireRedraw() { var h = Redraw; if (h != null) h(); }
+        public void FireCursor() { var h = CursorChanged; if (h != null) h(); }
     }
 }

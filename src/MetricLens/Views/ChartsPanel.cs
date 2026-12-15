@@ -31,9 +31,21 @@ namespace MetricLens.Viewer
             Margin = new Thickness(14, 12, 14, 12);
             ws.Rebuild += Build;
             ws.LegendChanged += Build;
-            ws.Redraw += () => { foreach (var c in _charts) c.InvalidateVisual(); };
+            ws.Redraw += () => { foreach (var c in _charts) c.Invalidate(true); };
+            ws.CursorChanged += () => { foreach (var c in _charts) c.Invalidate(false); };
+            // Charts out of view skip their redraws; scrolling them into view draws them.
+            Loaded += (s, a) =>
+            {
+                if (_scroll != null) return;
+                DependencyObject p = VisualTreeHelper.GetParent(this);
+                while (p != null && !(p is ScrollViewer)) p = VisualTreeHelper.GetParent(p);
+                _scroll = p as ScrollViewer;
+                if (_scroll != null) _scroll.ScrollChanged += (o, e) => { foreach (var c in _charts) c.RefreshIfInView(); };
+            };
             Build();
         }
+
+        ScrollViewer _scroll;
 
         void Build()
         {
@@ -209,6 +221,9 @@ namespace MetricLens.Viewer
         {
             double w = ActualWidth, h = ActualHeight;
             if (w < 10 || h < 10) return "Nothing to save.";
+            // Graphs scrolled out of view skipped their last redraws: draw them now.
+            foreach (var c in _charts) c.RefreshAll();
+            UpdateLayout();
             const double scale = 2;
             var rtb = new RenderTargetBitmap((int)(w * scale), (int)(h * scale), 96 * scale, 96 * scale, PixelFormats.Pbgra32);
             var dv = new DrawingVisual();

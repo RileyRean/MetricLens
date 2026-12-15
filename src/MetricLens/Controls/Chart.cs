@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using MetricLens.Data;
@@ -17,6 +18,11 @@ namespace MetricLens.Viewer
     // Mouse: point = cursor in every chart, with a tooltip of every run's values in the chart under the pointer;
     // wheel = zoom in or out at the pointer (Shift + wheel scrolls the page); click = pin the cursor (right click or Esc
     // frees it); drag = zoom to the dragged range; right drag = move in time; double click = show everything.
+    //
+    // Two layers: the chart itself (grid, times, markers, lines) and a light layer on top (cursor line, dots, tooltip,
+    // dragged range), so moving the mouse redraws only the light layer. The y scale and the line geometries are worked
+    // out again only when the window, the size, the data, a run's alignment or the hidden lines change. A chart scrolled
+    // out of view is drawn when it comes into view again.
     public sealed class Chart : FrameworkElement
     {
         static readonly Brush Grid = Ui.Br("#34353C");
@@ -39,6 +45,20 @@ namespace MetricLens.Viewer
         bool _selecting, _panning, _down, _hovered;
         double _panLast;
 
+        readonly Layer _layer;
+        // Redraws skipped while the chart was out of view.
+        bool _linesStale, _layerStale;
+        ScrollViewer _scroll;
+
+        // What the y scale and the lines were worked out for (window, size, hidden lines, each run's samples and alignment).
+        readonly List<double> _key = new List<double>(), _keyNow = new List<double>();
+        bool _scaled, _hasData;
+        double _ymin, _ymax, _ystep;
+        // The lines for _key, each with its series and dash (the run's line style in the overlay, else none); built
+        // when the chart is drawn after the key changed.
+        readonly List<Tuple<SeriesInfo, StreamGeometry, double[]>> _geos = new List<Tuple<SeriesInfo, StreamGeometry, double[]>>();
+        bool _geosValid;
+
         public Chart(Workspace ws, Group g, Run only, double height)
         {
             _ws = ws;
@@ -48,6 +68,79 @@ namespace MetricLens.Viewer
             ClipToBounds = true;
             Cursor = Cursors.Cross;
             Focusable = true;
+            _layer = new Layer(this) { IsHitTestVisible = false };
+            AddVisualChild(_layer);
+            // Shown again (another page, a fold opened): draw what was skipped meanwhile.
+            IsVisibleChanged += (s, a) => { if (IsVisible) RefreshIfInView(); };
+        }
+
+        // The light layer: cursor, dots, tooltip and the dragged range.
+        sealed class Layer : FrameworkElement
+        {
+            readonly Chart _c;
+            public Layer(Chart c) { _c = c; }
+            protected override void OnRender(DrawingContext dc) { _c.RenderLayer(dc); }
+        }
+
+        protected override int VisualChildrenCount { get { return 1; } }
+
+        protected override Visual GetVisualChild(int index)
+        {
+            if (index != 0) throw new ArgumentOutOfRangeException("index");
+            return _layer;
+        }
+
+        protected override Size MeasureOverride(Size availableSize)
+        {
+            _layer.Measure(availableSize);
+            return new Size(0, 0);
+        }
+
+        protected override Size ArrangeOverride(Size finalSize)
+        {
+            _layer.Arrange(new Rect(finalSize));
+            return finalSize;
+        }
+
+        // Called by the charts panel: lines = the window or the data changed (else only the cursor or the dragged range).
+        public void Invalidate(bool lines)
+        {
+            if (lines) _linesStale = true;
+            _layerStale = true;
+            RefreshIfInView();
+        }
+
+        // Draws what was skipped while out of view, if the chart is in view now (also called when the page scrolls).
+        public void RefreshIfInView()
+        {
+            if ((!_linesStale && !_layerStale) || !InView()) return;
+            if (_linesStale) InvalidateVisual();
+            if (_layerStale) _layer.InvalidateVisual();
+        }
+
+        // Draws what was skipped, in view or not (before the graphs are saved as a picture).
+        public void RefreshAll()
+        {
+            if (_linesStale) InvalidateVisual();
+            if (_layerStale) _layer.InvalidateVisual();
+        }
+
+        bool InView()
+        {
+            if (!IsVisible) return false;
+            if (_scroll == null)
+            {
+                DependencyObject p = VisualTreeHelper.GetParent(this);
+                while (p != null && !(p is ScrollViewer)) p = VisualTreeHelper.GetParent(p);
+                _scroll = p as ScrollViewer;
+                if (_scroll == null) return true;
+            }
+            try
+            {
+                var r = TransformToAncestor(_scroll).TransformBounds(new Rect(RenderSize));
+                return r.IntersectsWith(new Rect(0, 0, _scroll.ActualWidth, _scroll.ActualHeight));
+            }
+            catch (InvalidOperationException) { return true; }
         }
 
         static Pen Frozen(Pen p) { p.Freeze(); return p; }
@@ -63,14 +156,25 @@ namespace MetricLens.Viewer
 
         IEnumerable<Run> DrawRuns { get { return _only != null ? new[] { _only } : (IEnumerable<Run>)_ws.Runs; } }
 
-        protected override void OnRender(DrawingContext dc)
-        {
-            double w = ActualWidth, h = ActualHeight;
-            double pw = w - Left - Right, ph = h - Top - Bottom;
-            dc.DrawRectangle(Brushes.Transparent, null, new Rect(0, 0, w, h));
-            if (pw < 20 || ph < 20 || _ws.XMax <= _ws.XMin) return;
+        double PlotHeight { get { return ActualHeight - Top - Bottom; } }
+        double Y(double v) { return Top + PlotHeight - (v - _ymin) / (_ymax - _ymin) * PlotHeight; }
 
-            // y range over every run of the group in the window (also the runs of other lanes).
+        bool CanDraw { get { return ActualWidth - Left - Right >= 20 && PlotHeight >= 20 && _ws.XMax > _ws.XMin; } }
+
+        // The y scale over every run of the group in the window (also the runs of other lanes), worked out again only
+        // when the window, the size, the hidden lines or a run's samples or alignment changed. False: no data to show.
+        bool Scale()
+        {
+            _keyNow.Clear();
+            _keyNow.Add(_ws.XMin); _keyNow.Add(_ws.XMax); _keyNow.Add(ActualWidth); _keyNow.Add(ActualHeight); _keyNow.Add(_ws.HiddenVersion);
+            foreach (var r in _ws.Runs) { _keyNow.Add(r.Slot); _keyNow.Add(r.Rec.Count); _keyNow.Add(r.Anchor); _keyNow.Add(r.Offset); }
+            if (_scaled && SameKey()) return _hasData;
+            _key.Clear();
+            _key.AddRange(_keyNow);
+            _scaled = true;
+            _geosValid = false;
+            _geos.Clear();
+
             double lo = double.MaxValue, hi = double.MinValue;
             foreach (var r in _ws.Runs)
             {
@@ -90,14 +194,8 @@ namespace MetricLens.Viewer
                     }
                 }
             }
-            DrawTimes(dc, pw, h);
-            if (lo == double.MaxValue)
-            {
-                var t = Text(_only != null && _only.Rec.Series.All(x => _g.Series.All(y => y.Id != x.Info.Id)) ? "This run has none of these sensors" : "No data in this time span", Ui.Muted);
-                dc.DrawText(t, new Point(Left + (pw - t.Width) / 2, Top + (ph - t.Height) / 2));
-                DrawOverlay(dc, pw, ph, h, null);
-                return;
-            }
+            _hasData = lo != double.MaxValue;
+            if (!_hasData) return false;
             bool percent = _g.Unit == "%";
             if (hi - lo < 1e-9 * Math.Max(1, Math.Abs(hi))) { double pad = Math.Max(1, Math.Abs(hi) * 1e-3); lo -= pad; hi += pad; }
             if (percent) { lo = Math.Min(0, lo); hi = Math.Max(100, hi); }
@@ -105,28 +203,76 @@ namespace MetricLens.Viewer
             double ymin = Math.Floor(lo / step) * step, ymax = Math.Ceiling(hi / step) * step;
             if (ymax - ymin < step) ymax = ymin + step;
             if (lo >= 0 && ymin < 0) ymin = 0;
-            Func<double, double> Y = v => Top + ph - (v - ymin) / (ymax - ymin) * ph;
+            _ymin = ymin; _ymax = ymax; _ystep = step;
+            return true;
+        }
 
-            int lines = (int)Math.Min(50, Math.Round((ymax - ymin) / step));
+        bool SameKey()
+        {
+            if (_key.Count != _keyNow.Count) return false;
+            for (int i = 0; i < _key.Count; i++) if (!_key[i].Equals(_keyNow[i])) return false;
+            return true;
+        }
+
+        protected override void OnRender(DrawingContext dc)
+        {
+            _linesStale = false;
+            double w = ActualWidth, h = ActualHeight;
+            double pw = w - Left - Right, ph = h - Top - Bottom;
+            dc.DrawRectangle(Brushes.Transparent, null, new Rect(0, 0, w, h));
+            if (!CanDraw) return;
+
+            bool data = Scale();
+            DrawTimes(dc, pw, h);
+            if (!data)
+            {
+                var t = Text(_only != null && _only.Rec.Series.All(x => _g.Series.All(y => y.Id != x.Info.Id)) ? "This run has none of these sensors" : "No data in this time span", Ui.Muted);
+                dc.DrawText(t, new Point(Left + (pw - t.Width) / 2, Top + (ph - t.Height) / 2));
+                return;
+            }
+
+            int lines = (int)Math.Min(50, Math.Round((_ymax - _ymin) / _ystep));
             for (int k = 0; k <= lines; k++)
             {
-                double g = ymin + k * step;
+                double g = _ymin + k * _ystep;
                 double y = Math.Round(Y(g)) + 0.5;
                 dc.DrawLine(GridPen, new Point(Left, y), new Point(Left + pw, y));
-                var t = Text(g.ToString(step < 1 ? "0.##" : "0", CultureInfo.CurrentCulture), Ui.Muted);
+                var t = Text(g.ToString(_ystep < 1 ? "0.##" : "0", CultureInfo.CurrentCulture), Ui.Muted);
                 dc.DrawText(t, new Point(Left - 6 - t.Width, y - t.Height / 2));
             }
 
             dc.PushClip(new RectangleGeometry(new Rect(Left, 0, pw, h)));
             DrawMarkers(dc, ph);
-            bool overlay = _only == null && _ws.Runs.Count > 1;
-            // Highlighted series last, on top.
-            foreach (var r in DrawRuns)
-                foreach (var s in _g.Series.Where(_ws.Visible).OrderBy(x => x.Id == _ws.Highlight ? 1 : 0))
-                    DrawLine(dc, r, s, Y, overlay);
+            if (!_geosValid)
+            {
+                bool overlay = _only == null && _ws.Runs.Count > 1;
+                foreach (var r in DrawRuns)
+                    foreach (var s in _g.Series.Where(_ws.Visible))
+                    {
+                        var geo = BuildLine(r, s);
+                        if (geo != null) _geos.Add(Tuple.Create(s, geo, overlay ? r.Dash : null));
+                    }
+                _geosValid = true;
+            }
+            // The highlighted series last, on top; the others faded while one is highlighted.
+            string hl = _ws.Highlight;
+            foreach (var l in _geos)
+                if (l.Item1.Id != hl) dc.DrawGeometry(null, PenFor(_ws.ColorOf(l.Item1.Id), l.Item3, hl != null, false), l.Item2);
+            if (hl != null)
+                foreach (var l in _geos)
+                    if (l.Item1.Id == hl) dc.DrawGeometry(null, PenFor(_ws.ColorOf(l.Item1.Id), l.Item3, false, true), l.Item2);
             dc.Pop();
-            DrawOverlay(dc, pw, ph, h, Y);
-            DrawTooltip(dc, h);
+        }
+
+        // The light layer: dragged range, cursor line with a dot on every line, and the tooltip.
+        void RenderLayer(DrawingContext dc)
+        {
+            _layerStale = false;
+            if (!CanDraw) return;
+            double pw = ActualWidth - Left - Right, ph = PlotHeight, h = ActualHeight;
+            bool data = Scale();
+            DrawOverlay(dc, pw, ph, data);
+            if (data) DrawTooltip(dc, h);
         }
 
         static readonly Brush TipBack = Ui.Br("#F02B2B2F");
@@ -230,7 +376,7 @@ namespace MetricLens.Viewer
         }
 
         // Selection band and cursor (with a dot on every line), drawn over the lines.
-        void DrawOverlay(DrawingContext dc, double pw, double ph, double h, Func<double, double> Y)
+        void DrawOverlay(DrawingContext dc, double pw, double ph, bool data)
         {
             if (_ws.SelA.HasValue && _ws.SelB.HasValue)
             {
@@ -242,7 +388,7 @@ namespace MetricLens.Viewer
             if (!cur.HasValue || cur.Value < _ws.XMin || cur.Value > _ws.XMax) return;
             double x = Math.Round(X(cur.Value)) + 0.5;
             dc.DrawLine(_ws.Pinned ? PinPen : CursorPen, new Point(x, Top), new Point(x, Top + ph));
-            if (Y == null) return;
+            if (!data) return;
             foreach (var r in DrawRuns)
                 foreach (var s in _g.Series)
                 {
@@ -311,6 +457,8 @@ namespace MetricLens.Viewer
 
         static string Short(string s) { return s.Length > 40 ? s.Substring(0, 39) + "…" : s; }
 
+        // The pen of a line: its series' colour, the run's dash in the overlay, faded while another line is highlighted,
+        // thicker while it is highlighted. Made once per combination and kept.
         Pen PenFor(Brush color, double[] dash, bool faded, bool thick)
         {
             string key = color.ToString() + "|" + (dash == null ? "" : string.Join(",", dash)) + "|" + faded + "|" + thick;
@@ -325,13 +473,15 @@ namespace MetricLens.Viewer
             return p;
         }
 
-        void DrawLine(DrawingContext dc, Run r, SeriesInfo s, Func<double, double> Y, bool overlay)
+        // The line of one series of one run in the window, in pixels of the current size and y scale; null when the run
+        // has no such series or no samples there.
+        StreamGeometry BuildLine(Run r, SeriesInfo s)
         {
             var data = r.Rec.Get(s.Id);
-            if (data == null) return;
+            if (data == null) return null;
             int i0, i1;
             Window(r, out i0, out i1);
-            if (i1 < i0) return;
+            if (i1 < i0) return null;
             double gap = Math.Max(5, r.Rec.TypicalStep() * 3);
             double pw = PlotWidth;
             bool dense = i1 - i0 > pw * 2;
@@ -388,9 +538,7 @@ namespace MetricLens.Viewer
                 if (dense) flush();
             }
             geo.Freeze();
-            bool faded = _ws.Highlight != null && _ws.Highlight != s.Id;
-            bool thick = _ws.Highlight == s.Id;
-            dc.DrawGeometry(null, PenFor(_ws.ColorOf(s.Id), overlay ? r.Dash : null, faded, thick), geo);
+            return geo;
         }
 
         static double Nice(double raw)
@@ -418,11 +566,11 @@ namespace MetricLens.Viewer
                 _selecting = true;
                 _ws.SelA = TimeAt(_downX);
                 _ws.SelB = TimeAt(x);
-                _ws.FireRedraw();
+                _ws.FireCursor();
                 return;
             }
-            _hovered = true;
-            if (_ws.Pinned) InvalidateVisual();
+            // A pinned cursor does not move, but the tooltip shows in the chart under the pointer.
+            if (!_hovered) { _hovered = true; if (_ws.Pinned) _layer.InvalidateVisual(); }
             _ws.SetCursor(TimeAt(x));
         }
 
@@ -484,10 +632,9 @@ namespace MetricLens.Viewer
             // Wheel up zooms in at the pointer, wheel down zooms out; the visible range (and its table) follows.
             // Shift + wheel is left to the page, so it still scrolls past the graphs. Fine-step wheels send small deltas.
             if ((Keyboard.Modifiers & ModifierKeys.Shift) != 0) return;
-            double x = e.GetPosition(this).X;
-            if (x < Left) x = Left;
-            _ws.Zoom(TimeAt(x), Math.Pow(0.8, e.Delta / 120.0));
-            _ws.SetCursor(TimeAt(e.GetPosition(this).X));
+            double px = e.GetPosition(this).X;
+            double x = Math.Max(Left, px);
+            _ws.Zoom(TimeAt(x), Math.Pow(0.8, e.Delta / 120.0), () => TimeAt(px));
             e.Handled = true;
         }
 
