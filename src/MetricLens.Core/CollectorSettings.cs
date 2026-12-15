@@ -71,6 +71,9 @@ namespace MetricLens
         public int MaxSessionsMB { get; set; } = 4096;
         // Captures older than this are deleted; 0 = keep them until you delete them. Kept recordings are never deleted.
         public int KeepCapturesDays { get; set; } = 90;
+        // Then the oldest captures are deleted while all captures take more than this (a benchmark left running, or many
+        // capture requests, cannot fill the drive). Kept recordings do not count.
+        public int MaxCapturesMB { get; set; } = 2048;
 
         public static List<string> DefaultTypes()
         {
@@ -140,6 +143,7 @@ namespace MetricLens
             KeepSessionsDays = Clamp(KeepSessionsDays, 1, 3650);
             MaxSessionsMB = Clamp(MaxSessionsMB, 50, 1024 * 1024);
             KeepCapturesDays = Clamp(KeepCapturesDays, 0, 3650);
+            MaxCapturesMB = Clamp(MaxCapturesMB, 50, 1024 * 1024);
             return this;
         }
 

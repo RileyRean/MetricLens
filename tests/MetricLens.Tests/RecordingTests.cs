@@ -172,6 +172,158 @@ namespace MetricLens.Tests
         }
 
         [Fact]
+        public void EventAndMetaTextCannotAddLinesOrFormulas()
+        {
+            string p = Path.Combine(_dir, "inject.csv");
+            var meta = new[] { new KeyValuePair<string, string>("benchmark", "=HYPERLINK(\"x\")\r\n# end,clean") };
+            var w = new RecordingWriter(p, "capture", Cols(), meta, 0);
+            w.Write(new DateTime(2026, 1, 1), new[] { 1f, 2f });
+            w.Event(new DateTime(2026, 1, 1, 0, 0, 1), "a\r\n# end,clean\r\n2026-01-01 00:00:02.000,,99,99");
+            w.Event(new DateTime(2026, 1, 1, 0, 0, 1), "@cmd|' /C calc'!A0");
+            w.Event(new DateTime(2026, 1, 1, 0, 0, 1), "-2+3");
+            // Still open: no end line may be found, and the event text stays one row.
+            Assert.False(RecordingWriter.HasEndLine(p));
+            var r = RecordingReader.Load(p);
+            Assert.False(r.HasEnd);
+            Assert.Equal(1, r.Count);
+            Assert.Equal(3, r.Markers.Count);
+            Assert.Equal("a  # end,clean  2026-01-01 00:00:02.000,,99,99", r.Markers[0].Text);
+            Assert.Equal("'@cmd|' /C calc'!A0", r.Markers[1].Text);
+            Assert.Equal("'-2+3", r.Markers[2].Text);
+            Assert.Equal("'=HYPERLINK(\"x\")  # end,clean", r.Benchmark);
+            w.Abandon();
+            Assert.Equal(new[] { "start: x", "end: x", "note" }, new[] { "start: x", "end: x", "note" }.Select(Csv.Cell).ToArray());
+        }
+
+        [Fact]
+        public void EndLineCountsOnlyAtTheStartOfALine()
+        {
+            string p = Path.Combine(_dir, "end.csv");
+            string head = "sep=,\r\n# MetricLens recording,1\r\n# series,2,x,,Load,%,X\r\ntime,event,X [%]\r\n";
+            File.WriteAllText(p, head + "2026-01-01 00:00:00.000,\"note # end,clean\",\r\n2026-01-01 00:00:01.000,,1\r\n", new UTF8Encoding(false));
+            Assert.False(RecordingWriter.HasEndLine(p));
+            Assert.True(RecordingWriter.MarkUnexpectedEnd(p, "unexpected: test"));
+            string note;
+            Assert.True(RecordingWriter.ReadEndNote(p, out note));
+            Assert.Equal("unexpected: test", note);
+
+            // An end line that starts exactly 4 KB before the end of the file (a long note) still counts.
+            string q = Path.Combine(_dir, "end2.csv");
+            string longNote = new string('n', 4096 - "# end,\r\n".Length);
+            File.WriteAllText(q, head + "2026-01-01 00:00:00.000,,1\r\n# end," + longNote + "\r\n", new UTF8Encoding(false));
+            Assert.True(RecordingWriter.ReadEndNote(q, out note));
+            Assert.Equal(longNote, note);
+        }
+
+        [Fact]
+        public void UnfinishedHeadIsRemovedOnlyWhenItIsStillSmall()
+        {
+            string small = Path.Combine(_dir, "small.csv"), big = Path.Combine(_dir, "big.csv");
+            File.WriteAllText(small, "sep=,\r\n# MetricLens");
+            File.WriteAllText(big, new string('x', 500));
+            RecordingWriter.RemovePartial(small, 100);
+            RecordingWriter.RemovePartial(big, 100);
+            Assert.False(File.Exists(small));
+            Assert.True(File.Exists(big));
+        }
+
+        [Fact]
+        public void Utf8CharacterCutByTheEncodingSampleIsStillUtf8()
+        {
+            // "°" (C2 B0) straddles byte 65536, where the encoding check stops looking.
+            string p = Path.Combine(_dir, "cut.csv");
+            var sb = new StringBuilder("seconds,Temp [°C]\n");
+            while (Encoding.UTF8.GetByteCount(sb.ToString()) < 65535 - 200) sb.Append("# note,").Append(new string('a', 80)).Append('\n');
+            int fill = 65535 - Encoding.UTF8.GetByteCount(sb.ToString()) - "# note,".Length;
+            sb.Append("# note,").Append(new string('b', fill)).Append("°\n");
+            Assert.Equal(0xC2, Encoding.UTF8.GetBytes(sb.ToString())[65535]);
+            sb.Append("0,40\n1,41\n");
+            File.WriteAllBytes(p, Encoding.UTF8.GetBytes(sb.ToString()));
+            var r = RecordingReader.Load(p);
+            Assert.Equal("°C", r.Series[0].Info.Unit);
+            Assert.Equal(2, r.Count);
+            var cut = new byte[] { (byte)'a', 0xE2, 0x82 };
+            Assert.Equal("Unicode (UTF-8)", RecordingReader.DetectEncoding(cut, 0, cut.Length).EncodingName);
+            var latin = new byte[] { (byte)'a', 0xB0, (byte)'C' };
+            Assert.Equal(Encoding.Latin1.EncodingName, RecordingReader.DetectEncoding(latin, 0, latin.Length).EncodingName);
+        }
+
+        [Fact]
+        public void RowCutByACrashIsNotRead()
+        {
+            string head = "sep=,\r\n# MetricLens recording,1\r\n# series,2,x,,Clock,MHz,X\r\n# series,3,y,,Clock,MHz,Y\r\ntime,event,X [MHz],Y [MHz]\r\n";
+            string rows = "2026-01-01 00:00:00.000,,3800,3900\r\n2026-01-01 00:00:01.000,,3800,3900\r\n";
+            // Marked at the next start: the cut row got a line break from the end line.
+            string p = Path.Combine(_dir, "cut1.csv");
+            File.WriteAllText(p, head + rows + "2026-01-01 00:00:02.000,,38\r\n# end,unexpected\r\n", new UTF8Encoding(false));
+            var r = RecordingReader.Load(p);
+            Assert.Equal(2, r.Count);
+            Assert.True(r.HasEnd);
+            // Not marked yet: the last line has no line break.
+            string q = Path.Combine(_dir, "cut2.csv");
+            File.WriteAllText(q, head + rows + "2026-01-01 00:00:02.000,,3800,39", new UTF8Encoding(false));
+            r = RecordingReader.Load(q);
+            Assert.Equal(2, r.Count);
+            Assert.Equal(3900f, r.Get("y").Values[1]);
+        }
+
+        [Fact]
+        public void ClockGoingBackKeepsTimeIncreasing()
+        {
+            string p = Path.Combine(_dir, "dst.csv");
+            using (var w = new RecordingWriter(p, "session", Cols(), null, 0))
+            {
+                var t = new DateTime(2026, 10, 25, 2, 59, 58);
+                w.Write(t, new[] { 1f, 1f });
+                w.Write(t.AddSeconds(1), new[] { 2f, 2f });
+                // Daylight saving ends: the clock goes back an hour.
+                w.Write(t.AddSeconds(2).AddHours(-1), new[] { 3f, 3f });
+                w.Event(t.AddSeconds(2).AddHours(-1), "start: x");
+                w.Write(t.AddSeconds(3).AddHours(-1), new[] { 4f, 4f });
+            }
+            var r = RecordingReader.Load(p);
+            Assert.Equal(new[] { 0.0, 1, 2, 3 }, r.T.ToArray());
+            Assert.Equal(2.0, r.Markers.Single().T, 6);
+        }
+
+        [Fact]
+        public void ReadsSemicolonCsvWithDecimalCommas()
+        {
+            string p = Path.Combine(_dir, "eu.csv");
+            File.WriteAllText(p, "sep=;\r\ntime;Temp [°C];Power [W]\r\n2026-12-14 10:00:00;45,5;12\r\n2026-12-14 10:00:01;46,25;13,5\r\n", new UTF8Encoding(false));
+            var r = RecordingReader.Load(p);
+            Assert.Equal(2, r.Count);
+            Assert.Equal(45.5f, r.Get("Temp [°C]").Values[0]);
+            Assert.Equal(13.5f, r.Get("Power [W]").Values[1]);
+            // Without the sep= line: the header tells.
+            string q = Path.Combine(_dir, "eu2.csv");
+            File.WriteAllText(q, "seconds;Temp [°C]\r\n0;45,5\r\n0,5;46\r\n", new UTF8Encoding(false));
+            r = RecordingReader.Load(q);
+            Assert.Equal(new[] { 0.0, 0.5 }, r.T.ToArray());
+            Assert.Equal(45.5f, r.Series[0].Values[0]);
+        }
+
+        [Fact]
+        public void TimeOfDayLogCrossingMidnight()
+        {
+            string p = Path.Combine(_dir, "night.csv");
+            File.WriteAllText(p, "time,Temp [°C]\n23:59:58,1\n23:59:59,2\n00:00:00,3\n00:00:01.500,4\n");
+            var r = RecordingReader.Load(p);
+            Assert.Equal(new[] { 0.0, 1, 2, 3.5 }, r.T.ToArray());
+            Assert.Equal(TimeSpan.FromSeconds(86398), r.Start.TimeOfDay);
+        }
+
+        [Fact]
+        public void RogControlHeaderInAnyCase()
+        {
+            string p = Path.Combine(_dir, "rog2.csv");
+            File.WriteAllText(p, "Time,Mode,Busy,cpu_temp_c\n2026-12-01 10:00:00.000,Auto,,50\n2026-12-01 10:00:01.000,Auto,Game,60\n");
+            var r = RecordingReader.Load(p);
+            Assert.Equal("RogControl", r.Format);
+            Assert.Equal(new[] { "start: Game" }, r.Markers.Select(m => m.Text).ToArray());
+        }
+
+        [Fact]
         public void StatsAndNearest()
         {
             string p = Path.Combine(_dir, "s.csv");
