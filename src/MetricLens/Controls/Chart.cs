@@ -578,7 +578,21 @@ namespace MetricLens.Viewer
         {
             _hovered = false;
             if (!_selecting && !_panning) _ws.SetCursor(null);
-            InvalidateVisual();
+            _layer.InvalidateVisual();
+        }
+
+        // The mouse was taken away during a drag (Alt+Tab, a dialog, the graphs built again): end the drag, so no
+        // range stays selected and the next click starts afresh.
+        protected override void OnLostMouseCapture(MouseEventArgs e)
+        {
+            base.OnLostMouseCapture(e);
+            if (!_down && !_selecting && !_panning) return;
+            _down = _selecting = _panning = false;
+            if (_ws.SelA.HasValue || _ws.SelB.HasValue)
+            {
+                _ws.SelA = _ws.SelB = null;
+                _ws.FireCursor();
+            }
         }
 
         protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
@@ -595,15 +609,16 @@ namespace MetricLens.Viewer
         protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
         {
             if (!_down) return;
-            _down = false;
+            // Cleared before the capture is released, so OnLostMouseCapture sees no drag to cancel.
+            bool selecting = _selecting;
+            _down = _selecting = false;
             ReleaseMouseCapture();
             double x = e.GetPosition(this).X;
-            if (_selecting)
+            if (selecting)
             {
-                _selecting = false;
                 double a = TimeAt(_downX), b = TimeAt(x);
                 _ws.SelA = _ws.SelB = null;
-                if (Math.Abs(x - _downX) > 6) _ws.ZoomTo(a, b); else _ws.FireRedraw();
+                if (Math.Abs(x - _downX) > 6) _ws.ZoomTo(a, b); else _ws.FireCursor();
             }
             else _ws.Pin(TimeAt(x));
             e.Handled = true;
