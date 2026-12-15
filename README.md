@@ -71,7 +71,7 @@ Recordings are plain CSV and also open in Excel.
 - Administrator rights. The service runs as SYSTEM, and the viewer asks for administrator rights so it can control the service and save its settings.
 
 ## Install
-1. Download `MetricLens.zip` from the Releases page and unzip it to **`C:\Program Files\MetricLens`**. The service runs with full system rights, so keep its program files where only administrators can change them. The viewer warns you when it is in a user folder.
+1. Download `MetricLens.zip` from the Releases page and unzip it to **`C:\Program Files\MetricLens`**. The service runs with full system rights, so keep its program files where only administrators can change them. The collector service is only installed from such a folder; the viewer tells you when it is somewhere else.
 2. Start `MetricLens.exe`. The setup installs PawnIO and the collector service and asks where to keep the recordings. The collector starts right away and with every start of Windows after that.
 3. Use the PC or run a benchmark. Captures appear under **Recordings**, and **Live** follows the current session.
 
@@ -81,7 +81,7 @@ To try the collector without installing the service, run `MetricLens.Collector.e
 MetricLens looks for a new release on GitHub once a day (or weekly, or never: **Updates** in the menu). When one is out, an **Update to v…** button appears in the title bar. The updater works like RogControl's:
 1. It downloads `MetricLens.zip` and checks it against the release's `MetricLens.zip.sha256`. A release without a checksum is refused.
 2. It checks that the program folder holds only MetricLens, because the update replaces everything in it.
-3. MetricLens closes. A small script stops the collector service, so its session file closes properly, and keeps the old version in `<folder>.previous`. It then copies the new files and starts the service and the viewer again.
+3. MetricLens closes. A small script stops the collector service, so its session file closes properly, and keeps the old version in `%ProgramData%\MetricLens Update\previous`. It then copies the new files and starts the service and the viewer again.
 4. If copying fails, the old version is put back, and the reason is shown at the next start.
 
 The download is staged in `%ProgramData%\MetricLens Update`, which only administrators can change, because the script runs with administrator rights.

@@ -88,7 +88,8 @@ namespace MetricLens
             return Paths.HasLinkInChain(baseDir) ? link : null;
         }
 
-        // Directly on the root of a ready, local NTFS drive.
+        // Directly on the root of a ready, local NTFS drive whose root does not let other users rename or delete folders
+        // they do not own (a drive formatted elsewhere can give Everyone full control).
         static string Place(string full)
         {
             string root = Path.GetPathRoot(full);
@@ -98,66 +99,32 @@ namespace MetricLens
             var drive = new DriveInfo(root);
             if (!drive.IsReady || drive.DriveType != DriveType.Fixed || !string.Equals(drive.DriveFormat, "NTFS", StringComparison.OrdinalIgnoreCase))
                 return "MetricLens needs a local NTFS drive for its recordings.";
+            using (var h = WinAcl.Open(root, false))
+            {
+                string who = h == null ? "it cannot be opened" : WinAcl.Untrusted(WinAcl.Read(h).DiscretionaryAcl, WinAcl.ParentTakeover, true);
+                if (who != null) return "The drive " + root + " lets other users rename or delete folders on it (" + who + "). Choose another drive.";
+            }
             return null;
         }
 
-        // Created only when Windows code first uses them: these types do not exist on other systems (tests).
-        static class Sids
-        {
-            public static readonly SecurityIdentifier Admins = new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null);
-            public static readonly SecurityIdentifier LocalSystem = new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);
-            public static readonly SecurityIdentifier Users = new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null);
-            // NT SERVICE\TrustedInstaller.
-            public static readonly SecurityIdentifier TrustedInstaller = new SecurityIdentifier("S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464");
-        }
-
-        static DirectorySecurity Locked()
-        {
-            var inherit = InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit;
-            var sec = new DirectorySecurity();
-            sec.SetAccessRuleProtection(true, false);
-            sec.AddAccessRule(new FileSystemAccessRule(Sids.LocalSystem, FileSystemRights.FullControl, inherit, PropagationFlags.None, AccessControlType.Allow));
-            sec.AddAccessRule(new FileSystemAccessRule(Sids.Admins, FileSystemRights.FullControl, inherit, PropagationFlags.None, AccessControlType.Allow));
-            sec.AddAccessRule(new FileSystemAccessRule(Sids.Users, FileSystemRights.ReadAndExecute, inherit, PropagationFlags.None, AccessControlType.Allow));
-            sec.SetOwner(Sids.Admins);
-            return sec;
-        }
-
-        static bool Trusted(SecurityIdentifier sid)
-        {
-            return sid != null && (sid.Equals(Sids.Admins) || sid.Equals(Sids.LocalSystem) || sid.Equals(Sids.TrustedInstaller));
-        }
-
-        // Rights that let someone change a folder, what is in it, or who may do so.
-        const FileSystemRights Changing = FileSystemRights.WriteData | FileSystemRights.AppendData | FileSystemRights.Delete
-            | FileSystemRights.DeleteSubdirectoriesAndFiles | FileSystemRights.ChangePermissions | FileSystemRights.TakeOwnership
-            | FileSystemRights.WriteAttributes | FileSystemRights.WriteExtendedAttributes;
-        const int GenericWriteOrAll = 0x40000000 | 0x10000000;
+        static DirectorySecurity Locked() { return WinAcl.Locked(true); }
 
         // A real folder (not a link) that gives nobody but Administrators, SYSTEM and TrustedInstaller the right to change
-        // it. top: the recordings folder itself must also be owned by Administrators or SYSTEM and not inherit anything
-        // from the drive.
+        // it. top: the recordings folder itself must also be owned by one of them and not inherit anything from the drive.
+        // Read through one handle to the folder itself, so a folder swapped for a link meanwhile is seen as the link.
         static string Guarded(DirectoryInfo d, bool top)
         {
             const string foreign = " already exists and was not made by MetricLens. Choose another drive, or delete or rename that folder first.";
-            if ((d.Attributes & FileAttributes.ReparsePoint) != 0) return d.FullName + " is a link to another place.";
-            var sec = d.GetAccessControl(AccessControlSections.Owner | AccessControlSections.Access);
-            // The owner matters for the recordings folder itself. Inside it only administrators can create anything, so a
-            // subfolder's owner may also be the administrator's own account (a Windows policy decides which).
-            var owner = sec.GetOwner(typeof(SecurityIdentifier)) as SecurityIdentifier;
-            if (top && !Trusted(owner)) return d.FullName + foreign;
-            if (top && !sec.AreAccessRulesProtected) return d.FullName + foreign;
-            foreach (FileSystemAccessRule r in sec.GetAccessRules(true, true, typeof(SecurityIdentifier)))
+            using (var h = WinAcl.Open(d.FullName, false))
             {
-                if (r.AccessControlType != AccessControlType.Allow) continue;
-                var sid = r.IdentityReference as SecurityIdentifier;
-                if (Trusted(sid)) continue;
-                // CREATOR OWNER only matters in entries passed on to new items, which can only be made by administrators here.
-                if (sid != null && sid.IsWellKnown(WellKnownSidType.CreatorOwnerSid) && (r.PropagationFlags & PropagationFlags.InheritOnly) != 0) continue;
-                int mask = (int)r.FileSystemRights;
-                if ((mask & (int)Changing) != 0 || (mask & GenericWriteOrAll) != 0) return d.FullName + foreign;
+                if (h == null) return d.FullName + " does not exist.";
+                if (WinAcl.IsLink(h)) return d.FullName + " is a link to another place.";
+                var sd = WinAcl.Read(h);
+                // The owner matters for the recordings folder itself. Inside it only administrators can create anything, so a
+                // subfolder's owner may also be the administrator's own account (a Windows policy decides which).
+                if (top && (!WinAcl.Trusted(sd.Owner) || !WinAcl.Protected(sd))) return d.FullName + foreign;
+                return WinAcl.Untrusted(sd.DiscretionaryAcl, WinAcl.Changing, false) != null ? d.FullName + foreign : null;
             }
-            return null;
         }
     }
 }

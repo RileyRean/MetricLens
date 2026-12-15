@@ -35,7 +35,8 @@ namespace MetricLens.Collector
         }
     }
 
-    // Requests from the viewer: files in %ProgramData%\MetricLens\commands, picked up at the next poll and deleted.
+    // Requests from the viewer: files in %ProgramData%\MetricLens\commands (admin-only, like the rest of the data folder;
+    // the viewer runs as administrator), picked up at the next poll and deleted.
     public sealed class CollectorCommand
     {
         public const string Marker = "marker";
@@ -54,6 +55,9 @@ namespace MetricLens.Collector
             Json.Write(path, new CollectorCommand { Command = command, Text = text ?? "" });
         }
 
+        // At most max requests, oldest first; each file is deleted after reading (also when it cannot be read). The folder
+        // is admin-only (only the elevated viewer writes there), but the reading stays bounded anyway: a few KB per file,
+        // and at most 100 names looked at per call.
         public static List<CollectorCommand> Take(int max)
         {
             var list = new List<CollectorCommand>();
@@ -61,24 +65,38 @@ namespace MetricLens.Collector
             {
                 string dir = Paths.Commands;
                 if (!Directory.Exists(dir)) return list;
-                // Nearly always empty: look for one file before listing and sorting them all.
-                using (var e = Directory.EnumerateFiles(dir, "*.json").GetEnumerator())
-                    if (!e.MoveNext()) return list;
-                foreach (var f in new DirectoryInfo(dir).GetFiles("*.json").OrderBy(f => f.Name).Take(max))
+                var names = Directory.EnumerateFiles(dir, "*.json").Take(100).ToList();
+                if (names.Count == 0) return list;
+                names.Sort(StringComparer.Ordinal);
+                foreach (var f in names.Take(max))
                 {
                     try
                     {
-                        if (f.Length < 4096)
-                        {
-                            var c = Json.Read<CollectorCommand>(f.FullName);
-                            if (c != null) list.Add(c);
-                        }
+                        var c = ReadSmall(f);
+                        if (c != null) list.Add(c);
                     }
-                    finally { try { f.Delete(); } catch { } }
+                    catch { }
+                    finally
+                    {
+                        try { File.SetAttributes(f, FileAttributes.Normal); File.Delete(f); }
+                        catch (Exception ex) { Log.Warn("Request " + f + " could not be deleted: " + ex.Message); }
+                    }
                 }
             }
             catch (Exception ex) { Log.Warn("Commands could not be read: " + ex.Message); }
             return list;
+        }
+
+        const int MaxBytes = 4096;
+
+        static CollectorCommand ReadSmall(string path)
+        {
+            var buf = new byte[MaxBytes + 1];
+            int n = 0;
+            using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                while (n < buf.Length) { int r = fs.Read(buf, n, buf.Length - n); if (r <= 0) break; n += r; }
+            if (n > MaxBytes) return null;
+            return System.Text.Json.JsonSerializer.Deserialize<CollectorCommand>(new ReadOnlySpan<byte>(buf, 0, n), Json.Options);
         }
     }
 }

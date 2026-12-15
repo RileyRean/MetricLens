@@ -120,10 +120,12 @@ namespace MetricLens.Update
         }
 
         // The cmd script that replaces the program: it waits for the viewer to exit, stops the collector service (so its
-        // files close properly and its program file is free), backs the program folder up to <folder>.previous, mirrors the
-        // new files in (restoring .previous if that fails), starts the service again if it was running, and starts the viewer.
+        // files close properly and its program file is free), backs the program folder up to backup, mirrors the new files
+        // in (restoring the backup if that fails), writes what went wrong to failNote, starts the service again if it was
+        // running, and starts the viewer. backup and failNote lie in the admin-only update folder, never next to the program
+        // folder: the folder above it (C:\ for example) may let users put a link there first, and the script runs elevated.
         // No parenthesised blocks: a ')' in a folder name would end them. Ported from RogControl's Script.
-        public static string[] Script(string src, string dst, string exe, int pid, string service, bool restartService)
+        public static string[] Script(string src, string dst, string exe, int pid, string service, bool restartService, string backup, string failNote)
         {
             const string Opt = " /MIR /R:3 /W:2 /NFL /NDL /NJH /NJS /NP >nul";
             return new[]
@@ -135,6 +137,8 @@ namespace MetricLens.Update
                 "set \"EXE=" + exe + "\"",
                 "set \"SVC=" + service + "\"",
                 "set \"RESTART=" + (restartService ? "1" : "0") + "\"",
+                "set \"BAK=" + backup + "\"",
+                "set \"NOTE=" + failNote + "\"",
                 "set /a N=0",
                 ":wait",
                 "tasklist /FI \"PID eq " + pid + "\" /NH 2>nul | findstr /C:\" " + pid + " \" >nul",
@@ -156,22 +160,22 @@ namespace MetricLens.Update
                 "timeout /t 1 /nobreak >nul",
                 "goto waitsvc",
                 ":copy",
-                "robocopy \"%DST%\" \"%DST%.previous\"" + Opt,
+                "robocopy \"%DST%\" \"%BAK%\"" + Opt,
                 "if errorlevel 8 goto nobackup",
                 "robocopy \"%SRC%\" \"%DST%\"" + Opt,
                 "if errorlevel 8 goto fail",
-                "if exist \"%DST%.update-failed.txt\" del \"%DST%.update-failed.txt\"",
+                "if exist \"%NOTE%\" del \"%NOTE%\"",
                 "goto finish",
                 ":nobackup",
-                "echo Update not installed: the backup to %DST%.previous failed. Nothing was changed. > \"%DST%.update-failed.txt\"",
+                "echo Update not installed: the backup to %BAK% failed. Nothing was changed. > \"%NOTE%\"",
                 "goto finish",
                 ":fail",
-                "robocopy \"%DST%.previous\" \"%DST%\"" + Opt,
+                "robocopy \"%BAK%\" \"%DST%\"" + Opt,
                 "if errorlevel 8 goto norestore",
-                "echo Update copy failed. The previous version was restored from %DST%.previous > \"%DST%.update-failed.txt\"",
+                "echo Update copy failed. The previous version was restored from %BAK% > \"%NOTE%\"",
                 "goto finish",
                 ":norestore",
-                "echo Update copy failed and the previous version could not be restored. It is in %DST%.previous > \"%DST%.update-failed.txt\"",
+                "echo Update copy failed and the previous version could not be restored. It is in %BAK% > \"%NOTE%\"",
                 ":finish",
                 "if \"%RESTART%\"==\"1\" sc start \"%SVC%\" >nul 2>&1",
                 "cd /d \"%DST%\"",
