@@ -58,10 +58,10 @@ Both programs read the hardware through LibreHardwareMonitor and the PawnIO driv
 ### Logs it reads
 | Format | Notes |
 |---|---|
-| MetricLens sessions and captures | Sensor ids, events, crash state. |
+| MetricLens sessions and captures | Sensor ids, events, crash state. A last line cut off by a crash is left out. |
 | [RogControl](https://github.com/RileyRean/RogControl) statistics recordings | Game and heavy-work changes become start and end markers, so RogControl's automatic game recordings line up too. |
 | HWiNFO CSV logs | `Date,Time` columns, `Name [unit]` headers, ANSI text, footer lines skipped, Yes/No as 1/0. |
-| Any CSV | The first column is a time (or seconds), with units in headers as `Name [unit]` or `Name (unit)`. |
+| Any CSV | The first column is a time (or seconds, or a time of day that may pass midnight), with units in headers as `Name [unit]` or `Name (unit)`. Semicolon files (`sep=;` or a semicolon header) may use decimal commas. |
 
 Recordings are plain CSV and also open in Excel.
 
@@ -89,7 +89,7 @@ The download is staged in `%ProgramData%\MetricLens Update`, which only administ
 ## Where things are
 | Path | What |
 |---|---|
-| `<recordings folder>\sessions\` | One file per collector start (the recordings folder is `%ProgramData%\MetricLens` unless you chose another). |
+| `<recordings folder>\sessions\` | One file per collector start, and a new one each day (the recordings folder is `%ProgramData%\MetricLens` unless you chose another). |
 | `<recordings folder>\captures\` | Benchmark captures, named after the time and the benchmark. |
 | `<recordings folder>\kept\` | Recordings you keep, under the names you gave them. Never deleted automatically. |
 | `%ProgramData%\MetricLens\settings.json` | What the collector records and where (written by the settings pages). |
@@ -97,7 +97,7 @@ The download is staged in `%ProgramData%\MetricLens Update`, which only administ
 | `%ProgramData%\MetricLens\state.json`, `collector.log` | Collector status and log. |
 | `%APPDATA%\MetricLens\viewer.json` | The viewer's choices (shown sensors, colours, layout). |
 
-Recordings go to the folder chosen in the setup (`%ProgramData%\MetricLens` unless you pick another), in `sessions`, `captures` and `kept`. Sessions are deleted after 30 days (or earlier when they take more than 4 GB together), captures after 90 days, and kept recordings never. All of this can be changed under **Storage** in the menu, which can also move the existing recordings to a new folder.
+Recordings go to the folder chosen in the setup (`%ProgramData%\MetricLens` unless you pick another), in `sessions`, `captures` and `kept`. Sessions are deleted after 30 days (or earlier when they take more than 4 GB together), captures after 90 days (or earlier when they take more than 2 GB together: `MaxCapturesMB` in settings.json), and kept recordings never. All of this can be changed under **Storage** in the menu, which can also move the existing recordings to a new folder.
 
 ## Recording format
 ```
@@ -113,7 +113,7 @@ time,event,AMD Ryzen 9 9955HX / Core (Tctl/Tdie) [°C]
 2026-12-14 13:46:10.130,,71.4
 # end,clean
 ```
-An empty cell means no reading. The `sep=,` line makes Excel split the columns in every locale.
+An empty cell means no reading. The `sep=,` line makes Excel split the columns in every locale. Times are the PC clock's, so they go back when daylight saving ends; the viewer then keeps the samples in order. Event and metadata text is one line (line breaks become spaces), and a text Excel would take for a formula (starting with `=`, `+`, `-` or `@`) starts with `'`.
 
 ## Building
 ```bash

@@ -41,10 +41,20 @@ What changed in each version, newest first. The text of a version can be copied 
 - **Compare with the previous run** opens an earlier run, never a newer one.
 - A folder written with short names (`C:\PROGRA~1\...`) is recognised as Program Files.
 - A folder that could not be used (a link in it) is no longer retried every hour with a new session file each time; the collector moves there once the folder passes the checks.
+- A new **session file every day**: a session that is 24 hours old is closed and a new one started (after a running capture), so a PC that runs for weeks no longer writes one huge file the viewer has to load whole.
+- Captures are also deleted, oldest first, while they take more than **2 GB** together (`MaxCapturesMB` in settings.json). Kept recordings and the capture being written are never deleted. A capture can be started from the viewer at most once every 30 seconds.
 
 ### Fixed
 - Adding a second run to compare showed "Index was outside the bounds of the array". The values table was drawn before it had a column for the new run. It is now built first, and it rebuilds itself if it is ever asked to draw runs it was not built for.
 - An error now shows one message box at a time, at most every 10 seconds, with the path of the log, instead of a pile of boxes. Every error is still written to the log with its details.
+- When the clock went back (daylight saving ends, a time sync), the collector stopped looking for benchmarks, writing its state and ending captures for that long, and kept every sample in memory. It now measures its intervals on a steady clock; the files keep the PC clock's time, and the viewer no longer piles the repeated hour onto one point.
+- Changing the settings, installing PawnIO or a write error during a benchmark ended its capture for good. The capture now goes on in a new file with the same name.
+- If the sensors could not be opened again after a settings change, the collector went on writing the last values it had. It now keeps the sensors it has and tries again a minute later.
+- A marker or capture name with line breaks could add rows, or a false end line, to a recording, and one starting with `=` could run as a formula in Excel. Line breaks now become spaces and such text starts with `'`. The end line is only recognised at the start of a line.
+- A row cut off by a power cut (`38` of `3800`) was read as a value; it is now left out.
+- A UTF-8 file with a `°` at byte 65,536 was read as ANSI text.
+- Importing a semicolon CSV with decimal commas (Excel in many European languages) gave empty graphs; a log with only times of day lost its order after midnight; a RogControl header in another case was not recognised.
+- A recording whose first lines could not be written (a full disk) is removed instead of left open, and a capture whose first samples could not be written is closed.
 
 ## 0.0.1
 
