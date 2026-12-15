@@ -284,7 +284,8 @@ namespace MetricLens.Viewer
         {
             Runs.Remove(r);
             BuildGroups();
-            if (Runs.Count == 0) Cursor = null;
+            // Nothing left to point at: a pinned cursor would keep the next run's charts from following the mouse.
+            if (Runs.Count == 0) { Cursor = null; Pinned = false; SelA = SelB = null; Highlight = null; }
             FireRebuild();
         }
 
