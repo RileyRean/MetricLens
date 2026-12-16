@@ -20,13 +20,13 @@ namespace MetricLens.Viewer
     {
         // Rows shown until "more" is opened, so the graphs do not move far down.
         const int ShownRows = 4;
-        // Width a run column needs to have its shift and remove button on the alignment row.
-        const double WideColumn = 250, LabelColumn = 88;
+        // Widths of a run column: from WideColumn the shift has its word, below TightColumn it goes under the event.
+        const double WideColumn = 250, TightColumn = 170, LabelColumn = 70;
         static readonly string[] Cpu = { "cpu.temp", "cpu.power", "cpu.clock" }, Gpu = { "gpu.temp", "gpu.power", "gpu.clock" };
 
         readonly Workspace _ws;
-        // "more" opened (this session only), and whether the run columns are too narrow for one alignment row.
-        bool _allRows, _narrow;
+        // "more" opened (this session only), and how narrow the run columns are.
+        bool _allRows, _narrow, _tight;
         List<string> _keys = new List<string>();
         // The summaries the numbers show now, the number cells and the date lines (a live run's length grows).
         readonly Dictionary<Run, RunSummary> _shown = new Dictionary<Run, RunSummary>();
@@ -48,16 +48,18 @@ namespace MetricLens.Viewer
             Margin = new Thickness(14, 12, 14, 0);
             ws.Rebuild += Fill;
             ws.Redraw += Refresh;
-            SizeChanged += (s, a) => { if (a.WidthChanged && _ws.Runs.Count > 0 && Narrow() != _narrow) Fill(); };
+            SizeChanged += (s, a) => { if (a.WidthChanged && _ws.Runs.Count > 0 && (Narrow() != _narrow || (Column() < TightColumn) != _tight)) Fill(); };
             Fill();
         }
 
-        bool Narrow()
+        // The width of one run's column (an estimate before the first layout).
+        double Column()
         {
-            double w = ActualWidth;
-            if (w <= 0) return true;
-            return (w - 32 - LabelColumn) / Math.Max(1, _ws.Runs.Count) < WideColumn;
+            double w = ActualWidth > 0 ? ActualWidth : 480;
+            return (w - 32 - LabelColumn) / Math.Max(1, _ws.Runs.Count);
         }
+
+        bool Narrow() { return Column() < WideColumn; }
 
         // The headline rows: temperature, power and clock of the device that worked harder in the first run (by its
         // power), then the other's; only those some run has.
@@ -80,6 +82,7 @@ namespace MetricLens.Viewer
             if (_ws.Runs.Count == 0) { Visibility = Visibility.Collapsed; return; }
             Visibility = Visibility.Visible;
             _narrow = Narrow();
+            _tight = Column() < TightColumn;
             _keys = Keys();
             foreach (var r in _ws.Runs) _shown[r] = r.Summary;
 
@@ -95,16 +98,16 @@ namespace MetricLens.Viewer
             var cards = new List<FrameworkElement>();
             Put(g, new TextBlock
             {
-                Text = bench ? "Averages over the benchmark" : "Averages over the recording", Foreground = Ui.Muted, FontSize = 11.5,
-                TextWrapping = TextWrapping.Wrap, MaxWidth = LabelColumn - 14, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 2),
-                ToolTip = "Each number is the average from the benchmark's start marker to its end marker (the whole recording when a run has none).\n"
+                Text = "Average", Foreground = Ui.Muted, FontSize = 11.5, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 4),
+                ToolTip = (bench ? "Averages over the benchmark: from" : "Averages over the whole recording (no run has benchmark markers). With markers: from")
+                    + " the benchmark's start marker to its end marker, the whole recording when a run has none.\n"
                     + "The line below it: the peak for run " + _ws.Runs[0].Letter + ", the difference to run " + _ws.Runs[0].Letter + " for the others."
             }, who, 0, 2);
             for (int i = 0; i < _ws.Runs.Count; i++)
             {
                 var r = _ws.Runs[i];
                 cards.Add(Put(g, RunCard(), 0, i + 1));
-                Put(g, Identity(r), who, i + 1).Margin = new Thickness(18, 6, 2, 0);
+                Put(g, Identity(r), who, i + 1).Margin = new Thickness(16, 6, 2, 0);
                 Put(g, Meta(r), when, i + 1).Margin = Pad(0, 4);
             }
 
@@ -117,7 +120,7 @@ namespace MetricLens.Viewer
                 var label = Put(g, new TextBlock { Foreground = Ui.Muted, FontSize = 12, VerticalAlignment = VerticalAlignment.Center }, y, 0) as TextBlock;
                 var h = _ws.Runs.Select(r => r.Summary.Get(key)).First(x => x != null);
                 label.Text = h.Short;
-                label.ToolTip = h.Label + ": average over the benchmark";
+                label.ToolTip = h.Label + ": average over the " + (bench ? "benchmark" : "recording");
                 for (int i = 0; i < _ws.Runs.Count; i++)
                 {
                     var c = NumberCell(_ws.Runs[i], key);
@@ -132,7 +135,7 @@ namespace MetricLens.Viewer
                 {
                     Content = _allRows ? "Fewer  ▴" : "+" + (_keys.Count - ShownRows) + " more  ▾",
                     Style = (Style)Application.Current.FindResource("Tool"), Foreground = Ui.Muted, FontSize = 11.5,
-                    HorizontalAlignment = HorizontalAlignment.Left, Padding = new Thickness(0, 1, 6, 1),
+                    HorizontalAlignment = HorizontalAlignment.Left, Padding = new Thickness(0, 0, 6, 0), Margin = new Thickness(-1, 0, 0, 0),
                     ToolTip = _allRows ? "Show only the first " + ShownRows + " numbers" : "Show " + string.Join(", ", _keys.Skip(ShownRows).Select(x => _ws.Runs.Select(r => r.Summary.Get(x)).First(h => h != null).Short))
                 };
                 more.Click += (s, a) => { _allRows = !_allRows; Fill(); };
@@ -141,25 +144,33 @@ namespace MetricLens.Viewer
 
             // Lining up: the event that is time 0 and a fine shift.
             int align = next();
-            Put(g, RowLabel("Aligned at", "The moment of each run that is time 0 on the graphs, and a shift in seconds (+ = later). Pick the same event in every run to line them up."), align, 0).Margin = new Thickness(0, 4, 0, 8);
+            Put(g, RowLabel("Aligned at", "The moment of each run that is time 0 on the graphs, and a shift in seconds (+ = later). Pick the same event in every run to line them up."), align, 0).Margin = new Thickness(0, 2, 0, 6);
             for (int i = 0; i < _ws.Runs.Count; i++)
             {
                 var r = _ws.Runs[i];
-                var line = new DockPanel();
                 var right = new StackPanel { Orientation = Orientation.Horizontal };
+                if (_tight)
+                {
+                    // Three or four runs in a narrow window: the shift below the event.
+                    right.Margin = new Thickness(0, 4, 0, 0);
+                    right.Children.Add(ShiftBox(r));
+                    Put(g, Ui.Stack(AnchorBox(r), right), align, i + 1).Margin = new Thickness(16, 2, 4, 6);
+                    continue;
+                }
+                var line = new DockPanel();
                 if (!_narrow) right.Children.Add(new TextBlock { Text = "Shift", Foreground = Ui.Muted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 6, 0) });
                 right.Children.Add(ShiftBox(r));
                 DockPanel.SetDock(right, Dock.Right);
                 line.Children.Add(right);
                 line.Children.Add(AnchorBox(r));
-                Put(g, line, align, i + 1).Margin = new Thickness(18, 4, 4, 8);
+                Put(g, line, align, i + 1).Margin = new Thickness(16, 2, 4, 6);
             }
             foreach (var c in cards) Grid.SetRowSpan(c, row);
             UpdateNumbers();
             Children.Add(Ui.Card(g, 0));
         }
 
-        static Thickness Pad(double top, double bottom) { return new Thickness(18, top, 10, bottom); }
+        static Thickness Pad(double top, double bottom) { return new Thickness(16, top, 8, bottom); }
 
         static FrameworkElement Put(Grid g, FrameworkElement e, int row, int col, int rowSpan = 1)
         {
@@ -306,7 +317,8 @@ namespace MetricLens.Viewer
                 if (b != null)
                 {
                     double d = h.Stats.Avg - b.Stats.Avg;
-                    string pct = Fmt.Percent(d, b.Stats.Avg);
+                    // No "−0%" for a difference too small to show as a percentage.
+                    string pct = Math.Abs(d) >= Math.Abs(b.Stats.Avg) * 0.0005 ? Fmt.Percent(d, b.Stats.Avg) : "";
                     c.Sub.Text = Fmt.Delta(d, h.Type) + (pct.Length > 0 ? "  " + pct : "");
                     tip += "\nRun " + first.Letter + ": " + Fmt.Value(b.Stats.Avg, b.Type) + unit + " (" + Fmt.Delta(d, h.Type) + (pct.Length > 0 ? ", " + pct : "") + ")."
                         + " Neither direction is better by itself.";
@@ -340,24 +352,38 @@ namespace MetricLens.Viewer
         {
             var anchor = new ComboBox
             {
-                MinWidth = 90, VerticalAlignment = VerticalAlignment.Center,
+                MinWidth = 80, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 0),
                 ToolTip = "Time 0 of run " + r.Letter + ": " + r.AnchorText + ". Pick the same event in every run to line them up."
             };
-            anchor.Items.Add(new ComboBoxItem { Content = "Recording start", Tag = null, ToolTip = "0:00, the first sample" });
-            int sel = 0;
+            // Items with a template that cuts a long name with "…" (the plain text of a ComboBoxItem would be clipped).
+            var text = new FrameworkElementFactory(typeof(TextBlock));
+            text.SetBinding(TextBlock.TextProperty, new System.Windows.Data.Binding("Label"));
+            text.SetBinding(FrameworkElement.ToolTipProperty, new System.Windows.Data.Binding("Tip"));
+            text.SetValue(TextBlock.TextTrimmingProperty, TextTrimming.CharacterEllipsis);
+            anchor.ItemTemplate = new DataTemplate { VisualTree = text };
+            var items = new List<AnchorItem> { new AnchorItem { Label = "Recording start", Tip = "0:00, the first sample" } };
             bool oneBenchmark = r.Rec.Markers.Count(m => m.Kind == MarkerKind.Start) == 1;
+            int sel = 0;
             foreach (var m in r.Rec.Markers)
             {
-                anchor.Items.Add(new ComboBoxItem { Content = AnchorLabel(m, oneBenchmark), Tag = m, ToolTip = Ui.Dur(m.T) + " into the recording: " + m.Text });
-                if (r.Anchor == m.T && r.AnchorText == m.Text) sel = anchor.Items.Count - 1;
+                items.Add(new AnchorItem { Marker = m, Label = AnchorLabel(m, oneBenchmark), Tip = Ui.Dur(m.T) + " into the recording: " + m.Text });
+                if (r.Anchor == m.T && r.AnchorText == m.Text) sel = items.Count - 1;
             }
+            anchor.ItemsSource = items;
             anchor.SelectedIndex = sel;
             anchor.SelectionChanged += (s, a) =>
             {
-                var it = anchor.SelectedItem as ComboBoxItem;
-                _ws.SetAnchor(r, it != null ? it.Tag as Marker : null);
+                var it = anchor.SelectedItem as AnchorItem;
+                _ws.SetAnchor(r, it != null ? it.Marker : null);
             };
             return anchor;
+        }
+
+        public sealed class AnchorItem
+        {
+            public Marker Marker;
+            public string Label { get; set; }
+            public string Tip { get; set; }
         }
 
         // Short enough for a narrow column: "Benchmark start" in a capture, "Cinebench R23 start" in a session with
@@ -376,7 +402,7 @@ namespace MetricLens.Viewer
         // A fine shift in seconds: Enter or leaving the box applies, the arrow keys move by a second.
         FrameworkElement ShiftBox(Run r)
         {
-            var off = Ui.Number(48);
+            var off = Ui.Number(40);
             off.Margin = new Thickness(0, 2, 4, 2);
             off.Text = r.Offset.ToString("0.#", CultureInfo.CurrentCulture);
             off.ToolTip = "Moves run " + r.Letter + " in time, in seconds (+ = later). Enter applies; the arrow keys move it by a second.";
@@ -403,7 +429,7 @@ namespace MetricLens.Viewer
             off.LostKeyboardFocus += (s, a) => apply();
             var p = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
             p.Children.Add(off);
-            p.Children.Add(new TextBlock { Text = "s", Foreground = Ui.Muted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) });
+            p.Children.Add(new TextBlock { Text = "s", Foreground = Ui.Muted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 0) });
             return p;
         }
     }
