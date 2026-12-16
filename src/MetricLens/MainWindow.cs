@@ -64,7 +64,7 @@ namespace MetricLens.Viewer
             _recordings = new RecordingsPage(Workspace, () => ShowPage("Compare"));
             _sensors = new SensorsPage(Workspace);
 
-            // ---------- Compare page: toolbar, runs, graphs | values ----------
+            // ---------- Compare page: toolbar, run results, graphs | values ----------
             var open = Ui.Tool(Ui.GlyphOpen, "Open", "Open log files (Ctrl+O): MetricLens, RogControl, HWiNFO or CSV. You can also drop files on the window.");
             var live = Ui.Tool(Ui.GlyphLive, "Live", "Follow what the collector records right now.");
             var stacked = new RadioButton { Content = "Side by side", ToolTip = "One graph per run, one above the other, on the same scales." };
@@ -102,11 +102,9 @@ namespace MetricLens.Viewer
             toolbar.Children.Add(tools);
             var toolbarBox = new Border { Child = toolbar, Background = Ui.Br("#B3141416"), BorderBrush = Ui.Br("#2E2F36"), BorderThickness = new Thickness(0, 0, 0, 1) };
 
-            var chartsCol = new DockPanel();
+            // The runs' results on top, then the graphs; both scroll, so the graphs get the whole height once scrolled to.
             var runsBar = new RunsBar(Workspace);
-            DockPanel.SetDock(runsBar, Dock.Top);
-            chartsCol.Children.Add(runsBar);
-            chartsCol.Children.Add(new ScrollViewer { Content = _charts, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+            var chartsCol = new ScrollViewer { Content = Ui.Stack(runsBar, _charts), VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
             var grid = new Grid();
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 420 });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(370), MinWidth = 260 });
