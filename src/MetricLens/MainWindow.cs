@@ -175,7 +175,7 @@ namespace MetricLens.Viewer
             Content = root;
 
             Workspace.Message += m => _message.Text = m;
-            _message.Text = "Pick recordings on the Recordings page to start. Point at a graph to compare the runs at that moment.";
+            _message.Text = "Open a result on Home, or pick recordings on the Recordings page. Point at a graph to compare the runs at that moment.";
             Drop += OnDrop;
             PreviewKeyDown += (s, a) =>
             {

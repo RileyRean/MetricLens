@@ -343,7 +343,7 @@ namespace MetricLens.Viewer
             if (sum != null) facts.Add((sum.HasBenchmark ? "Benchmark " : "Recording ") + Ui.Dur(sum.Seconds));
             if (it.Kept && it.Benchmark.Length > 0 && it.Benchmark != it.Title) facts.Add(it.Benchmark);
             if (it.Crashed) facts.Add("the recording ended unexpectedly");
-            facts.Add(prev != null ? "differences to the previous run of " + InText(When(prev.Item.Started)) : "no earlier run of this benchmark to compare with");
+            facts.Add(prev != null ? "▲▼ average against the previous run of " + InText(When(prev.Item.Started)) : "no earlier run of this benchmark to compare with");
             _latest.Children.Add(Fmt.Tabular(new TextBlock { Text = string.Join("  ·  ", facts), Foreground = Ui.Muted, Margin = new Thickness(0, 0, 0, 12), TextWrapping = TextWrapping.Wrap }));
 
             if (sum == null || sum.Items.Count == 0)
@@ -366,7 +366,7 @@ namespace MetricLens.Viewer
                     {
                         // Direction in the arrow, never in a colour: more power is not worse, it is just more.
                         string d = Fmt.Delta(h.Stats.Avg - before.Stats.Avg, h.Type);
-                        if (d.Length > 0) sub += "  ·  " + (d == "= 0" ? "same as before" : d + " vs before");
+                        if (d.Length > 0) sub += "  ·  " + (d == "= 0" ? "no change" : d);
                     }
                     row.Add(Ui.StatTile(h.Label, Fmt.Avg(h), h.Unit, sub));
                 }

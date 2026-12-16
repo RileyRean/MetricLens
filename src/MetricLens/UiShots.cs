@@ -51,6 +51,15 @@ namespace MetricLens.Viewer
                 Directory.CreateDirectory(outDir);
                 await Task.Delay(2500);
                 Shot(w, outDir, "0-start");
+                // The rest of the home page (recent results), scrolled down.
+                var homeScroll = Find<System.Windows.Controls.ScrollViewer>(Find<HomePage>(w));
+                if (homeScroll != null)
+                {
+                    homeScroll.ScrollToEnd();
+                    await Task.Delay(500);
+                    Shot(w, outDir, "0-home-end");
+                    homeScroll.ScrollToHome();
+                }
                 w.ShowPage("Recordings");
                 await Task.Delay(1500);
                 Shot(w, outDir, "1-recordings");
@@ -95,6 +104,19 @@ namespace MetricLens.Viewer
                 try { File.WriteAllText(Path.Combine(outDir, "error.txt"), ex.ToString()); } catch { }
             }
             finally { Application.Current.Shutdown(); }
+        }
+
+        // The first element of this type in the visual tree below d.
+        static T Find<T>(DependencyObject d) where T : DependencyObject
+        {
+            if (d == null) return null;
+            for (int i = 0; i < VisualTreeHelper.GetChildrenCount(d); i++)
+            {
+                var c = VisualTreeHelper.GetChild(d, i);
+                var hit = c as T ?? Find<T>(c);
+                if (hit != null) return hit;
+            }
+            return null;
         }
 
         static void Shot(Window w, string dir, string name)
