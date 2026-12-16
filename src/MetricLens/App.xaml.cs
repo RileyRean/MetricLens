@@ -19,6 +19,15 @@ namespace MetricLens.Viewer
         {
             base.OnStartup(e);
             Log.Init(Paths.ViewerLog);
+            // Pictures of every page with demo data, for checking the look on a machine nobody sits at (see UiShots).
+            int shots = Array.IndexOf(e.Args, UiShots.Arg);
+            if (shots >= 0 && shots + 1 < e.Args.Length)
+            {
+                var sw = new MainWindow { Width = 1440, Height = 900, WindowState = WindowState.Normal, WindowStartupLocation = WindowStartupLocation.Manual, Left = 0, Top = 0 };
+                sw.Show();
+                UiShots.Run(sw, e.Args[shots + 1]);
+                return;
+            }
             bool first;
             try { _instance = new Mutex(true, InstanceName, out first); }
             catch (Exception ex) when (ex is UnauthorizedAccessException || ex is WaitHandleCannotBeOpenedException)
