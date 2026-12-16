@@ -81,16 +81,22 @@
                                 <ToggleButton.Template>
                                     <ControlTemplate TargetType='ToggleButton'>
                                         <Border x:Name='Bd' Background='{StaticResource DkBg}' BorderBrush='{StaticResource DkBorder}' BorderThickness='1' CornerRadius='6'>
-                                            <Path Data='M 0 0 L 4 4 L 8 0' Stroke='#C8C8C8' StrokeThickness='1.5' HorizontalAlignment='Right' VerticalAlignment='Center' Margin='0,0,10,0'/>
+                                            <Path x:Name='Arrow' Data='M 0 0 L 4 4 L 8 0' Stroke='#C8C8C8' StrokeThickness='1.5' HorizontalAlignment='Right' VerticalAlignment='Center' Margin='0,0,10,0'/>
                                         </Border>
                                         <ControlTemplate.Triggers>
                                             <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='Bd' Property='Background' Value='{StaticResource DkHover}'/></Trigger>
                                             <Trigger Property='IsChecked' Value='True'><Setter TargetName='Bd' Property='BorderBrush' Value='{StaticResource DkAccent}'/></Trigger>
+                                            <!-- Disabled: stays dark, without the arrow and with a quieter border (one choice, or locked). -->
+                                            <Trigger Property='IsEnabled' Value='False'>
+                                                <Setter TargetName='Bd' Property='Background' Value='#262626'/>
+                                                <Setter TargetName='Bd' Property='BorderBrush' Value='#383838'/>
+                                                <Setter TargetName='Arrow' Property='Visibility' Value='Collapsed'/>
+                                            </Trigger>
                                         </ControlTemplate.Triggers>
                                     </ControlTemplate>
                                 </ToggleButton.Template>
                             </ToggleButton>
-                            <ContentPresenter IsHitTestVisible='False' Content='{TemplateBinding SelectionBoxItem}' ContentTemplate='{TemplateBinding SelectionBoxItemTemplate}' Margin='10,0,28,0' VerticalAlignment='Center' HorizontalAlignment='Left'/>
+                            <ContentPresenter x:Name='Sel' IsHitTestVisible='False' Content='{TemplateBinding SelectionBoxItem}' ContentTemplate='{TemplateBinding SelectionBoxItemTemplate}' Margin='10,0,28,0' VerticalAlignment='Center' HorizontalAlignment='Left'/>
                             <Popup IsOpen='{TemplateBinding IsDropDownOpen}' Placement='Bottom' AllowsTransparency='True' Focusable='False' PopupAnimation='Fade'>
                                 <Border MinWidth='{Binding ActualWidth, ElementName=Root}' MaxHeight='{TemplateBinding MaxDropDownHeight}' Background='{StaticResource DkBg}' BorderBrush='{StaticResource DkBorder}' BorderThickness='1' CornerRadius='6' Margin='0,2,0,0'>
                                     <ScrollViewer>
@@ -99,6 +105,9 @@
                                 </Border>
                             </Popup>
                         </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property='IsEnabled' Value='False'><Setter TargetName='Sel' Property='Opacity' Value='0.8'/></Trigger>
+                        </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
@@ -169,6 +178,30 @@
                             <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='B' Property='Background' Value='#454A5A'/></Trigger>
                             <Trigger Property='IsPressed' Value='True'><Setter TargetName='B' Property='Background' Value='#3A5FCD'/></Trigger>
                             <Trigger Property='IsEnabled' Value='False'><Setter Property='Opacity' Value='0.45'/></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- The one main action of a page or window (Compare, Set up, Save changes): filled with the accent. -->
+        <Style x:Key='Primary' TargetType='Button'>
+            <Setter Property='Foreground' Value='#FFFFFF'/>
+            <Setter Property='Margin' Value='0,4,8,4'/>
+            <Setter Property='Cursor' Value='Hand'/>
+            <Setter Property='Template'>
+                <Setter.Value>
+                    <ControlTemplate TargetType='Button'>
+                        <Border x:Name='B' Background='#3A5FCD' CornerRadius='6' Padding='14,7'>
+                            <ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center'/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='B' Property='Background' Value='#4A6FE0'/></Trigger>
+                            <Trigger Property='IsPressed' Value='True'><Setter TargetName='B' Property='Background' Value='#2F4FB0'/></Trigger>
+                            <Trigger Property='IsEnabled' Value='False'>
+                                <Setter TargetName='B' Property='Background' Value='#33363F'/>
+                                <Setter Property='Opacity' Value='0.45'/>
+                            </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>

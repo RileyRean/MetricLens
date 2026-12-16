@@ -391,5 +391,127 @@ namespace MetricLens.Tests
             Assert.Equal("Power", n);
             Assert.Equal("W", u);
         }
+
+        [Fact]
+        public void SummaryUsesTheBenchmarkWindowAndTheBusiestGpu()
+        {
+            string p = Path.Combine(_dir, "summary.csv");
+            var cols = new List<SeriesInfo>
+            {
+                new SeriesInfo { Id = "/intelcpu/0/temperature/1", Name = "P-Core #1", Hardware = "CPU", Type = "Temperature", Unit = "°C" },
+                new SeriesInfo { Id = "/intelcpu/0/temperature/0", Name = "CPU Package", Hardware = "CPU", Type = "Temperature", Unit = "°C" },
+                new SeriesInfo { Id = "/gpu-intel-integrated/0/load/0", Name = "D3D 3D", Hardware = "Intel UHD", Type = "Load", Unit = "%" },
+                new SeriesInfo { Id = "/gpu-intel-integrated/0/temperature/0", Name = "GPU Core", Hardware = "Intel UHD", Type = "Temperature", Unit = "°C" },
+                new SeriesInfo { Id = "/gpu-nvidia/0/load/0", Name = "GPU Core", Hardware = "RTX", Type = "Load", Unit = "%" },
+                new SeriesInfo { Id = "/gpu-nvidia/0/temperature/0", Name = "GPU Core", Hardware = "RTX", Type = "Temperature", Unit = "°C" },
+            };
+            var t0 = new DateTime(2026, 12, 14, 12, 0, 0);
+            using (var w = new RecordingWriter(p, "capture", cols, null, 0))
+            {
+                for (int i = 0; i < 30; i++)
+                {
+                    if (i == 10) w.Event(t0.AddSeconds(i), "start: Cinebench R23 (Cinebench)");
+                    if (i == 20) w.Event(t0.AddSeconds(i), "end: Cinebench R23");
+                    bool run = i >= 10 && i <= 20;
+                    w.Write(t0.AddSeconds(i), new[] { run ? 80f : 40f, run ? 90f : 45f, 5f, 50f, run ? 95f : 1f, run ? 70f : 40f });
+                }
+            }
+            var r = RunSummary.Of(RecordingReader.Load(p));
+            Assert.True(r.HasBenchmark);
+            Assert.Equal("Cinebench R23", r.Benchmark);
+            Assert.Equal(10, r.Seconds, 3);
+            // The package, not the first core; only the benchmark's samples.
+            var cpu = r.Get("cpu.temp");
+            Assert.Equal("/intelcpu/0/temperature/0", cpu.SeriesId);
+            Assert.Equal(90, cpu.Stats.Avg, 3);
+            // The GPU that had the load, not the integrated one listed first.
+            Assert.Equal("/gpu-nvidia/0/temperature/0", r.Get("gpu.temp").SeriesId);
+            Assert.Null(r.Get("cpu.power"));
+        }
+
+        [Fact]
+        public void LiveSeriesPickLoadsAndTheNewestValue()
+        {
+            string p = Path.Combine(_dir, "live.csv");
+            var cols = new List<SeriesInfo>
+            {
+                new SeriesInfo { Id = "/intelcpu/0/load/1", Name = "CPU Core #1", Hardware = "CPU", Type = "Load", Unit = "%" },
+                new SeriesInfo { Id = "/intelcpu/0/load/0", Name = "CPU Total", Hardware = "CPU", Type = "Load", Unit = "%" },
+                new SeriesInfo { Id = "/intelcpu/0/temperature/0", Name = "CPU Package", Hardware = "CPU", Type = "Temperature", Unit = "°C" },
+                new SeriesInfo { Id = "/gpu-intel-integrated/0/load/0", Name = "D3D 3D", Hardware = "Intel UHD", Type = "Load", Unit = "%" },
+                new SeriesInfo { Id = "/gpu-nvidia/0/load/0", Name = "GPU Core", Hardware = "RTX", Type = "Load", Unit = "%" },
+            };
+            var t0 = new DateTime(2026, 12, 14, 12, 0, 0);
+            using (var w = new RecordingWriter(p, "session", cols, null, 0))
+            {
+                // The NVIDIA GPU works only in the last minute: it is the one shown now.
+                for (int i = 0; i < 300; i++)
+                    w.Write(t0.AddSeconds(i), new[] { 50f, 20f + i % 3, i == 299 ? float.NaN : 60f + i % 2, i < 240 ? 30f : 2f, i < 240 ? 0f : 90f });
+            }
+            var rec = RecordingReader.Load(p);
+            var all = RunSummary.Series(rec, true);
+            Assert.Equal("/intelcpu/0/load/0", all.Single(h => h.Key == "cpu.load").SeriesId);
+            Assert.Equal("/gpu-nvidia/0/load/0", all.Single(h => h.Key == "gpu.load").SeriesId);
+            Assert.Equal("/intelcpu/0/temperature/0", all.Single(h => h.Key == "cpu.temp").SeriesId);
+            Assert.DoesNotContain(RunSummary.Series(rec), h => h.Key.EndsWith(".load"));
+            // The last row has a gap in the temperature: the sample before it.
+            Assert.Equal(60 + 298 % 2, RunSummary.Last(rec, "/intelcpu/0/temperature/0"), 3);
+            Assert.Equal(20 + 299 % 3, RunSummary.Last(rec, "/intelcpu/0/load/0"), 3);
+            Assert.True(double.IsNaN(RunSummary.Last(rec, "/nothing")));
+            Assert.Empty(RunSummary.Series(new Recording(), true));
+        }
+
+        [Fact]
+        public void TailModeReadsTheHeadAndOnlyTheEnd()
+        {
+            string p = Path.Combine(_dir, "long.csv");
+            var t0 = new DateTime(2026, 12, 14, 0, 0, 0);
+            // Forced to the disk only every minute: 20000 forced writes take over a minute on Windows.
+            using (var w = new RecordingWriter(p, "session", Cols(), null, 60))
+                for (int i = 0; i < 20000; i++) w.Write(t0.AddSeconds(i), new[] { (float)i, 1f });
+            var r = new RecordingReader(p) { TailBytes = 16 * 1024, KeepLast = 50 };
+            r.ReadMore();
+            Assert.Equal(2, r.Rec.Series.Count);
+            Assert.True(r.Rec.Count < 2000, r.Rec.Count.ToString());
+            Assert.Equal(19999f, r.Rec.Series[0].Values[r.Rec.Count - 1]);
+            // New rows are read as they come; old ones are dropped.
+            using (var fs = new FileStream(p, FileMode.Append))
+            using (var sw = new StreamWriter(fs))
+                for (int i = 20000; i < 20200; i++) sw.Write(t0.AddSeconds(i).ToString(RecordingWriter.TimeFormat, System.Globalization.CultureInfo.InvariantCulture) + ",," + i + ",1\r\n");
+            r.ReadMore();
+            Assert.True(r.Rec.Count <= 100);
+            Assert.Equal(20199f, r.Rec.Series[0].Values[r.Rec.Count - 1]);
+            Assert.Equal(r.Rec.Count, r.Rec.Series[0].Values.Count);
+            // Not asked for a long time (the page was hidden): the backlog is skipped too, only its end is read.
+            using (var fs = new FileStream(p, FileMode.Append))
+            using (var sw = new StreamWriter(fs))
+                for (int i = 20200; i < 30000; i++) sw.Write(t0.AddSeconds(i).ToString(RecordingWriter.TimeFormat, System.Globalization.CultureInfo.InvariantCulture) + ",," + i + ",1\r\n");
+            r.ReadMore();
+            Assert.True(r.Rec.Count <= 100, r.Rec.Count.ToString());
+            Assert.Equal(29999f, r.Rec.Series[0].Values[r.Rec.Count - 1]);
+            Assert.Equal(r.Rec.Count, r.Rec.Series[1].Values.Count);
+        }
+
+        [Fact]
+        public void SummaryPrefersTheAverageClockAndFallsBackToTheWholeRun()
+        {
+            string p = Path.Combine(_dir, "clock.csv");
+            var cols = new List<SeriesInfo>
+            {
+                new SeriesInfo { Id = "/derived/cpu/clock/fastest", Name = "Core clock (fastest)", Hardware = "CPU", Type = "Clock", Unit = "MHz" },
+                new SeriesInfo { Id = "/derived/cpu/clock/average", Name = "Core clock (average)", Hardware = "CPU", Type = "Clock", Unit = "MHz" },
+            };
+            var t0 = new DateTime(2026, 12, 14, 12, 0, 0);
+            using (var w = new RecordingWriter(p, "capture", cols, null, 0))
+            {
+                for (int i = 0; i < 10; i++) w.Write(t0.AddSeconds(i), new[] { 5000f, 4000f });
+                // A start marker after the last sample: no sample in the window.
+                w.Event(t0.AddSeconds(20), "start: Test (test)");
+            }
+            var r = RunSummary.Of(RecordingReader.Load(p));
+            Assert.Equal("/derived/cpu/clock/average", r.Get("cpu.clock").SeriesId);
+            Assert.False(r.HasBenchmark);
+            Assert.Equal(4000, r.Get("cpu.clock").Stats.Avg, 3);
+        }
     }
 }

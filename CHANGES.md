@@ -2,7 +2,18 @@
 
 What changed in each version, newest first. The text of a version can be copied into its GitHub release.
 
-## 0.0.2
+## Unreleased
+
+### Results at a glance
+- **Home** page, the first one shown: what the collector records now (live CPU and GPU temperature, power and load), this PC's CPU, GPU, memory and drives, the **latest benchmark** with big numbers (average over the benchmark, peak, and the difference to the previous run of the same benchmark) and **Compare with previous run**, and the recent results.
+- **Recordings** as result cards: each benchmark run shows its name, time, length and average CPU and GPU temperature and power; sessions are slim rows with their time, length and size. Filters Benchmarks / Sessions / Kept / All, click to choose runs, Compare in the header; the list refreshes by itself.
+- **Compare** starts with a result column per run: benchmark, date, length and the averages of its main sensors, the peak for A and the difference to A for B to D. Alignment and remove are spelled out in that column; the time ranges sit directly above the graphs, and each graph lane names its run ("A · Cinebench R23 · 16 Dec 19:30").
+- Marker labels at the right edge of a graph are no longer cut off.
+- The main action of a page (Compare, Set up, Save changes) stands out.
+- The drive choice in the setup is dark and readable.
+- The live values on Home read only the end of the current session file, however long Windows has been running.
+
+## 0.1.0
 
 ### Looks like RogControl
 - RogControl's design: the dotted background, its own title bar with minimize, maximize and close, and a **menu on the left** with group headings and a red bar on the chosen item. **Compare**, **Recordings** and **Sensors** are pages; the settings (Collector, Measuring, Recorded sensors, Benchmarks, Storage, Updates) are sections of one page, as in RogControl, instead of a separate window.

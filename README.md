@@ -10,7 +10,7 @@ It is written in C# with WPF on .NET 10. The graphs, the recording format and th
 
 ## The window
 MetricLens looks like RogControl: a dark dotted background, its own title bar, and a menu on the left.
-- **Analyze**: **Compare** (graphs and the values table, with the toolbar and the compared runs on top), **Recordings** (everything recorded, by day) and **Sensors** (what the graphs show).
+- **Analyze**: **Home** (what the PC does now and how the last benchmark went), **Compare** (each run's result on top, then the graphs and the values table), **Recordings** (every benchmark run as a result card, and the everyday sessions) and **Sensors** (what the graphs show).
 - **Collector**: Collector (service and PawnIO), Measuring, Recorded sensors, Benchmarks, Storage. **App**: Updates. These are sections of one settings page; the menu jumps to a section and marks the one you are looking at, as in RogControl.
 - The pill in the title bar shows what the collector is doing (green: recording, orange: capturing or needs attention); click it for the collector settings.
 
@@ -29,7 +29,9 @@ MetricLens looks like RogControl: a dark dotted background, its own title bar, a
 
 ### 3. Opens logs again and compares them
 - Open up to **four runs** at once (A, B, C, D): double-click a recording, select several (Ctrl+click) and press **Compare**, use **Open** in the toolbar, or drop files on the window. Right-click a benchmark capture for **Compare with the previous run** of the same benchmark.
-- The **Recordings** page lists everything under day headings (Today, Yesterday, ...), with the recordings you keep at the top.
+- **Home** shows live CPU and GPU temperature, power and load, your hardware, and the **latest benchmark** in big numbers (average over the benchmark, the peak below, and the difference to the previous run of the same benchmark), with **Compare with previous run**, and the recent results.
+- The **Recordings** page shows each benchmark run as a card with its name, time, length and average CPU and GPU temperature and power, under day headings (Today, Yesterday, ...). Filter Benchmarks, Sessions, Kept or All; click cards to choose them and press **Compare** (or Enter); Shift+click picks a range, Delete deletes, Esc clears.
+- On **Compare**, each run (A to D) gets a result column on top: its benchmark, date and length, and the average of its main sensors over the benchmark, with the peak for A and the difference to A for the others. The run's alignment (**Aligned at**, **Shift**) and its remove button sit in that column; the time ranges (Benchmark, 5 min, 30 min, 2 h, All) sit right above the graphs.
 - Each run has an **anchor**, the moment that counts as time 0. A capture starts at its benchmark start, so two Time Spy runs line up even if they were recorded weeks apart. Any event in the file can be the anchor, and **Shift** moves a run by seconds for fine alignment (up to a million seconds either way).
 - **Side by side**: one graph per run, stacked, on the same scales. **Overlay**: all runs in one graph, told apart by line style (A solid, B dashed, C dotted, D dash-dot).
 - **Point at any graph** and the cursor moves in every graph and every run at the same time. A box next to the cursor shows that graph's sensors for every run. The table on the right (**At the cursor**) has one line per sensor: a column per run, and a column per run B to D with its difference to A (▲ higher, ▼ lower). **Click** pins the cursor, the **arrow keys** move it one sample at a time, and **Esc** or a right click frees it.

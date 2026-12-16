@@ -36,6 +36,28 @@ namespace MetricLens.Viewer
         public static readonly double[][] Dashes = { null, new double[] { 4, 2 }, new double[] { 1, 1.6 }, new double[] { 5, 2, 1, 2 } };
         public double[] Dash { get { return Dashes[Slot % Dashes.Length]; } }
 
+        // The run's headline numbers (RunSummary) for the compare header: computed once, again only when the data or the
+        // markers changed, and for a live run at most every 5 seconds (not at every redraw).
+        RunSummary _summary;
+        int _summaryCount = -1, _summaryMarkers = -1;
+        DateTime _summaryAt;
+
+        public RunSummary Summary
+        {
+            get
+            {
+                bool stale = _summary == null || _summaryCount != Rec.Count || _summaryMarkers != Rec.Markers.Count;
+                if (stale && (_summary == null || !Live || (DateTime.UtcNow - _summaryAt).TotalSeconds >= 5))
+                {
+                    _summary = RunSummary.Of(Rec);
+                    _summaryCount = Rec.Count;
+                    _summaryMarkers = Rec.Markers.Count;
+                    _summaryAt = DateTime.UtcNow;
+                }
+                return _summary;
+            }
+        }
+
         public void SetAnchor(Marker m)
         {
             Anchor = m != null ? m.T : 0;

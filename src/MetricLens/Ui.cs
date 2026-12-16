@@ -56,6 +56,49 @@ namespace MetricLens.Viewer
             };
         }
 
+        // ---------- result kit: stat tiles and run badges (Home, Recordings result cards, Compare header) ----------
+
+        // One headline number: a small label on top, the value large with its unit, a muted line below (peak, a
+        // difference). Text stays in text colours; colour only marks identity (a run badge next to it).
+        public static Border StatTile(string label, string value, string unit, string sub = null, UIElement badge = null)
+        {
+            var top = new DockPanel();
+            if (badge != null) { DockPanel.SetDock(badge, Dock.Right); top.Children.Add(badge); }
+            top.Children.Add(new TextBlock { Text = label, Foreground = Muted, FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis });
+            var num = new TextBlock { Foreground = Text, VerticalAlignment = VerticalAlignment.Bottom };
+            num.Inlines.Add(new System.Windows.Documents.Run(value) { FontSize = 26, FontWeight = FontWeights.SemiBold });
+            if (!string.IsNullOrEmpty(unit)) num.Inlines.Add(new System.Windows.Documents.Run(" " + unit) { FontSize = 13, Foreground = Muted });
+            Fmt.Tabular(num);
+            var stack = new StackPanel();
+            stack.Children.Add(top);
+            stack.Children.Add(num);
+            if (!string.IsNullOrEmpty(sub)) stack.Children.Add(Fmt.Tabular(new TextBlock { Text = sub, Foreground = Muted, FontSize = 11.5, TextTrimming = TextTrimming.CharacterEllipsis }));
+            return new Border
+            {
+                Child = stack, Background = Br("#1E1F24"), BorderBrush = Br("#34353C"), BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(6), Padding = new Thickness(12, 8, 12, 9), Margin = new Thickness(0, 0, 8, 8), MinWidth = 120
+            };
+        }
+
+        // Tiles in rows of equal columns.
+        public static System.Windows.Controls.Primitives.UniformGrid Tiles(int columns, params UIElement[] tiles)
+        {
+            var g = new System.Windows.Controls.Primitives.UniformGrid { Columns = columns };
+            foreach (var t in tiles) g.Children.Add(t);
+            return g;
+        }
+
+        // A run's letter (A to D) in a small rounded box: how runs are named everywhere.
+        public static Border RunBadge(string letter)
+        {
+            return new Border
+            {
+                Child = new TextBlock { Text = letter, FontWeight = FontWeights.Bold, FontSize = 12, Foreground = Text, HorizontalAlignment = HorizontalAlignment.Center },
+                Background = Br("#2C2E36"), BorderBrush = Br("#4A4C57"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(4),
+                Width = 22, Height = 20, Padding = new Thickness(0, 1, 0, 0), VerticalAlignment = VerticalAlignment.Center
+            };
+        }
+
         public static UIElement Title(string text, params UIElement[] right)
         {
             var t = new TextBlock { Text = text, FontSize = 15, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
@@ -122,6 +165,14 @@ namespace MetricLens.Viewer
             GlyphUpdate = "\uE896";
 
         // A flat toolbar button with an icon and an optional text.
+        // The one main action of a page or window, filled with the accent (App.xaml 'Primary').
+        public static Button Primary(Button b)
+        {
+            var st = Application.Current.TryFindResource("Primary") as Style;
+            if (st != null) b.Style = st;
+            return b;
+        }
+
         public static Button Tool(string glyph, string text, string tip)
         {
             var b = new Button { Style = (Style)Application.Current.FindResource("Tool"), ToolTip = tip };

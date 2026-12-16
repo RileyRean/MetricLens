@@ -45,6 +45,11 @@ namespace MetricLens.Data
         static readonly DateTime SecondsBase = new DateTime(2000, 1, 1);
         bool _secondsTime;
 
+        // Tail mode (live tiles that need only the latest values): the first read takes the head of the file and then only
+        // its last TailBytes, and only the last KeepLast samples are kept in memory. 0: everything (the default).
+        public long TailBytes;
+        public int KeepLast;
+
         public RecordingReader(string path)
         {
             _path = path;
@@ -82,6 +87,11 @@ namespace MetricLens.Data
                     var bom = new byte[3];
                     if (fs.Read(bom, 0, 3) == 3 && bom[0] == 0xEF && bom[1] == 0xBB && bom[2] == 0xBF) _pos = 3;
                 }
+                // Tail mode: a large backlog (the first read, or after the reader was not asked for a while) is skipped.
+                if (TailBytes > 0 && fs.Length - _pos > TailBytes * 2)
+                {
+                    if (!_headerDone) SkipToTail(fs); else JumpTo(fs, fs.Length - TailBytes);
+                }
                 fs.Seek(_pos, SeekOrigin.Begin);
                 if (_buf == null) _buf = new byte[1 << 20];
                 var buf = _buf;
@@ -96,6 +106,7 @@ namespace MetricLens.Data
                     int last = Array.LastIndexOf(buf, (byte)'\n', total - 1, total);
                     if (last < 0) { carry = total; continue; }
                     Process(_enc.GetString(buf, 0, last + 1));
+                    if (KeepLast > 0 && Rec.Count > KeepLast * 2) Trim(Rec.Count - KeepLast);
                     _pos += last + 1;
                     carry = total - (last + 1);
                     Buffer.BlockCopy(buf, last + 1, buf, 0, carry);
@@ -108,7 +119,49 @@ namespace MetricLens.Data
                     _pos += carry;
                 }
             }
+            if (KeepLast > 0 && Rec.Count > KeepLast * 2) Trim(Rec.Count - KeepLast);
             return Rec.Count != before || Rec.Markers.Count != markers;
+        }
+
+        // Reads the head (up to the header row) from the start, then moves on to the first whole line of the last
+        // TailBytes of the file.
+        void SkipToTail(FileStream fs)
+        {
+            fs.Seek(_pos, SeekOrigin.Begin);
+            var head = new byte[(int)Math.Min(1 << 20, fs.Length - _pos)];
+            int n = 0;
+            while (n < head.Length) { int r = fs.Read(head, n, head.Length - n); if (r <= 0) break; n += r; }
+            if (_enc == null) _enc = DetectEncoding(head, 0, n);
+            int start = 0;
+            while (!_headerDone)
+            {
+                int nl = Array.IndexOf(head, (byte)'\n', start, n - start);
+                if (nl < 0) return; // a head longer than 1 MB: read the whole file as usual
+                int len = nl - start;
+                if (len > 0 && head[nl - 1] == (byte)'\r') len--;
+                if (len > 0) Line(_enc.GetString(head, start, len));
+                start = nl + 1;
+            }
+            _pos += start;
+            JumpTo(fs, fs.Length - TailBytes);
+        }
+
+        // Moves on to the first whole line at or after the byte offset (never back).
+        void JumpTo(FileStream fs, long at)
+        {
+            if (at <= _pos) return;
+            fs.Seek(at, SeekOrigin.Begin);
+            int b;
+            while ((b = fs.ReadByte()) >= 0) { at++; if (b == '\n') break; }
+            _pos = at;
+            _lastWasSample = false;
+        }
+
+        // Forgets the oldest samples (tail mode).
+        void Trim(int drop)
+        {
+            Rec.T.RemoveRange(0, drop);
+            foreach (var s in Rec.Series) if (s.Values.Count >= drop) s.Values.RemoveRange(0, drop);
         }
 
         internal static Encoding DetectEncoding(byte[] b, int start, int count)

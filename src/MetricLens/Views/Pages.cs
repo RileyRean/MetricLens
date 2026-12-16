@@ -7,6 +7,7 @@ using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Threading;
 using MetricLens.Collector;
 using MetricLens.Data;
@@ -14,77 +15,121 @@ using MetricLens.Data;
 namespace MetricLens.Viewer
 {
     // A page of the main window in RogControl's style: a big title, a short note, then the content in a card that fills
-    // the rest of the height.
+    // the rest of the height. TitleRow holds the title; a page may dock controls next to it (left) or at its end (right).
     public abstract class Page : DockPanel
     {
+        protected readonly DockPanel TitleRow = new DockPanel { LastChildFill = false };
+
         protected Page(string title, string note)
         {
             Margin = new Thickness(18, 12, 18, 14);
             var head = new StackPanel();
-            head.Children.Add(new TextBlock { Text = title, FontSize = 20, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 2) });
+            var t = new TextBlock { Text = title, FontSize = 20, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 2), VerticalAlignment = VerticalAlignment.Center };
+            DockPanel.SetDock(t, Dock.Left);
+            TitleRow.Children.Add(t);
+            head.Children.Add(TitleRow);
             if (!string.IsNullOrEmpty(note)) head.Children.Add(Ui.Note(note));
             SetDock(head, Dock.Top);
             Children.Add(head);
         }
     }
 
-    // Recordings: everything the collector saved, newest first under day headings, the kept ones at the top.
-    // Double-click opens a recording on the Compare page; Ctrl+click several and Compare opens them side by side;
-    // right-click for Compare with the previous run, Keep, Rename, Show in folder and Delete.
+    // Recordings, like a benchmark app's results list: every benchmark run is a card with its name, when it ran, how long
+    // and its headline numbers (averages over the benchmark, RunSummary); sessions are slim rows. Newest first under day
+    // headings; in All the kept ones come first. Click cards to choose runs, then Compare (or double-click one to open it);
+    // each card offers Compare with previous; right-click for Keep, Rename, Show in folder and Delete.
     public sealed class RecordingsPage : Page
     {
+        // Filters, in the order of the switch.
+        const int Benchmarks = 0, Sessions = 1, KeptOnly = 2, All = 3;
+        // Cards built at a time ("Show more" adds the next ones): hundreds of recordings stay quick to show.
+        const int Batch = 150;
+
         readonly Workspace _ws;
         readonly Action _toCompare;
-        readonly ListBox _library = new ListBox { SelectionMode = SelectionMode.Extended };
-        readonly ComboBox _filter = new ComboBox { MinWidth = 130 };
+        readonly StackPanel _list = new StackPanel { Background = Brushes.Transparent };
+        readonly ScrollViewer _scroll;
         readonly TextBlock _libStatus = Ui.Status();
+        readonly RadioButton[] _filters;
+        readonly Button _compare, _clear;
+        readonly TextBlock _selText = new TextBlock { Foreground = Ui.Muted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 0) };
+        readonly HashSet<string> _selected = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        readonly List<Entry> _shown = new List<Entry>();
+        readonly DispatcherTimer _watch = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
+        List<LibraryItem> _items = new List<LibraryItem>();
+        Dictionary<string, LibraryItem> _previous = new Dictionary<string, LibraryItem>(StringComparer.OrdinalIgnoreCase);
+        CollectorState _state;
+        CollectorSettings _settings = new CollectorSettings();
+        int _filter = Benchmarks, _limit = Batch, _fillGen, _showGen;
+        string _anchor, _folders;
+        bool _listed;
+
 
         public RecordingsPage(Workspace ws, Action toCompare)
-            : base("Recordings", "Sessions hold everything since a start of Windows; captures hold one benchmark run with the minute before and after. Recordings you keep are never deleted.")
+            : base("Recordings", "Each benchmark run is saved with the minute before and after; sessions hold everything since a start of Windows. Click runs to choose them, then Compare. Recordings you keep are never deleted.")
         {
             _ws = ws;
             _toCompare = toCompare;
-            foreach (var f in new[] { "Everything", "Captures", "Sessions", "Kept" }) _filter.Items.Add(f);
-            _filter.SelectedIndex = 0;
-            _filter.SelectionChanged += (s, a) => FillLibrary();
-            var add = Ui.Button("Compare", "Open the selected recordings side by side (Ctrl+click to select several), or double-click one.");
-            var del = Ui.Button("Delete");
-            var folder = Ui.Button("Open folder");
-            var refresh = Ui.Button("Refresh");
-            add.Click += (s, a) => AddSelected();
-            del.Click += (s, a) => DeleteSelected();
+            _filters = new[] { "Benchmarks", "Sessions", "Kept", "All" }.Select(n => new RadioButton { Content = n }).ToArray();
+            _filters[Benchmarks].ToolTip = "Benchmark runs and captures, with their headline numbers";
+            _filters[Sessions].ToolTip = "Everyday recordings: everything since a start of Windows";
+            _filters[KeptOnly].ToolTip = "Recordings you kept: never deleted by the clean-up";
+            _filters[All].ToolTip = "Everything, the kept recordings first";
+            _filters[_filter].IsChecked = true;
+            for (int i = 0; i < _filters.Length; i++)
+            {
+                int f = i;
+                // A new filter starts a new choice: Delete and Compare act only on runs that can be seen.
+                _filters[i].Checked += (s, a) => { if (_filter == f) return; _filter = f; _limit = Batch; _anchor = null; _selected.Clear(); Show(); _scroll.ScrollToTop(); };
+            }
+            var seg = Ui.Segmented("recordings-filter", _filters);
+            seg.Margin = new Thickness(20, 0, 0, 0);
+            DockPanel.SetDock(seg, Dock.Left);
+            TitleRow.Children.Add(seg);
+
+            _compare = Ui.Primary(Ui.Button("Compare", "Open the chosen runs side by side on the Compare page (click 2 to 4 runs to choose them)."));
+            var folder = Ui.Button("Open folder", "Show the recordings folder in Explorer.");
+            _clear = new Button { Content = "Clear", Style = (Style)Application.Current.FindResource("Tool"), ToolTip = "Choose none (Esc)", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
+            _compare.Click += (s, a) => AddSelected();
+            ToolTipService.SetShowOnDisabled(_compare, true);
             folder.Click += (s, a) => OpenFolder();
-            refresh.Click += (s, a) => FillLibrary();
-            _library.MouseDoubleClick += (s, a) => AddSelected();
-            _library.KeyDown += (s, a) => { if (a.Key == Key.Enter) AddSelected(); else if (a.Key == Key.Delete) DeleteSelected(); };
+            _clear.Click += (s, a) => { _selected.Clear(); UpdateSelection(); };
+            folder.Margin = new Thickness(0, 4, 0, 4);
+            var right = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            right.Children.Add(_selText);
+            right.Children.Add(_clear);
+            right.Children.Add(_compare);
+            right.Children.Add(folder);
+            DockPanel.SetDock(right, Dock.Right);
+            TitleRow.Children.Add(right);
+
+            _scroll = new ScrollViewer { Content = _list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = true, FocusVisualStyle = null, Padding = new Thickness(0, 4, 0, 0) };
             // One right-click menu for the list, filled for the recording under the pointer when it opens (building one
             // per recording, each looking for its previous run, made long lists slow to show).
-            _library.ContextMenu = new ContextMenu();
-            _library.ContextMenuOpening += (s, a) =>
+            _list.ContextMenu = new ContextMenu();
+            _list.ContextMenuOpening += (s, a) =>
             {
-                var li = ItemUnder(a.OriginalSource as DependencyObject);
-                var it = li != null ? li.DataContext as LibraryItem : null;
-                if (it == null) { a.Handled = true; return; }
-                FillMenu(_library.ContextMenu, it);
+                var e = EntryUnder(a.OriginalSource as DependencyObject);
+                if (e == null) { a.Handled = true; return; }
+                FillMenu(_list.ContextMenu, e.Item);
             };
-            var top = Ui.Row("Show", _filter);
-            var bottom = Ui.Stack(Ui.Buttons(add, del, folder, refresh), _libStatus);
-            var dock = new DockPanel();
-            DockPanel.SetDock(top, Dock.Top);
-            DockPanel.SetDock(bottom, Dock.Bottom);
-            dock.Children.Add(top);
-            dock.Children.Add(bottom);
-            dock.Children.Add(_library);
-            Children.Add(Ui.Card(dock, 0));
-            // Read when the page is shown (and on Refresh or a filter change), never at every start of the window.
-            IsVisibleChanged += (s, a) => { if (IsVisible) FillLibrary(); };
+            Grid.SetIsSharedSizeScope(_list, true);
+            PreviewKeyDown += OnKey;
+            SetDock(_libStatus, Dock.Bottom);
+            Children.Add(_libStatus);
+            Children.Add(_scroll);
+            UpdateSelection();
+            // Read when the page is shown, and again while it is shown when a recordings folder changes (a new capture,
+            // one deleted elsewhere); never at every start of the window.
+            IsVisibleChanged += (s, a) =>
+            {
+                if (IsVisible) { FillLibrary(); _watch.Start(); }
+                else _watch.Stop();
+            };
+            _watch.Tick += (s, a) => Watch();
         }
 
-        List<LibraryItem> _items = new List<LibraryItem>();
-
-        // The recordings, newest first, under day headings (Today, Yesterday, Monday 12 Dec, ...), with the recordings you
-        // keep at the top. Right-click a recording for Compare with the previous run, Keep, Rename, Show in folder, Delete.
-        int _fillGen;
+        // ---------- reading and showing ----------
 
         // The files are read on a worker thread (each one's first 8 KB; a sleeping drive can take a while), then shown.
         public async void FillLibrary()
@@ -94,37 +139,179 @@ namespace MetricLens.Viewer
             string active = st != null && st.IsAlive() ? st.SessionPath : null;
             var settings = CollectorSettings.Load();
             List<LibraryItem> list;
-            try { list = await System.Threading.Tasks.Task.Run(() => Library.List(settings, active)); }
-            catch (Exception ex) { _libStatus.Text = "The recordings could not be listed: " + ex.Message; return; }
+            string folders;
+            try
+            {
+                list = await System.Threading.Tasks.Task.Run(() => Library.List(settings, active));
+                folders = await System.Threading.Tasks.Task.Run(() => FolderStamp(settings, st));
+            }
+            catch (Exception ex) { if (gen == _fillGen) _libStatus.Text = "The recordings could not be listed: " + ex.Message; return; }
             if (gen != _fillGen) return;
-            var keepSel = new HashSet<string>(_library.SelectedItems.OfType<ListBoxItem>().Select(li => li.Tag as string).Where(p => p != null), StringComparer.OrdinalIgnoreCase);
-            _library.Items.Clear();
             _items = list;
-            var items = _items;
-            switch (_filter.SelectedIndex)
+            _state = st;
+            _settings = settings;
+            _folders = folders;
+            _previous = Library.PreviousOfEach(list);
+            _listed = true;
+            // Numbers of files that are gone are forgotten.
+            var paths = new HashSet<string>(list.Select(i => i.Path), StringComparer.OrdinalIgnoreCase);
+            SummaryCache.Keep(paths);
+            _selected.RemoveWhere(p => !paths.Contains(p));
+            Show();
+        }
+
+        // What changes when a recording is added, deleted, kept or renamed, or the collector starts or ends a file: the
+        // folders' last write times and the files being written. Cheap: no file is opened.
+        static string FolderStamp(CollectorSettings s, CollectorState st)
+        {
+            var bases = new List<string> { Paths.RecordingsBase(s), Paths.Root };
+            try { bases.AddRange(Paths.OldRecordingsBases(s)); } catch { }
+            var sb = new System.Text.StringBuilder();
+            foreach (var b in bases)
+                foreach (var d in new[] { Paths.CapturesIn(b), Paths.SessionsIn(b), Paths.KeptIn(b) })
+                    try { sb.Append(Directory.Exists(d) ? Directory.GetLastWriteTimeUtc(d).Ticks : 0).Append('|'); } catch { sb.Append("?|"); }
+            if (st != null && st.IsAlive()) sb.Append(st.SessionPath).Append('|').Append(st.CapturePath);
+            return sb.ToString();
+        }
+
+        async void Watch()
+        {
+            if (!IsVisible || !_listed || _folders == null) return;
+            var settings = _settings;
+            string now;
+            try { now = await System.Threading.Tasks.Task.Run(() => FolderStamp(settings, CollectorState.Load())); }
+            catch { return; }
+            // FillLibrary sets the new stamp when it has listed the folders; if listing fails, the old one stays and the
+            // next look tries again.
+            if (IsVisible && _folders != null && now != _folders) FillLibrary();
+        }
+
+        List<LibraryItem> Filtered()
+        {
+            switch (_filter)
             {
-                case 1: items = items.Where(i => i.Kind == "capture" && !i.Kept).ToList(); break;
-                case 2: items = items.Where(i => i.Kind == "session" && !i.Kept).ToList(); break;
-                case 3: items = items.Where(i => i.Kept).ToList(); break;
+                case Benchmarks: return _items.Where(i => i.Kind != "session").ToList();
+                case Sessions: return _items.Where(i => i.Kind == "session").ToList();
+                case KeptOnly: return _items.Where(i => i.Kept).ToList();
+                default: return _items.Where(i => i.Kept).Concat(_items.Where(i => !i.Kept)).ToList();
             }
-            var kept = items.Where(i => i.Kept).ToList();
-            if (kept.Count > 0)
-            {
-                Heading("Kept  ·  never deleted");
-                foreach (var it in kept) AddItem(it, keepSel);
-            }
+        }
+
+        // Builds the cards of the chosen filter, newest first under day headings, then reads the captures' numbers.
+        void Show()
+        {
+            int gen = ++_showGen;
+            _list.Children.Clear();
+            _shown.Clear();
+            var items = Filtered();
+            var cards = new List<ResultCard>();
+            if (items.Count == 0) _list.Children.Add(Empty());
             string day = null;
-            foreach (var it in items.Where(i => !i.Kept))
+            bool keptHead = false;
+            int n = 0;
+            foreach (var it in items)
             {
-                string d = DayName(it.Started);
-                if (d != day) { Heading(d); day = d; }
-                AddItem(it, keepSel);
+                if (n >= _limit)
+                {
+                    var more = Ui.Button("Show " + Math.Min(Batch, items.Count - n) + " more", (items.Count - n) + " older recordings are not shown yet.");
+                    more.HorizontalAlignment = HorizontalAlignment.Center;
+                    more.Click += (s, a) => { _limit += Batch; Show(); };
+                    _list.Children.Add(more);
+                    break;
+                }
+                // In All the kept recordings come first, under their own heading and with their date.
+                bool inKept = _filter == All && it.Kept;
+                if (inKept && !keptHead) { Heading("Kept  ·  never deleted"); keptHead = true; }
+                if (!inKept)
+                {
+                    string d = DayName(it.Started);
+                    if (d != day) { Heading(d); day = d; }
+                }
+                bool live = Workspace.BeingWritten(_state, it.Path) || it.Active;
+                Entry e;
+                if (it.Kind == "session") e = new SessionRow(it, inKept, live);
+                else
+                {
+                    LibraryItem prev;
+                    _previous.TryGetValue(it.Path, out prev);
+                    var c = new ResultCard(it, inKept, live, prev);
+                    if (prev != null) { var p = prev; c.ComparePrevious.Click += (s, a) => ComparePair(p, it); }
+                    RunSummary hit;
+                    if (SummaryCache.TryGet(it, out hit)) c.SetSummary(hit);
+                    else cards.Add(c);
+                    e = c;
+                }
+                e.Open.Click += (s, a) => OpenOne(it);
+                e.MouseLeftButtonDown += (s, a) => OnEntryClick((Entry)s, a);
+                e.SetSelected(_selected.Contains(it.Path));
+                _shown.Add(e);
+                _list.Children.Add(e);
+                n++;
             }
-            var s = CollectorSettings.Load();
-            string where = Paths.RecordingsBase(s);
-            _libStatus.Text = items.Count == 0
-                ? (Directory.Exists(where) ? "No recordings yet." : "No recordings yet. Run the setup (Settings, Run setup) to record from every start of Windows.")
-                : items.Count + " recordings in " + where + ". Sessions are deleted after " + s.KeepSessionsDays + " days" + (s.KeepCapturesDays > 0 ? ", captures after " + s.KeepCapturesDays + " days" : "") + "; kept ones stay.";
+            _libStatus.Text = StatusText(items.Count);
+            UpdateSelection();
+            LoadSummaries(gen, cards);
+        }
+
+        // The captures' headline numbers, one file at a time on a worker thread, newest (the first on screen) first.
+        // A card shows "–" until its numbers are in; a new Show stops this round (what was read stays cached).
+        async void LoadSummaries(int gen, List<ResultCard> cards)
+        {
+            foreach (var c in cards)
+            {
+                // Stops when a new list is shown or the page is left (opening runs on Compare should not wait for this).
+                if (gen != _showGen || !IsVisible) return;
+                var it = c.Item;
+                if (c.Live || it.Bytes > SummaryCache.MaxBytes) continue;
+                var sum = await System.Threading.Tasks.Task.Run(() => SummaryCache.Load(it));
+                if (gen != _showGen) return;
+                c.SetSummary(sum);
+            }
+        }
+
+        string StatusText(int shown)
+        {
+            if (!_listed) return "Reading the recordings…";
+            string where = Paths.RecordingsBase(_settings);
+            if (_items.Count == 0) return "";
+            return (shown == 0 ? "Recordings are" : shown + (shown == 1 ? " recording" : " recordings")) + " in " + where + ". Sessions are deleted after " + _settings.KeepSessionsDays + " days"
+                + (_settings.KeepCapturesDays > 0 ? ", benchmark runs after " + _settings.KeepCapturesDays + " days" : "") + "; kept ones stay.";
+        }
+
+        // What an empty filter says, and what to do about it.
+        UIElement Empty()
+        {
+            string title, text;
+            int sessions = _items.Count(i => i.Kind == "session"), runs = _items.Count(i => i.Kind != "session");
+            bool setUp = Directory.Exists(Paths.RecordingsBase(_settings));
+            if (!_listed) { title = "Reading the recordings…"; text = ""; }
+            else if (_items.Count == 0)
+            {
+                title = "No recordings yet";
+                text = setUp ? "The collector saves a session from every start of Windows and a capture of every benchmark it recognizes. They show here as soon as there is one."
+                    : "Run the setup (Settings, Run setup) to record from every start of Windows and save every benchmark run.";
+            }
+            else switch (_filter)
+            {
+                case Benchmarks:
+                    title = "No benchmark runs yet";
+                    text = "Start a benchmark the collector knows (Benchmarks in the menu lists them) and its run is saved here with the minute before and after, or use Capture on the Compare page for any test."
+                        + (sessions > 0 ? " Your everyday recordings are under Sessions (" + sessions + ")." : "");
+                    break;
+                case Sessions:
+                    title = "No sessions";
+                    text = "Sessions are the everyday recordings, one from every start of Windows; the collector deletes them after " + _settings.KeepSessionsDays + " days."
+                        + (runs > 0 ? " Benchmark runs are under Benchmarks (" + runs + ")." : "");
+                    break;
+                default:
+                    title = "Nothing kept yet";
+                    text = "Right-click a recording and choose Keep to give it a name, for example 'Before repaste'. Kept recordings are never deleted, for comparisons over months.";
+                    break;
+            }
+            var s = new StackPanel { Margin = new Thickness(4, 8, 4, 4) };
+            s.Children.Add(new TextBlock { Text = title, FontSize = 15, FontWeight = FontWeights.SemiBold });
+            if (text.Length > 0) s.Children.Add(Ui.Note(text));
+            return Ui.Card(s, 0);
         }
 
         static string DayName(DateTime t)
@@ -138,53 +325,291 @@ namespace MetricLens.Viewer
 
         void Heading(string text)
         {
-            _library.Items.Add(new ListBoxItem
+            _list.Children.Add(new TextBlock
             {
-                Content = new TextBlock { Text = text, Foreground = Ui.Muted, FontSize = 11, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 6, 0, 0) },
-                IsEnabled = false, Focusable = false, IsHitTestVisible = false
+                Text = text.ToUpper(CultureInfo.CurrentCulture), Foreground = Ui.Muted, FontSize = 11, FontWeight = FontWeights.SemiBold,
+                Margin = new Thickness(2, _list.Children.Count == 0 ? 2 : 12, 0, 6)
             });
         }
 
-        void AddItem(LibraryItem it, HashSet<string> selected)
+        // ---------- cards ----------
+
+        // "10 min", "2 min 30 s", "45 s", "1 h 05 min".
+        static string LengthText(double sec)
         {
-            var t = new TextBlock { TextWrapping = TextWrapping.Wrap };
-            string icon = it.Kept ? "\u2605 " : "";
-            t.Inlines.Add(new System.Windows.Documents.Run(icon + it.Title) { FontWeight = FontWeights.SemiBold });
-            string when = it.Kept ? it.Started.ToString("d MMM yyyy, HH:mm", CultureInfo.CurrentCulture) : it.Started.ToString("HH:mm", CultureInfo.CurrentCulture);
-            t.Inlines.Add(new System.Windows.Documents.Run("  " + when) { Foreground = Ui.Muted });
-            t.Inlines.Add(new System.Windows.Documents.LineBreak());
-            string kind = it.Kind == "capture" ? (it.Kept && it.Benchmark.Length > 0 ? it.Benchmark + " capture" : "capture") : "session";
-            t.Inlines.Add(new System.Windows.Documents.Run(kind + " · " + it.Describe()) { Foreground = it.Crashed ? Ui.Warn : it.Active ? Ui.Good : Ui.Muted, FontSize = 11 });
-            var li = new ListBoxItem { Content = t, Tag = it.Path, DataContext = it, ToolTip = it.Path + (it.EndNote.Length > 0 ? "\n" + it.EndNote : "") };
-            _library.Items.Add(li);
-            if (selected.Contains(it.Path)) li.IsSelected = true;
+            if (double.IsNaN(sec) || sec < 0) return "";
+            var t = TimeSpan.FromSeconds(Math.Round(sec));
+            if (t.TotalHours >= 1) return (int)t.TotalHours + " h " + t.Minutes.ToString("00", CultureInfo.CurrentCulture) + " min";
+            if (t.TotalMinutes >= 10) return (int)Math.Round(t.TotalMinutes) + " min";
+            if (t.TotalMinutes >= 1) return t.Minutes + " min" + (t.Seconds > 0 ? " " + t.Seconds + " s" : "");
+            return t.Seconds + " s";
         }
 
-        static ListBoxItem ItemUnder(DependencyObject d)
+        static string Size(long bytes)
         {
-            while (d != null && !(d is ListBoxItem))
-                d = d is System.Windows.Media.Visual || d is System.Windows.Media.Media3D.Visual3D ? System.Windows.Media.VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d);
-            return d as ListBoxItem;
+            return bytes >= 1024L * 1024 * 1024 ? (bytes / 1024.0 / 1024 / 1024).ToString("0.0", CultureInfo.CurrentCulture) + " GB"
+                : bytes >= 1024 * 1024 ? (bytes / 1024.0 / 1024).ToString("0.0", CultureInfo.CurrentCulture) + " MB"
+                : (bytes / 1024 + 1) + " KB";
         }
+
+        // A small rounded label: Kept, Recording now, Ended unexpectedly. Colour only for a state.
+        static Border Pill(string text, Brush fg)
+        {
+            return new Border
+            {
+                Child = new TextBlock { Text = text, FontSize = 11, Foreground = fg },
+                Background = Ui.Br("#2C2E36"), CornerRadius = new CornerRadius(4), Padding = new Thickness(6, 1, 6, 2),
+                Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center
+            };
+        }
+
+        static void AddTags(Panel p, LibraryItem it, bool live)
+        {
+            if (it.Kept) p.Children.Add(Pill("Kept", Ui.Text));
+            if (live) p.Children.Add(Pill("Recording now", Ui.Good));
+            else if (it.Crashed) p.Children.Add(Pill("Ended unexpectedly", Ui.Warn));
+            else if (!it.Ended) p.Children.Add(Pill("Not closed", Ui.Muted));
+        }
+
+        static Button ActionButton(string text, string tip)
+        {
+            return new Button { Content = text, ToolTip = tip, Style = (Style)Application.Current.FindResource("Tool"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(2, 0, 0, 0) };
+        }
+
+        // One recording in the list: a card that is chosen by a click (a tick on the left, an accent border).
+        abstract class Entry : Border
+        {
+            public readonly LibraryItem Item;
+            public readonly bool Live;
+            public readonly Button Open = ActionButton("Open", "Open this recording on the Compare page (or double-click it)");
+            protected readonly CheckBox Box = new CheckBox { IsHitTestVisible = false, Focusable = false, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) };
+            bool _sel;
+
+            protected Entry(LibraryItem it, bool live, Thickness padding)
+            {
+                Item = it;
+                Live = live;
+                Background = Ui.Surface;
+                BorderBrush = Ui.Br("#373737");
+                BorderThickness = new Thickness(1);
+                CornerRadius = new CornerRadius(6);
+                Padding = padding;
+                Margin = new Thickness(0, 0, 0, 6);
+                Cursor = Cursors.Hand;
+                ToolTip = it.Path + (it.EndNote.Length > 0 ? "\n" + it.EndNote : "");
+                ToolTipService.SetInitialShowDelay(this, 900);
+                MouseEnter += (s, a) => Paint();
+                MouseLeave += (s, a) => Paint();
+            }
+
+            public bool Selected { get { return _sel; } }
+
+            public void SetSelected(bool on)
+            {
+                _sel = on;
+                Box.IsChecked = on;
+                Paint();
+            }
+
+            void Paint()
+            {
+                Background = _sel ? Ui.Br("#262A36") : IsMouseOver ? Ui.Br("#2A2B31") : Ui.Surface;
+                BorderBrush = _sel ? Ui.Accent : Ui.Br("#373737");
+            }
+        }
+
+        // A benchmark run: name, when and how long on the left, the headline numbers (averages over the benchmark) on the
+        // right, then Compare with previous and Open.
+        sealed class ResultCard : Entry
+        {
+            static readonly string[] Keys = { "cpu.temp", "cpu.power", "gpu.temp", "gpu.power" };
+            static readonly string[] Labels = { "CPU temp", "CPU power", "GPU temp", "GPU power" };
+            readonly TextBlock[] _values = new TextBlock[4];
+            readonly TextBlock _meta = new TextBlock { Foreground = Ui.Muted, FontSize = 12, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+            readonly bool _withDate;
+            public readonly Button ComparePrevious;
+
+            public ResultCard(LibraryItem it, bool withDate, bool live, LibraryItem previous) : base(it, live, new Thickness(12, 10, 10, 10))
+            {
+                _withDate = withDate;
+                var grid = new Grid();
+                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 120 });
+                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                // As wide on every card (with or without Compare with previous), so the numbers line up in columns.
+                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto, SharedSizeGroup = "Actions" });
+                grid.Children.Add(Box);
+
+                var name = new TextBlock { Text = it.Title, FontSize = 16, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
+                var line = new DockPanel { Margin = new Thickness(0, 3, 0, 0), LastChildFill = true };
+                var tags = new StackPanel { Orientation = Orientation.Horizontal };
+                AddTags(tags, it, live);
+                DockPanel.SetDock(tags, Dock.Left);
+                line.Children.Add(tags);
+                line.Children.Add(_meta);
+                var left = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) };
+                left.Children.Add(name);
+                left.Children.Add(line);
+                Grid.SetColumn(left, 1);
+                grid.Children.Add(left);
+
+                var nums = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+                for (int i = 0; i < Keys.Length; i++)
+                {
+                    var v = Fmt.Tabular(new TextBlock { Text = "–", FontSize = 18, FontWeight = FontWeights.SemiBold, Foreground = Ui.Text });
+                    _values[i] = v;
+                    var cell = new StackPanel { Width = 92 };
+                    cell.Children.Add(new TextBlock { Text = Labels[i], Foreground = Ui.Muted, FontSize = 11 });
+                    cell.Children.Add(v);
+                    nums.Children.Add(cell);
+                }
+                nums.ToolTip = "Averages over the benchmark, from its start to its end";
+                Grid.SetColumn(nums, 2);
+                grid.Children.Add(nums);
+
+                var acts = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(6, 0, 0, 0) };
+                if (previous != null)
+                {
+                    ComparePrevious = ActionButton("Compare with previous", "Open this run and the " + it.Benchmark + " run before it (" + previous.Started.ToString("d MMM, HH:mm", CultureInfo.CurrentCulture) + ") side by side");
+                    acts.Children.Add(ComparePrevious);
+                }
+                acts.Children.Add(Open);
+                Grid.SetColumn(acts, 3);
+                grid.Children.Add(acts);
+                Child = grid;
+                SetMeta(double.NaN);
+            }
+
+            // "Today 19:30 · 10 min": the benchmark's own length once the numbers are read, the file's until then.
+            void SetMeta(double benchSeconds)
+            {
+                var it = Item;
+                var parts = new List<string>();
+                if (it.Kept && it.Benchmark.Length > 0 && !string.Equals(it.Benchmark, it.Title, StringComparison.OrdinalIgnoreCase)) parts.Add(it.Benchmark);
+                parts.Add(it.Started.ToString(_withDate ? "d MMM yyyy, HH:mm" : "HH:mm", CultureInfo.CurrentCulture));
+                double sec = !double.IsNaN(benchSeconds) ? benchSeconds : (it.Modified - it.Started).TotalSeconds;
+                string len = LengthText(sec);
+                if (len.Length > 0) parts.Add(len);
+                _meta.Text = string.Join("  ·  ", parts);
+            }
+
+            public void SetSummary(RunSummary sum)
+            {
+                if (sum == null) return;
+                if (sum.HasBenchmark && sum.Seconds > 0) SetMeta(sum.Seconds);
+                for (int i = 0; i < Keys.Length; i++)
+                {
+                    var h = sum.Get(Keys[i]);
+                    var v = _values[i];
+                    v.Inlines.Clear();
+                    if (h == null) { v.Text = "–"; v.ToolTip = "Not in this recording"; continue; }
+                    v.Inlines.Add(new System.Windows.Documents.Run(Fmt.Avg(h)));
+                    if (h.Unit.Length > 0) v.Inlines.Add(new System.Windows.Documents.Run(" " + h.Unit) { FontSize = 11, FontWeight = FontWeights.Normal, Foreground = Ui.Muted });
+                    v.ToolTip = h.Label + ": average " + Fmt.Avg(h) + " " + h.Unit + ", " + Fmt.Peak(h) + (sum.HasBenchmark ? " (over the benchmark)" : " (over the whole recording)");
+                }
+            }
+        }
+
+        // An everyday recording: one slim row (start to end, length, size); never read for numbers (it can be large).
+        sealed class SessionRow : Entry
+        {
+            public SessionRow(LibraryItem it, bool withDate, bool live) : base(it, live, new Thickness(12, 6, 10, 6))
+            {
+                var grid = new Grid();
+                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 100 });
+                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                grid.Children.Add(Box);
+                string from = it.Started.ToString(withDate ? "d MMM yyyy, HH:mm" : "HH:mm", CultureInfo.CurrentCulture);
+                string to = live ? "now" : it.Modified.Date == it.Started.Date ? it.Modified.ToString("HH:mm", CultureInfo.CurrentCulture) : it.Modified.ToString("ddd HH:mm", CultureInfo.CurrentCulture);
+                var row = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+                row.Children.Add(new TextBlock { Text = it.Title, FontWeight = FontWeights.SemiBold, Width = 170, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center });
+                row.Children.Add(Fmt.Tabular(new TextBlock { Text = from + " – " + to, Width = withDate ? 210 : 130, VerticalAlignment = VerticalAlignment.Center }));
+                row.Children.Add(Fmt.Tabular(new TextBlock { Text = LengthText((it.Modified - it.Started).TotalSeconds), Foreground = Ui.Muted, Width = 100, VerticalAlignment = VerticalAlignment.Center }));
+                row.Children.Add(Fmt.Tabular(new TextBlock { Text = Size(it.Bytes), Foreground = Ui.Muted, Width = 80, VerticalAlignment = VerticalAlignment.Center }));
+                AddTags(row, it, live);
+                Grid.SetColumn(row, 1);
+                grid.Children.Add(row);
+                Grid.SetColumn(Open, 2);
+                grid.Children.Add(Open);
+                Child = grid;
+            }
+        }
+
+        static Entry EntryUnder(DependencyObject d)
+        {
+            while (d != null && !(d is Entry))
+                d = d is Visual || d is System.Windows.Media.Media3D.Visual3D ? VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d);
+            return d as Entry;
+        }
+
+        // ---------- choosing ----------
+
+        // A click chooses or un-chooses a card (Shift+click: the cards from the last one clicked); a double-click opens it.
+        void OnEntryClick(Entry e, MouseButtonEventArgs a)
+        {
+            _scroll.Focus();
+            string path = e.Item.Path;
+            if (a.ClickCount >= 2)
+            {
+                // The first click of the double-click chose it: undo that, then open it.
+                if (_selected.Contains(path)) _selected.Remove(path); else _selected.Add(path);
+                UpdateSelection();
+                OpenOne(e.Item);
+                a.Handled = true;
+                return;
+            }
+            int at = _shown.IndexOf(e), from = _anchor != null ? _shown.FindIndex(x => string.Equals(x.Item.Path, _anchor, StringComparison.OrdinalIgnoreCase)) : -1;
+            if ((Keyboard.Modifiers & ModifierKeys.Shift) != 0 && from >= 0 && at >= 0)
+                for (int i = Math.Min(from, at); i <= Math.Max(from, at); i++) _selected.Add(_shown[i].Item.Path);
+            else if (_selected.Contains(path)) _selected.Remove(path);
+            else _selected.Add(path);
+            _anchor = path;
+            UpdateSelection();
+            a.Handled = true;
+        }
+
+        void UpdateSelection()
+        {
+            foreach (var e in _shown) if (e.Selected != _selected.Contains(e.Item.Path)) e.SetSelected(!e.Selected);
+            int n = _selected.Count;
+            _selText.Text = n == 0 ? "" : n + " selected";
+            _clear.Visibility = n > 0 ? Visibility.Visible : Visibility.Collapsed;
+            _compare.IsEnabled = n >= 2 && n <= Workspace.MaxRuns;
+            _compare.ToolTip = n > Workspace.MaxRuns ? "Up to " + Workspace.MaxRuns + " runs can be compared." : "Open the chosen runs side by side on the Compare page (click 2 to " + Workspace.MaxRuns + " runs to choose them).";
+        }
+
+        void OnKey(object sender, KeyEventArgs a)
+        {
+            if (a.OriginalSource is TextBox) return;
+            if (a.Key == Key.Enter && _selected.Count > 0) { AddSelected(); a.Handled = true; }
+            else if (a.Key == Key.Delete && _selected.Count > 0) { DeleteSelected(); a.Handled = true; }
+            else if (a.Key == Key.Escape && _selected.Count > 0) { _selected.Clear(); UpdateSelection(); a.Handled = true; }
+            else if (a.Key == Key.A && Keyboard.Modifiers == ModifierKeys.Control) { foreach (var e in _shown) _selected.Add(e.Item.Path); UpdateSelection(); a.Handled = true; }
+        }
+
+        // For the UI pictures: a filter and the first cards chosen.
+        public void ShowForShot(int filter, int choose)
+        {
+            _filters[Math.Max(0, Math.Min(_filters.Length - 1, filter))].IsChecked = true;
+            _selected.Clear();
+            foreach (var e in _shown.Take(choose)) _selected.Add(e.Item.Path);
+            UpdateSelection();
+        }
+
+        // ---------- actions ----------
 
         void FillMenu(ContextMenu m, LibraryItem it)
         {
             m.Items.Clear();
             Action<string, Action> add = (text, act) => { var mi = new MenuItem { Header = text }; mi.Click += (s, a) => act(); m.Items.Add(mi); };
-            add("Compare", AddSelected);
+            add("Open", () => OpenOne(it));
+            if (_selected.Count >= 2 && _selected.Contains(it.Path)) add("Compare the " + _selected.Count + " selected", AddSelected);
             // The run of the same benchmark just before this one; if this is the oldest, the newest other one.
             var previous = Library.Previous(it, _items);
             var other = previous.Count > 0 ? previous[0] : Library.Others(it, _items).FirstOrDefault();
             if (other != null)
-                add("Compare with the " + (previous.Count > 0 ? "previous " : "latest other ") + it.Benchmark + " run (" + other.Started.ToString("d MMM, HH:mm", CultureInfo.CurrentCulture) + ")", () =>
-                {
-                    var paths = new[] { other.Path, it.Path }.Where(p => !_ws.IsOpen(p)).ToList();
-                    if (paths.Count > _ws.Room) { _ws.Say("Remove a run first: " + Workspace.MaxRuns + " can be compared."); return; }
-                    // A file the collector is still writing opens live (read as it grows, never as finished).
-                    var st = CollectorState.Load();
-                    foreach (var p in paths) _ws.OpenFile(p, Workspace.BeingWritten(st, p));
-                    _toCompare();
-                });
+                add("Compare with the " + (previous.Count > 0 ? "previous " : "latest other ") + it.Benchmark + " run (" + other.Started.ToString("d MMM, HH:mm", CultureInfo.CurrentCulture) + ")", () => ComparePair(other, it));
             m.Items.Add(new Separator());
             if (!it.Kept) add("Keep…  (never delete it)", () => KeepItem(it));
             else
@@ -198,11 +623,42 @@ namespace MetricLens.Viewer
             });
             m.Items.Add(new Separator());
             // The recording right-clicked, or all selected ones when it is one of them.
-            add("Delete", () =>
-            {
-                var sel = SelectedPaths();
-                Delete(sel.Contains(it.Path) ? sel : new List<string> { it.Path });
-            });
+            add(_selected.Count > 1 && _selected.Contains(it.Path) ? "Delete the " + _selected.Count + " selected" : "Delete", () =>
+                Delete(_selected.Contains(it.Path) ? _selected.ToList() : new List<string> { it.Path }));
+        }
+
+        // A run and the one to compare it with, both opened (a file the collector is still writing opens live).
+        void ComparePair(LibraryItem other, LibraryItem it)
+        {
+            var paths = new[] { other.Path, it.Path }.Where(p => !_ws.IsOpen(p)).ToList();
+            if (paths.Count > _ws.Room) { _ws.Say("Remove a run first: " + Workspace.MaxRuns + " can be compared."); return; }
+            var st = CollectorState.Load();
+            foreach (var p in paths) _ws.OpenFile(p, Workspace.BeingWritten(st, p));
+            _toCompare();
+        }
+
+        void OpenOne(LibraryItem it)
+        {
+            if (_ws.IsOpen(it.Path)) { _toCompare(); return; }
+            if (_ws.Room <= 0) { _ws.Say("Remove a run first: " + Workspace.MaxRuns + " can be compared."); return; }
+            _ws.OpenFile(it.Path, Workspace.BeingWritten(CollectorState.Load(), it.Path));
+            _toCompare();
+        }
+
+        // Opens every chosen recording, newest first as on the list, up to four runs; the choice is cleared after.
+        void AddSelected()
+        {
+            var paths = _items.Where(i => _selected.Contains(i.Path)).Select(i => i.Path).ToList();
+            if (paths.Count == 0) { _ws.Say("Choose recordings first: click the runs to compare."); return; }
+            var st = CollectorState.Load();
+            var fresh = paths.Where(p => !_ws.IsOpen(p)).ToList();
+            int room = _ws.Room;
+            if (fresh.Count > room) _ws.Say("Up to " + Workspace.MaxRuns + " runs can be compared; opening the first " + Math.Max(0, room) + ".");
+            // The collector's session or capture opens live: read as it grows, never as a finished file.
+            foreach (var path in fresh.Take(Math.Max(0, room))) _ws.OpenFile(path, Workspace.BeingWritten(st, path));
+            _selected.Clear();
+            UpdateSelection();
+            _toCompare();
         }
 
         void KeepItem(LibraryItem it)
@@ -261,25 +717,7 @@ namespace MetricLens.Viewer
             FillLibrary();
         }
 
-        // Opens every selected recording (Ctrl+click or Shift+click to select several), up to four runs.
-        void AddSelected()
-        {
-            var paths = _library.SelectedItems.OfType<ListBoxItem>().Select(li => li.Tag as string).Where(p => p != null).ToList();
-            if (paths.Count == 0) { _ws.Say("Choose a recording first (Ctrl+click to choose several)."); return; }
-            var st = CollectorState.Load();
-            int room = _ws.Room;
-            if (paths.Count > room) _ws.Say("Up to " + Workspace.MaxRuns + " runs can be compared; opening the first " + Math.Max(0, room) + ".");
-            // The collector's session or capture opens live: read as it grows, never as a finished file.
-            foreach (var path in paths.Take(Math.Max(0, room))) _ws.OpenFile(path, Workspace.BeingWritten(st, path));
-            if (paths.Count > 0 && room > 0) _toCompare();
-        }
-
-        List<string> SelectedPaths()
-        {
-            return _library.SelectedItems.OfType<ListBoxItem>().Select(li => li.Tag as string).Where(p => p != null).ToList();
-        }
-
-        void DeleteSelected() { Delete(SelectedPaths()); }
+        void DeleteSelected() { Delete(_selected.ToList()); }
 
         // Deletes the recordings after one question; files the collector is writing are left alone.
         void Delete(List<string> paths)
@@ -297,6 +735,7 @@ namespace MetricLens.Viewer
             {
                 try { File.Delete(path); done++; }
                 catch (Exception ex) { error = ex.Message; continue; }
+                _selected.Remove(path);
                 // Its run goes too (found by full path, also after it was kept or renamed).
                 var open = _ws.RunOf(path);
                 if (open != null) _ws.RemoveRun(open);

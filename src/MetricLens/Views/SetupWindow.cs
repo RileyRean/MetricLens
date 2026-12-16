@@ -28,7 +28,7 @@ namespace MetricLens.Viewer
         readonly CheckBox _moveOld = Ui.Check("Move the recordings that are already there to this folder");
         readonly TextBox _sessionDays = Ui.Number(), _captureDays = Ui.Number();
         readonly TextBlock _status = new TextBlock { TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
-        readonly Button _go = Ui.Button("Set up");
+        readonly Button _go = Ui.Primary(Ui.Button("Set up"));
         readonly Button _later = Ui.Button("Not now");
 
         public SetupWindow(MainWindow main)

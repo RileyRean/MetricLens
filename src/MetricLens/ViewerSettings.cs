@@ -38,8 +38,12 @@ namespace MetricLens.Viewer
             return s;
         }
 
+        // Set by the picture mode (UiShots): nothing it changes is saved over the user's own settings.
+        public static bool ReadOnly;
+
         public void Save()
         {
+            if (ReadOnly) return;
             try { Json.Write(Paths.ViewerSettings, this); }
             catch (Exception ex) { Log.Warn("Viewer settings not saved: " + ex.Message); }
         }

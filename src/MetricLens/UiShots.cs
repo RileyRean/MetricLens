@@ -1,0 +1,327 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using MetricLens.Collector;
+using MetricLens.Data;
+
+namespace MetricLens.Viewer
+{
+    // MetricLens.exe --ui-shots <folder>: writes demo recordings into the data folder (set METRICLENS_DATA to an empty
+    // folder first), goes through the pages, saves a PNG of each into <folder> and exits. For checking the look on a
+    // machine nobody sits at (the Windows CI); not part of normal use.
+    public static class UiShots
+    {
+        public const string Arg = "--ui-shots";
+
+        static readonly SensorInfo[] Sensors =
+        {
+            S("/intelcpu/0/temperature/0", "CPU Package", "Intel Core i9-13980HX", "Cpu", "Temperature", "°C"),
+            S("/intelcpu/0/temperature/1", "P-Core #1", "Intel Core i9-13980HX", "Cpu", "Temperature", "°C"),
+            S("/intelcpu/0/temperature/2", "P-Core #2", "Intel Core i9-13980HX", "Cpu", "Temperature", "°C"),
+            S("/intelcpu/0/load/0", "CPU Total", "Intel Core i9-13980HX", "Cpu", "Load", "%"),
+            S("/intelcpu/0/power/0", "CPU Package", "Intel Core i9-13980HX", "Cpu", "Power", "W"),
+            S("/intelcpu/0/clock/1", "P-Core #1", "Intel Core i9-13980HX", "Cpu", "Clock", "MHz"),
+            S("/gpu-nvidia/0/temperature/0", "GPU Core", "NVIDIA GeForce RTX 4080 Laptop GPU", "GpuNvidia", "Temperature", "°C"),
+            S("/gpu-nvidia/0/load/0", "GPU Core", "NVIDIA GeForce RTX 4080 Laptop GPU", "GpuNvidia", "Load", "%"),
+            S("/gpu-nvidia/0/clock/0", "GPU Core", "NVIDIA GeForce RTX 4080 Laptop GPU", "GpuNvidia", "Clock", "MHz"),
+            S("/gpu-nvidia/0/power/0", "GPU Package", "NVIDIA GeForce RTX 4080 Laptop GPU", "GpuNvidia", "Power", "W"),
+            S("/ram/load/0", "Memory", "Generic Memory", "Memory", "Load", "%"),
+            S("/nvme/0/temperature/0", "Composite", "Samsung SSD 990 PRO 2TB", "Storage", "Temperature", "°C"),
+            S("/lpc/nct6798d/0/fan/0", "CPU Fan", "Nuvoton NCT6798D", "SuperIO", "Fan", "RPM"),
+        };
+
+        static SensorInfo S(string id, string name, string hw, string hwType, string type, string unit)
+        {
+            return new SensorInfo { Id = id, Name = name, Hardware = hw, HardwareType = hwType, Type = type, Unit = unit };
+        }
+
+        // Why the pictures may not be taken, or null: METRICLENS_DATA must name a folder that does not exist yet or is
+        // empty, so the demo never writes into (or moves) a real data folder.
+        public static string Refuse()
+        {
+            string env = Environment.GetEnvironmentVariable("METRICLENS_DATA");
+            if (string.IsNullOrWhiteSpace(env)) return Arg + " needs METRICLENS_DATA set to an empty folder of its own.";
+            try
+            {
+                string full = Path.GetFullPath(env);
+                if (Directory.Exists(full) && Directory.EnumerateFileSystemEntries(full).Any()) return Arg + ": " + full + " is not empty.";
+                if (File.Exists(full)) return Arg + ": " + full + " is a file.";
+            }
+            catch (Exception ex) { return Arg + ": " + ex.Message; }
+            return null;
+        }
+
+        // The demo recordings, written before the window opens (so every page finds them at its start). Returns the two
+        // runs of the same benchmark, the newer first.
+        public static List<string> Prepare() { return MakeDemo(); }
+
+        public static async void Run(MainWindow w, string outDir, List<string> files)
+        {
+            try
+            {
+                Directory.CreateDirectory(outDir);
+                await Task.Delay(2500);
+                Shot(w, outDir, "0-start");
+                // The rest of the home page (recent results), scrolled down.
+                var homeScroll = FindVisual<System.Windows.Controls.ScrollViewer>(FindVisual<HomePage>(w));
+                if (homeScroll != null)
+                {
+                    homeScroll.ScrollToEnd();
+                    await Task.Delay(500);
+                    Shot(w, outDir, "0-home-end");
+                    homeScroll.ScrollToHome();
+                }
+                w.ShowPage("Recordings");
+                await Task.Delay(1500);
+                Shot(w, outDir, "1-recordings");
+                var rec = Find<RecordingsPage>(w);
+                if (rec != null)
+                {
+                    rec.ShowForShot(3, 2);
+                    await Task.Delay(800);
+                    Shot(w, outDir, "1b-recordings-all-chosen");
+                    rec.ShowForShot(1, 0);
+                    await Task.Delay(500);
+                    Shot(w, outDir, "1c-recordings-sessions");
+                    rec.ShowForShot(2, 0);
+                    await Task.Delay(500);
+                    Shot(w, outDir, "1d-recordings-kept");
+                    rec.ShowForShot(0, 0);
+                }
+
+                foreach (var f in files.Take(2)) w.Workspace.OpenFile(f);
+                for (int i = 0; i < 100 && w.Workspace.Runs.Count < 2; i++) await Task.Delay(100);
+                await Task.Delay(1500);
+                w.Workspace.Pin(300);
+                await Task.Delay(800);
+                Shot(w, outDir, "2-compare-side-by-side");
+
+                // Through the toolbar's own button, so the picture shows it chosen.
+                var layout = Layout(w, "Overlay");
+                if (layout != null) layout.IsChecked = true; else { w.Workspace.S.Stacked = false; w.Workspace.FireRebuild(); }
+                await Task.Delay(1200);
+                Shot(w, outDir, "3-compare-overlay");
+                var back = Layout(w, "Side by side");
+                if (back != null) back.IsChecked = true;
+                w.Workspace.S.Stacked = true;
+
+                w.ShowPage("Sensors");
+                await Task.Delay(1200);
+                Shot(w, outDir, "4-sensors");
+
+                w.ShowPage("Collector");
+                await Task.Delay(2000);
+                Shot(w, outDir, "5-settings");
+
+                var setup = new SetupWindow(w) { ShowActivated = false };
+                setup.Show();
+                await Task.Delay(1500);
+                Shot(setup, outDir, "6-setup");
+                setup.Close();
+
+                // Home before anything was recorded: no collector, no captures, no sensor list.
+                Json.Write(Paths.State, new CollectorState { Running = false, Updated = DateTime.Now.AddDays(-2) });
+                File.Delete(Paths.Catalog);
+                Directory.Move(Paths.CapturesIn(Paths.Root), Paths.CapturesIn(Paths.Root) + "-hidden");
+                w.ShowPage("Home");
+                await Task.Delay(2000);
+                Shot(w, outDir, "7-home-empty");
+            }
+            catch (Exception ex)
+            {
+                try { File.WriteAllText(Path.Combine(outDir, "error.txt"), ex.ToString()); } catch { }
+            }
+            finally { Application.Current.Shutdown(); }
+        }
+
+        // The toolbar's layout choice with this text.
+        static System.Windows.Controls.RadioButton Layout(DependencyObject d, string text)
+        {
+            if (d == null) return null;
+            for (int i = 0; i < VisualTreeHelper.GetChildrenCount(d); i++)
+            {
+                var c = VisualTreeHelper.GetChild(d, i);
+                var rb = c as System.Windows.Controls.RadioButton;
+                if (rb != null && text.Equals(rb.Content as string)) return rb;
+                var hit = Layout(c, text);
+                if (hit != null) return hit;
+            }
+            return null;
+        }
+
+        // The first element of this type in the visual tree below d.
+        static T FindVisual<T>(DependencyObject d) where T : DependencyObject
+        {
+            if (d == null) return null;
+            for (int i = 0; i < VisualTreeHelper.GetChildrenCount(d); i++)
+            {
+                var c = VisualTreeHelper.GetChild(d, i);
+                var hit = c as T ?? FindVisual<T>(c);
+                if (hit != null) return hit;
+            }
+            return null;
+        }
+
+        // The first element of a type in the window (pages are made by MainWindow and not handed out).
+        static T Find<T>(DependencyObject d) where T : DependencyObject
+        {
+            if (d is T found) return found;
+            foreach (var c in LogicalTreeHelper.GetChildren(d))
+            {
+                var dc = c as DependencyObject;
+                var hit = dc != null ? Find<T>(dc) : null;
+                if (hit != null) return hit;
+            }
+            return null;
+        }
+
+        static void Shot(Window w, string dir, string name)
+        {
+            var v = w.Content as FrameworkElement;
+            if (v == null) return;
+            v.UpdateLayout();
+            int width = (int)Math.Ceiling(v.ActualWidth), height = (int)Math.Ceiling(v.ActualHeight);
+            if (width <= 0 || height <= 0) return;
+            var rtb = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
+            // The window's own background first: parts of the content are see-through.
+            var dv = new DrawingVisual();
+            using (var dc = dv.RenderOpen()) dc.DrawRectangle(w.Background ?? Brushes.Black, null, new Rect(0, 0, width, height));
+            rtb.Render(dv);
+            rtb.Render(v);
+            var enc = new PngBitmapEncoder();
+            enc.Frames.Add(BitmapFrame.Create(rtb));
+            using (var fs = File.Create(Path.Combine(dir, name + ".png"))) enc.Save(fs);
+        }
+
+        // Two captures of the same benchmark (the second cooler, after a fan profile change), an older one of another
+        // benchmark and a two-hour session; a sensor list and a collector that seems to run. Returns the two captures.
+        static List<string> MakeDemo()
+        {
+            var day = DateTime.Today.AddHours(20);
+            string caps = Paths.CapturesIn(Paths.Root), sessions = Paths.SessionsIn(Paths.Root);
+            var cols = Sensors.Select(x => x.ToSeries()).ToList();
+            string b = Capture(caps, day.AddMinutes(-1440 * 2), "Cinebench R23", "Cinebench", cols, 0, 0);
+            string a = Capture(caps, day.AddMinutes(-30), "Cinebench R23", "Cinebench", cols, -6, 250);
+            Capture(caps, day.AddMinutes(-1440 * 3), "3DMark Time Spy", "3DMarkTimeSpy", cols, 2, 0);
+            string session = Session(sessions, day.AddHours(-3), cols);
+            // The catalog also has the memory's size sensors (not recorded), as LibreHardwareMonitor lists them.
+            var catalog = Sensors.Select(x => { var c = S(x.Id, x.Name, x.Hardware, x.HardwareType, x.Type, x.Unit); c.Value = Idle(x, new Random(1)); return c; }).ToList();
+            catalog.Add(new SensorInfo { Id = "/ram/data/0", Name = "Memory Used", Hardware = "Total Memory", HardwareType = "Memory", Type = "Data", Unit = "GB", Value = 12.4 });
+            catalog.Add(new SensorInfo { Id = "/ram/data/1", Name = "Memory Available", Hardware = "Total Memory", HardwareType = "Memory", Type = "Data", Unit = "GB", Value = 19.3 });
+            Json.Write(Paths.Catalog, new SensorCatalog { Updated = DateTime.Now, Sensors = catalog });
+            Json.Write(Paths.State, new CollectorState
+            {
+                Running = true, Pid = Environment.ProcessId, Version = "0.0.2", AsService = true, Started = DateTime.Now.AddHours(-3), Updated = DateTime.Now.AddHours(1),
+                IntervalMs = 1000, Columns = Sensors.Length, SessionPath = session, RecordingsBase = Paths.Root
+            });
+            return new List<string> { a, b };
+        }
+
+        static float Idle(SensorInfo s, Random r)
+        {
+            switch (s.Type)
+            {
+                case "Temperature": return (float)(s.Id.Contains("nvme") ? 38 : s.Id.Contains("gpu") ? 44 : 47) + (float)r.NextDouble();
+                case "Load": return s.Id.Contains("ram") ? 38 : (float)(2 + r.NextDouble() * 3);
+                case "Power": return s.Id.Contains("gpu") ? 9 : 7 + (float)r.NextDouble();
+                case "Clock": return s.Id.Contains("gpu") ? 210 : 1200 + (float)r.NextDouble() * 300;
+                case "Fan": return 1450;
+            }
+            return 0;
+        }
+
+        // pre-roll 60 s idle, benchmark 600 s, post-roll 60 s, one sample a second.
+        static string Capture(string dir, DateTime start, string bench, string process, IList<SeriesInfo> cols, double tempShift, double clockShift)
+        {
+            string path = Path.Combine(dir, start.ToString("yyyy-MM-dd HH-mm-ss") + " " + bench + ".csv");
+            var meta = new List<KeyValuePair<string, string>>
+            {
+                new KeyValuePair<string, string>("benchmark", bench), new KeyValuePair<string, string>("process", process),
+                new KeyValuePair<string, string>("interval_ms", "1000"), new KeyValuePair<string, string>("pre_roll_s", "60"), new KeyValuePair<string, string>("post_roll_s", "60")
+            };
+            var r = new Random(bench.Length * 7 + (int)tempShift);
+            using (var w = new RecordingWriter(path, "capture", cols, meta, 0))
+            {
+                var row = new float[cols.Count];
+                for (int t = 0; t < 720; t++)
+                {
+                    if (t == 60) w.Event(start.AddSeconds(t), "start: " + bench + " (" + process + ")");
+                    if (t == 660) w.Event(start.AddSeconds(t), "end: " + bench);
+                    bool run = t >= 60 && t < 660;
+                    double inRun = run ? t - 60 : 0, after = t >= 660 ? t - 660 : 0;
+                    // Turbo for 56 s, then the long-term power limit; heat follows with a lag; cooling after the end.
+                    double cpuPower = run ? (inRun < 56 ? 157 : 115) : 8;
+                    double heat = run ? 1 - Math.Exp(-inRun / 35.0) : 0;
+                    double cool = t >= 660 ? Math.Exp(-after / 12.0) : 1;
+                    double cpuTemp = run ? 48 + (inRun < 56 ? 50 * heat : 42 + 6 * Math.Exp(-(inRun - 56) / 20.0)) : (t >= 660 ? 48 + 42 * cool : 47);
+                    cpuTemp += tempShift * (run ? 1 : 0.2);
+                    double gpuLoad = run ? 18 : 1;
+                    for (int c = 0; c < cols.Count; c++)
+                    {
+                        var s = Sensors[c];
+                        double n = r.NextDouble() - 0.5, v;
+                        switch (s.Id)
+                        {
+                            case "/intelcpu/0/temperature/0": v = cpuTemp + n * 1.5; break;
+                            case "/intelcpu/0/temperature/1": v = cpuTemp - 2 + n * 2.5; break;
+                            case "/intelcpu/0/temperature/2": v = cpuTemp - 3.5 + n * 2.5; break;
+                            case "/intelcpu/0/load/0": v = run ? 99 + n : 3 + n * 2; break;
+                            case "/intelcpu/0/power/0": v = cpuPower + n * 4; break;
+                            case "/intelcpu/0/clock/1": v = (run ? (inRun < 56 ? 4900 : 4300) + clockShift : 1400) + n * 120; break;
+                            case "/gpu-nvidia/0/temperature/0": v = 45 + (run ? 9 * heat : 0) + tempShift * 0.3 + n; break;
+                            case "/gpu-nvidia/0/load/0": v = gpuLoad + n * 3; break;
+                            case "/gpu-nvidia/0/clock/0": v = run ? 1200 + n * 60 : 210; break;
+                            case "/gpu-nvidia/0/power/0": v = run ? 22 + n * 2 : 9 + n; break;
+                            case "/ram/load/0": v = (run ? 46 : 38) + n; break;
+                            case "/nvme/0/temperature/0": v = 38 + (run ? 3 * heat : 0) + n * 0.4; break;
+                            case "/lpc/nct6798d/0/fan/0": v = run ? 1450 + 3100 * heat + tempShift * -60 : (t >= 660 ? 1450 + 3100 * cool : 1450); break;
+                            default: v = 0; break;
+                        }
+                        row[c] = (float)v;
+                    }
+                    w.Write(start.AddSeconds(t), row);
+                }
+            }
+            File.SetLastWriteTime(path, start.AddSeconds(720));
+            return path;
+        }
+
+        static string Session(string dir, DateTime start, IList<SeriesInfo> cols)
+        {
+            string path = Path.Combine(dir, start.ToString("yyyy-MM-dd HH-mm-ss") + ".csv");
+            var r = new Random(5);
+            using (var w = new RecordingWriter(path, "session", cols, new[] { new KeyValuePair<string, string>("interval_ms", "1000") }, 0))
+            {
+                var row = new float[cols.Count];
+                for (int t = 0; t < 7200; t += 2)
+                {
+                    // Office work with a game between 40 and 80 minutes.
+                    bool game = t > 2400 && t < 4800;
+                    for (int c = 0; c < cols.Count; c++)
+                    {
+                        var s = Sensors[c];
+                        double n = r.NextDouble() - 0.5;
+                        float v = Idle(s, r);
+                        if (game)
+                        {
+                            if (s.Type == "Temperature" && !s.Id.Contains("nvme")) v += s.Id.Contains("gpu") ? 30 : 22;
+                            if (s.Type == "Load") v = s.Id.Contains("gpu") ? 92 : s.Id.Contains("ram") ? 61 : 35;
+                            if (s.Type == "Power") v = s.Id.Contains("gpu") ? 140 : 45;
+                            if (s.Type == "Clock") v = s.Id.Contains("gpu") ? 2250 : 4400;
+                            if (s.Type == "Fan") v = 3900;
+                        }
+                        row[c] = v + (float)(n * 2);
+                    }
+                    w.Write(start.AddSeconds(t), row);
+                }
+                w.Close("clean");
+            }
+            return path;
+        }
+    }
+}

@@ -12,7 +12,7 @@ using MetricLens.Data;
 
 namespace MetricLens.Viewer
 {
-    // The graphs: a bar of quick time ranges and the runs, then one card per graph (CPU · Load, GPU · Temperatures, ...)
+    // The graphs: a row of quick time ranges, then one card per graph (CPU · Load, GPU · Temperatures, ...)
     // with a title that folds it, a legend whose entries switch lines on and off, and the chart (or one lane per run).
     public sealed class ChartsPanel : StackPanel
     {
@@ -31,7 +31,7 @@ namespace MetricLens.Viewer
             Margin = new Thickness(14, 12, 14, 12);
             ws.Rebuild += Build;
             ws.LegendChanged += Build;
-            ws.Redraw += () => { foreach (var c in _charts) c.Invalidate(true); };
+            ws.Redraw += () => { foreach (var c in _charts) c.Invalidate(true); SyncRange(); };
             ws.CursorChanged += () => { foreach (var c in _charts) c.Invalidate(false); };
             // Charts out of view skip their redraws; scrolling them into view draws them.
             Loaded += (s, a) =>
@@ -51,6 +51,7 @@ namespace MetricLens.Viewer
         {
             Children.Clear();
             _charts.Clear();
+            _ranges.Clear();
             if (_ws.Runs.Count == 0)
             {
                 var go = Ui.Button("Choose recordings", "The Recordings page lists everything the collector saved.");
@@ -62,7 +63,7 @@ namespace MetricLens.Viewer
                     Ui.Note("Comparing: each run lines up at its anchor (a capture at the benchmark start), so the same moment of every run sits at the same place. Point at a graph and every run's values show next to the cursor."))));
                 return;
             }
-            Children.Add(TopBar());
+            Children.Add(RangeRow());
             if (_ws.Groups.Count == 0)
                 Children.Add(Ui.Card(Ui.Note("No sensors chosen. Open the Sensors tab on the left and tick what to show, or press Essentials.")));
             bool stacked = _ws.S.Stacked && _ws.Runs.Count > 1;
@@ -71,59 +72,63 @@ namespace MetricLens.Viewer
 
         Chart Add(Chart c) { _charts.Add(c); return c; }
 
-        // ---------- top bar: time ranges and runs ----------
+        // ---------- quick time ranges ----------
 
-        UIElement TopBar()
+        // The ranges of the row above the graphs; the one the window shows now is chosen.
+        readonly List<Tuple<string, RadioButton>> _ranges = new List<Tuple<string, RadioButton>>();
+        // The range picked last: preferred when several give the same window (a short run: 5 min, 30 min and All).
+        string _range;
+
+        UIElement RangeRow()
         {
-            var ranges = new WrapPanel { VerticalAlignment = VerticalAlignment.Center };
+            _ranges.Clear();
             double a, b;
-            if (_ws.BenchmarkSpan(out a, out b)) ranges.Children.Add(RangeButton("Benchmark", "From the benchmark start to its end in every run", () => _ws.ShowBenchmark()));
-            ranges.Children.Add(RangeButton("5 min", "The last 5 minutes", () => _ws.ShowLast(300)));
-            ranges.Children.Add(RangeButton("30 min", "The last 30 minutes", () => _ws.ShowLast(1800)));
-            ranges.Children.Add(RangeButton("2 h", "The last 2 hours", () => _ws.ShowLast(7200)));
-            ranges.Children.Add(RangeButton("All", "Everything (or double-click a graph)", () => _ws.Fit()));
+            if (_ws.BenchmarkSpan(out a, out b)) RangeOption("Benchmark", "From the benchmark start to its end in every run", () => _ws.ShowBenchmark());
+            RangeOption("5 min", "The last 5 minutes", () => _ws.ShowLast(300));
+            RangeOption("30 min", "The last 30 minutes", () => _ws.ShowLast(1800));
+            RangeOption("2 h", "The last 2 hours", () => _ws.ShowLast(7200));
+            RangeOption("All", "Everything (or double-click a graph)", () => _ws.Fit());
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 10) };
+            row.Children.Add(new TextBlock { Text = "Show", Foreground = Ui.Muted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(2, 0, 10, 0) });
+            row.Children.Add(Ui.Segmented("range", _ranges.Select(x => x.Item2).ToArray()));
+            SyncRange();
+            return row;
+        }
 
-            var runs = new WrapPanel { VerticalAlignment = VerticalAlignment.Center };
-            foreach (var r in _ws.Runs)
+        void RangeOption(string text, string tip, Action click)
+        {
+            var rb = new RadioButton { Content = text, ToolTip = tip };
+            // Click, not Checked: picking the chosen range again (after the live data moved on) applies it again.
+            rb.Click += (s, a) => { _range = text; click(); SyncRange(); };
+            _ranges.Add(Tuple.Create(text, rb));
+        }
+
+        // Marks the range the window shows now; none after a zoom or a move by hand.
+        void SyncRange()
+        {
+            if (_ranges.Count == 0) return;
+            var hits = _ranges.Where(x => Shows(x.Item1)).Select(x => x.Item1).ToList();
+            string on = hits.Contains(_range) ? _range : hits.Contains("All") ? "All" : hits.FirstOrDefault();
+            foreach (var x in _ranges) x.Item2.IsChecked = x.Item1 == on;
+        }
+
+        bool Shows(string range)
+        {
+            double lo, hi, a, b;
+            _ws.DataRange(out lo, out hi);
+            double eps = Math.Max(1e-3, (_ws.XMax - _ws.XMin) * 1e-6);
+            switch (range)
             {
-                var item = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 2, 18, 2) };
-                item.Children.Add(new TextBlock { Text = r.Letter, FontWeight = FontWeights.Bold, Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center });
-                if (!_ws.S.Stacked && _ws.Runs.Count > 1) item.Children.Add(DashSample(r));
-                item.Children.Add(new TextBlock
-                {
-                    Text = r.Rec.Title + (r.Live ? "  ·  live" : ""),
-                    ToolTip = "Time 0 = " + r.AnchorText + (r.Offset != 0 ? ", moved " + (r.Offset > 0 ? "+" : "") + Ui.Num(r.Offset) + " s" : ""),
-                    Foreground = Ui.Muted,
-                    VerticalAlignment = VerticalAlignment.Center,
-                    TextTrimming = TextTrimming.CharacterEllipsis,
-                    MaxWidth = 320
-                });
-                runs.Children.Add(item);
+                case "Benchmark":
+                    if (!_ws.BenchmarkSpan(out a, out b)) return false;
+                    break;
+                case "All": a = lo; b = hi; break;
+                default:
+                    double sec = range == "5 min" ? 300 : range == "30 min" ? 1800 : 7200;
+                    a = Math.Max(lo, hi - sec); b = hi;
+                    break;
             }
-            var dock = new DockPanel();
-            var label = new TextBlock { Text = "Show", Foreground = Ui.Muted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
-            var left = new StackPanel { Orientation = Orientation.Horizontal };
-            left.Children.Add(label);
-            left.Children.Add(ranges);
-            DockPanel.SetDock(left, Dock.Left);
-            dock.Children.Add(left);
-            runs.Margin = new Thickness(18, 0, 0, 0);
-            dock.Children.Add(runs);
-            return Ui.Card(dock, 10);
-        }
-
-        static Button RangeButton(string text, string tip, Action click)
-        {
-            var b = new Button { Content = text, ToolTip = tip, Style = (Style)Application.Current.FindResource("Tool") };
-            b.Click += (s, a) => click();
-            return b;
-        }
-
-        static UIElement DashSample(Run r)
-        {
-            var line = new Line { X1 = 0, X2 = 28, Y1 = 1.5, Y2 = 1.5, Stroke = Ui.Text, StrokeThickness = 2, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
-            if (r.Dash != null) line.StrokeDashArray = new DoubleCollection(r.Dash);
-            return line;
+            return Math.Abs(_ws.XMin - a) < eps && Math.Abs(_ws.XMax - b) < eps;
         }
 
         // ---------- one graph ----------
@@ -158,7 +163,9 @@ namespace MetricLens.Viewer
             {
                 foreach (var r in _ws.Runs)
                 {
-                    body.Children.Add(new TextBlock { Text = r.Letter + "  " + r.Rec.Title, Foreground = Ui.Muted, FontSize = 11, Margin = new Thickness(0, 6, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis });
+                    string what = r.Rec.Benchmark.Length > 0 ? r.Rec.Benchmark : r.Rec.Title;
+                    string when = r.Rec.Start.Year > 2000 ? "  ·  " + r.Rec.Start.ToString("d MMM HH:mm", System.Globalization.CultureInfo.CurrentCulture) : "";
+                    body.Children.Add(new TextBlock { Text = r.Letter + "  ·  " + what + when, Foreground = Ui.Muted, FontSize = 11, Margin = new Thickness(0, 6, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis });
                     body.Children.Add(Add(new Chart(_ws, g, r, 120)));
                 }
             }
