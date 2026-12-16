@@ -328,7 +328,7 @@ namespace MetricLens.Viewer
             var buttons = new List<UIElement>();
             if (prev != null)
             {
-                var cmp = Ui.Button("Compare with previous run", "Open this run and the " + prev.Item.Title + " run of " + When(prev.Item.Started) + " side by side.");
+                var cmp = Ui.Primary(Ui.Button("Compare with previous run", "Open this run and the " + prev.Item.Title + " run of " + When(prev.Item.Started) + " side by side."));
                 cmp.Click += (s, a) => Open(prev.Item.Path, it.Path);
                 buttons.Add(cmp);
             }

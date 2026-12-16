@@ -184,6 +184,30 @@
             </Setter>
         </Style>
 
+        <!-- The one main action of a page or window (Compare, Set up, Save changes): filled with the accent. -->
+        <Style x:Key='Primary' TargetType='Button'>
+            <Setter Property='Foreground' Value='#FFFFFF'/>
+            <Setter Property='Margin' Value='0,4,8,4'/>
+            <Setter Property='Cursor' Value='Hand'/>
+            <Setter Property='Template'>
+                <Setter.Value>
+                    <ControlTemplate TargetType='Button'>
+                        <Border x:Name='B' Background='#3A5FCD' CornerRadius='6' Padding='14,7'>
+                            <ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center'/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='B' Property='Background' Value='#4A6FE0'/></Trigger>
+                            <Trigger Property='IsPressed' Value='True'><Setter TargetName='B' Property='Background' Value='#2F4FB0'/></Trigger>
+                            <Trigger Property='IsEnabled' Value='False'>
+                                <Setter TargetName='B' Property='Background' Value='#33363F'/>
+                                <Setter Property='Opacity' Value='0.45'/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <Style TargetType='TabItem'>
             <Setter Property='Template'>
                 <Setter.Value>

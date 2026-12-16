@@ -85,10 +85,13 @@ namespace MetricLens.Viewer
                 await Task.Delay(800);
                 Shot(w, outDir, "2-compare-side-by-side");
 
-                w.Workspace.S.Stacked = false;
-                w.Workspace.FireRebuild();
+                // Through the toolbar's own button, so the picture shows it chosen.
+                var layout = Layout(w, "Overlay");
+                if (layout != null) layout.IsChecked = true; else { w.Workspace.S.Stacked = false; w.Workspace.FireRebuild(); }
                 await Task.Delay(1200);
                 Shot(w, outDir, "3-compare-overlay");
+                var back = Layout(w, "Side by side");
+                if (back != null) back.IsChecked = true;
                 w.Workspace.S.Stacked = true;
 
                 w.ShowPage("Sensors");
@@ -118,6 +121,21 @@ namespace MetricLens.Viewer
                 try { File.WriteAllText(Path.Combine(outDir, "error.txt"), ex.ToString()); } catch { }
             }
             finally { Application.Current.Shutdown(); }
+        }
+
+        // The toolbar's layout choice with this text.
+        static System.Windows.Controls.RadioButton Layout(DependencyObject d, string text)
+        {
+            if (d == null) return null;
+            for (int i = 0; i < VisualTreeHelper.GetChildrenCount(d); i++)
+            {
+                var c = VisualTreeHelper.GetChild(d, i);
+                var rb = c as System.Windows.Controls.RadioButton;
+                if (rb != null && text.Equals(rb.Content as string)) return rb;
+                var hit = Layout(c, text);
+                if (hit != null) return hit;
+            }
+            return null;
         }
 
         // The first element of this type in the visual tree below d.

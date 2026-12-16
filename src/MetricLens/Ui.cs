@@ -165,6 +165,14 @@ namespace MetricLens.Viewer
             GlyphUpdate = "\uE896";
 
         // A flat toolbar button with an icon and an optional text.
+        // The one main action of a page or window, filled with the accent (App.xaml 'Primary').
+        public static Button Primary(Button b)
+        {
+            var st = Application.Current.TryFindResource("Primary") as Style;
+            if (st != null) b.Style = st;
+            return b;
+        }
+
         public static Button Tool(string glyph, string text, string tip)
         {
             var b = new Button { Style = (Style)Application.Current.FindResource("Tool"), ToolTip = tip };

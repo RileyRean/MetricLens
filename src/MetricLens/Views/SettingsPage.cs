@@ -288,7 +288,7 @@ namespace MetricLens.Viewer
                 _upState)));
             ShowUpdate();
 
-            var save = _save = Ui.Button("Save changes");
+            var save = _save = Ui.Primary(Ui.Button("Save changes"));
             save.Click += (s, a) => Save();
             var bar = new DockPanel { Margin = new Thickness(18, 8, 18, 10) };
             var buttons = Ui.Buttons(save);

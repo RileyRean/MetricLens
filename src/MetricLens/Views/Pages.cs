@@ -91,7 +91,7 @@ namespace MetricLens.Viewer
             DockPanel.SetDock(seg, Dock.Left);
             TitleRow.Children.Add(seg);
 
-            _compare = Ui.Button("Compare", "Open the chosen runs side by side on the Compare page (click 2 to 4 runs to choose them).");
+            _compare = Ui.Primary(Ui.Button("Compare", "Open the chosen runs side by side on the Compare page (click 2 to 4 runs to choose them)."));
             var folder = Ui.Button("Open folder", "Show the recordings folder in Explorer.");
             _clear = new Button { Content = "Clear", Style = (Style)Application.Current.FindResource("Tool"), ToolTip = "Choose none (Esc)", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
             _compare.Click += (s, a) => AddSelected();

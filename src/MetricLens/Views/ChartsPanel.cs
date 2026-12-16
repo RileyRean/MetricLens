@@ -163,7 +163,9 @@ namespace MetricLens.Viewer
             {
                 foreach (var r in _ws.Runs)
                 {
-                    body.Children.Add(new TextBlock { Text = r.Letter + "  " + r.Rec.Title, Foreground = Ui.Muted, FontSize = 11, Margin = new Thickness(0, 6, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis });
+                    string what = r.Rec.Benchmark.Length > 0 ? r.Rec.Benchmark : r.Rec.Title;
+                    string when = r.Rec.Start.Year > 2000 ? "  ·  " + r.Rec.Start.ToString("d MMM HH:mm", System.Globalization.CultureInfo.CurrentCulture) : "";
+                    body.Children.Add(new TextBlock { Text = r.Letter + "  ·  " + what + when, Foreground = Ui.Muted, FontSize = 11, Margin = new Thickness(0, 6, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis });
                     body.Children.Add(Add(new Chart(_ws, g, r, 120)));
                 }
             }
