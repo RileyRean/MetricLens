@@ -466,7 +466,8 @@ namespace MetricLens.Tests
         {
             string p = Path.Combine(_dir, "long.csv");
             var t0 = new DateTime(2026, 12, 14, 0, 0, 0);
-            using (var w = new RecordingWriter(p, "session", Cols(), null, 0))
+            // Forced to the disk only every minute: 20000 forced writes take over a minute on Windows.
+            using (var w = new RecordingWriter(p, "session", Cols(), null, 60))
                 for (int i = 0; i < 20000; i++) w.Write(t0.AddSeconds(i), new[] { (float)i, 1f });
             var r = new RecordingReader(p) { TailBytes = 16 * 1024, KeepLast = 50 };
             r.ReadMore();
