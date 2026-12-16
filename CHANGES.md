@@ -34,7 +34,7 @@ What changed in each version, newest first. The text of a version can be copied 
 - The collector service is installed only from a folder that only administrators can change, such as `C:\Program Files\MetricLens` (not a user profile, and not a new folder directly on C:).
 - The updater always uses the MetricLens repository (a setting can no longer choose another one) and keeps the old version in `%ProgramData%\MetricLens Update\previous`, an admin-only folder, instead of next to the program folder. A failed update check no longer hides an update found earlier, and checking and unpacking the download no longer freeze the window.
 - winget is started by its full path, never looked up on PATH.
-- **Storage**: captures are also deleted oldest first while they take more than a size you set (2 GB by default).
+- **Storage**: captures are also deleted oldest first while they take more than a size you set (2 GB by default, 0 for no limit). Captures kept until you delete them (0 days) are never deleted for their size.
 
 ### Storage
 - **Safer recordings folder**: you choose a drive, not any path. Recordings go to the standard folder or to a `MetricLens` folder at the top of another local NTFS drive, which MetricLens creates locked (only administrators can change it). An existing folder MetricLens did not make is refused, and nothing ever changes the permissions of an existing folder. Recordings left in an earlier folder are still listed, but deleted automatically only if MetricLens made that folder.

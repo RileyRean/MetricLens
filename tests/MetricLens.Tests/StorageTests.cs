@@ -366,7 +366,7 @@ namespace MetricLens.Tests
         public void CapturesAreCappedBySizeOldestFirst()
         {
             var now = new DateTime(2026, 12, 14, 12, 0, 0);
-            var s = new CollectorSettings { KeepCapturesDays = 0, MaxCapturesMB = 1 };
+            var s = new CollectorSettings { KeepCapturesDays = 3650, MaxCapturesMB = 1 };
             Func<string, string, int, string> big = (dir, name, days) =>
             {
                 string p = Write(dir, name, "capture", "x");
@@ -385,6 +385,12 @@ namespace MetricLens.Tests
             Assert.True(File.Exists(active));
             Assert.True(File.Exists(kept));
             Assert.Equal(2048, new CollectorSettings().MaxCapturesMB);
+
+            // Captures kept until the user deletes them (0 days) are not deleted for their size either.
+            s.KeepCapturesDays = 0;
+            Retention.Run(s, new string[0], now, Paths.Root);
+            Assert.True(File.Exists(newer));
+            Assert.True(File.Exists(active));
         }
 
         [Fact]

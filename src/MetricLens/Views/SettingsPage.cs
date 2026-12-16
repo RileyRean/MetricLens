@@ -263,7 +263,7 @@ namespace MetricLens.Viewer
                 Ui.Card(Ui.Stack(
                     Ui.Title("Automatic clean-up"),
                     Ui.Row("Delete sessions older than", _keepDays, new TextBlock { Text = "days, and the oldest while all sessions take more than", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) }, _maxMb, new TextBlock { Text = "MB", VerticalAlignment = VerticalAlignment.Center }),
-                    Ui.Row("Delete captures older than", _keepCaps, new TextBlock { Text = "days (0 = never), and the oldest while all captures take more than", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) }, _maxCapMb, new TextBlock { Text = "MB", VerticalAlignment = VerticalAlignment.Center }),
+                    Ui.Row("Delete captures older than", _keepCaps, new TextBlock { Text = "days (0 = never), and the oldest while all captures take more than", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) }, _maxCapMb, new TextBlock { Text = "MB (0 = no limit)", Foreground = Ui.Muted, VerticalAlignment = VerticalAlignment.Center }),
                     Ui.Note("Recordings you keep (Recordings page, right-click, Keep) are never deleted, so you can compare against them months later."))));
             CheckFolder();
 
@@ -564,7 +564,7 @@ namespace MetricLens.Viewer
             if (!Int(_flush, 0, 300, out flush)) { _status.Text = "'Force to disk' must be 0 to 300 s."; return; }
             if (!Int(_pre, 0, 1800, out pre) || !Int(_post, 0, 1800, out post)) { _status.Text = "Time before and after must be 0 to 1800 s."; return; }
             if (!Int(_min, 0, 3600, out min)) { _status.Text = "The shortest run must be 0 to 3600 s."; return; }
-            if (!Int(_keepDays, 1, 3650, out days) || !Int(_maxMb, 50, 1048576, out mb) || !Int(_keepCaps, 0, 3650, out caps) || !Int(_maxCapMb, 50, 1048576, out capMb)) { _status.Text = "Check the numbers under 'Keeping recordings'."; return; }
+            if (!Int(_keepDays, 1, 3650, out days) || !Int(_maxMb, 50, 1048576, out mb) || !Int(_keepCaps, 0, 3650, out caps) || !Int(_maxCapMb, 0, 1048576, out capMb)) { _status.Text = "Check the numbers under 'Keeping recordings'."; return; }
             string err;
             var rules = ParseRules(_rules.Text, out err);
             if (err.Length > 0) { _status.Text = err; return; }

@@ -271,7 +271,7 @@ namespace MetricLens.Tests
         }
 
         [Fact]
-        public void SensorsThatCannotBeOpenedAgainKeepTheOldReader()
+        public void SensorsThatCannotBeOpenedAgainGoBackToTheEarlierSettings()
         {
             Directory.CreateDirectory(_dir);
             var s = new CollectorSettings();
@@ -279,9 +279,12 @@ namespace MetricLens.Tests
             var clock = new DateTime(2026, 12, 14, 12, 0, 0);
             bool fail = false;
             var opened = new List<FakeSensors>();
-            var e = new CollectorEngine(_ =>
+            var e = new CollectorEngine(settings =>
             {
-                if (fail) throw new InvalidOperationException("driver busy");
+                // Only the new settings (no GPU) cannot be opened.
+                if (fail && !settings.Gpu) throw new InvalidOperationException("driver busy");
+                // LibreHardwareMonitor shares the driver between readers: the old one must be closed first.
+                Assert.All(opened, o => Assert.True(o.Disposed));
                 var f = new FakeSensors();
                 opened.Add(f);
                 return f;
@@ -292,15 +295,14 @@ namespace MetricLens.Tests
             s.Gpu = false;
             Save(s);
             for (int i = 0; i < 5; i++) { e.Tick(); clock = clock.AddSeconds(1); }
-            Assert.Single(opened);
-            Assert.False(opened[0].Disposed);
+            // Opened again with the earlier settings, same session file, values go on.
+            Assert.Equal(2, opened.Count);
             Assert.Equal(first, e.SessionPath);
-            // Still read: the values go on.
-            Assert.Equal(5, opened[0].Reads);
+            Assert.Equal(5, opened[1].Reads);
             fail = false;
             for (int i = 0; i < 70; i++) { e.Tick(); clock = clock.AddSeconds(1); }
-            Assert.Equal(2, opened.Count);
-            Assert.True(opened[0].Disposed);
+            Assert.Equal(3, opened.Count);
+            Assert.True(opened[1].Disposed);
             Assert.NotEqual(first, e.SessionPath);
             e.Stop("clean");
             Assert.Equal("settings changed", RecordingReader.Load(first).EndNote);
@@ -333,7 +335,7 @@ namespace MetricLens.Tests
         }
 
         [Fact]
-        public void CommandTextIsOneLineAndCaptureStartsAreLimited()
+        public void CommandTextIsOneLine()
         {
             Directory.CreateDirectory(_dir);
             var clock = new DateTime(2026, 12, 14, 12, 0, 0);
@@ -341,22 +343,8 @@ namespace MetricLens.Tests
             e.Start();
             CollectorCommand.Send(CollectorCommand.Marker, " door\r\n# end,clean\n=1+1 ");
             e.Tick(); clock = clock.AddSeconds(1);
-            for (int i = 0; i < 3; i++)
-            {
-                CollectorCommand.Send(CollectorCommand.CaptureStart, "Run " + i);
-                e.Tick(); clock = clock.AddSeconds(1);
-                CollectorCommand.Send(CollectorCommand.CaptureStop, "");
-                e.Tick(); clock = clock.AddSeconds(1);
-            }
-            clock = clock.AddSeconds(30);
-            CollectorCommand.Send(CollectorCommand.CaptureStart, "Later");
-            e.Tick(); clock = clock.AddSeconds(1);
             string session = e.SessionPath;
             e.Stop("clean");
-            var names = Directory.GetFiles(Paths.Captures).Select(Path.GetFileName).OrderBy(x => x).ToArray();
-            Assert.Equal(2, names.Length);
-            Assert.Contains("Run 0", names[0]);
-            Assert.Contains("Later", names[1]);
             var r = RecordingReader.Load(session);
             Assert.Equal("door  # end,clean =1+1", r.Markers[0].Text);
             Assert.Equal("clean", r.EndNote);

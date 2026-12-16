@@ -7,7 +7,7 @@ using MetricLens.Data;
 namespace MetricLens.Collector
 {
     // Deletes old sessions (older than KeepSessionsDays, then the oldest while all sessions take more than MaxSessionsMB)
-    // and captures (older than KeepCapturesDays when it is set, then the oldest while they take more than MaxCapturesMB). Files being written are never deleted, and neither is anything in
+    // and captures (older than KeepCapturesDays when it is set, then the oldest while they take more than MaxCapturesMB; neither when KeepCapturesDays is 0). Files being written are never deleted, and neither is anything in
     // kept\ (only the files directly in sessions\ and captures\ are looked at).
     // Works on the recordings folder in use, on the data folder when another folder is chosen, and on the earlier folders
     // (Paths.OldRecordingsBases), so recordings made there before a change do not pile up forever.
@@ -44,7 +44,8 @@ namespace MetricLens.Collector
                     return;
                 }
                 Trim(Paths.SessionsIn(baseDir), baseDir, chosen, skip, now, s.KeepSessionsDays, s.MaxSessionsMB, "sessions");
-                Trim(Paths.CapturesIn(baseDir), baseDir, chosen, skip, now, s.KeepCapturesDays, s.MaxCapturesMB, "captures");
+                // Captures kept "until you delete them" (KeepCapturesDays 0) are never deleted for their size either.
+                Trim(Paths.CapturesIn(baseDir), baseDir, chosen, skip, now, s.KeepCapturesDays, s.KeepCapturesDays > 0 ? s.MaxCapturesMB : 0, "captures");
             }
             catch (Exception ex) { Log.Warn("Clean-up of " + baseDir + " failed: " + ex.Message); }
         }
@@ -62,6 +63,7 @@ namespace MetricLens.Collector
                     long len = f.Length;
                     if (Delete(f, baseDir, chosen, "older than " + keepDays + " days")) { files.Remove(f); total -= len; }
                 }
+            if (maxMB <= 0) return; // no size limit
             long max = (long)maxMB * 1024 * 1024;
             foreach (var f in files)
             {

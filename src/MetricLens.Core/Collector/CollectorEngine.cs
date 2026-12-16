@@ -38,14 +38,12 @@ namespace MetricLens.Collector
         // Whether the PawnIO driver is installed (replaced in the tests).
         public Func<bool> PawnIoInstalled = PawnIo.IsInstalled;
         // Makes a chosen recordings folder (not the data folder) ready and safe for the service: creates it with sessions\,
-        // captures\ and kept\. Returns null when it may be used, else a short reason. The service sets a Windows version that
-        // also checks and sets the folder's permissions (MetricLens.Collector's Program.cs); the default refuses links.
+        // captures\ and kept\. Returns null when it may be used, else a short reason. RecordingsFolder.Prepare: on Windows a
+        // folder directly on a drive, created locked; elsewhere (tests) it refuses links. Tests may replace it.
         public Func<string, string> PrepareFolder = RecordingsFolder.Prepare;
         // A refresh-catalog request is honoured at most this often: the viewer sends one whenever its settings open, and
         // each one reads every sensor of every device.
         public double CatalogRequestSeconds = 60;
-        // A capture-start request is honoured at most this often (each one may start a capture file).
-        public double CaptureStartSeconds = 30;
         // A session file this old is closed and a new one started ("new day"), after the capture if one is running, so no
         // file grows without end and the viewer never has to load more than a day.
         public double SessionHours = 24;
@@ -79,8 +77,7 @@ namespace MetricLens.Collector
         DateTime _wall, _now, _wallPrev = DateTime.MinValue;
         TimeSpan _clockShift;
         DateTime _started, _lastScan, _lastState, _lastCatalog, _lastPawnCheck, _lastCommands, _lastRetention, _lastRotate, _lastError;
-        DateTime _sessionOpened, _lastCaptureStart = DateTime.MinValue, _sensorRetry = DateTime.MinValue;
-        bool _captureAskLogged;
+        DateTime _sessionOpened, _sensorRetry = DateTime.MinValue;
         string _message = "";
         bool _sessionBroken;
 
@@ -127,7 +124,7 @@ namespace MetricLens.Collector
             if (!existed) _s.Save();
             _settingsWrite = SettingsTime();
             MarkPrevious();
-            OpenSensors();
+            OpenSensors(null);
             OpenSession("");
             WriteCatalog();
             WriteState(true);
@@ -177,21 +174,28 @@ namespace MetricLens.Collector
             return LinkNow(dir) ? "a link to another place" : null;
         }
 
-        // Opens the sensor reader for _s. The new one is opened before the old one goes away: if it cannot be opened, the old
-        // one stays and false is returned (at the start, when there is no old one, the error is thrown).
-        bool OpenSensors()
+        // Opens the sensor reader for _s. LibreHardwareMonitor keeps the driver and its locks in shared (static) state that
+        // closing a reader tears down, so the old reader is closed first, never after the new one opened. If the new one
+        // cannot be opened, the reader for fallback (the settings before) is opened again, or none at all (empty values,
+        // tried again later), and false is returned. At the start, with no old reader, the error is thrown.
+        bool OpenSensors(CollectorSettings fallback)
         {
-            ISensorSource src;
-            try { src = _open(_s); }
+            var old = _src;
+            if (old != null) { _src = null; try { old.Dispose(); } catch { } }
+            try { _src = _open(_s); }
             catch (Exception ex)
             {
-                if (_src == null) throw;
-                Log.Error("The sensors could not be opened again; the old reader stays: " + ex.Message);
+                if (old == null) throw;
+                Log.Error("The sensors could not be opened with the new settings: " + ex.Message);
+                try { _src = _open(fallback ?? _s); Log.Info("The sensors are read with the earlier settings until the new ones work."); }
+                catch (Exception again)
+                {
+                    _src = new NoSensors();
+                    Log.Error("The sensors could not be opened at all; tried again later: " + again.Message);
+                }
+                try { _src.Select(_cols); } catch { }
                 return false;
             }
-            var old = _src;
-            _src = src;
-            if (old != null) { try { old.Dispose(); } catch { } }
             _hwKey = _s.HardwareKey();
             _pawnAtOpen = PawnIoInstalled();
             _message = "";
@@ -211,18 +215,21 @@ namespace MetricLens.Collector
             if (_pawnAtOpen || !_s.Cpu || !PawnIoInstalled()) return;
             Log.Info("PawnIO was installed; opening the sensors again.");
             // Not opened: _pawnAtOpen stays false, so it is tried again at the next check.
-            if (!OpenSensors()) return;
+            if (!OpenSensors(_s)) return;
             OpenSession("PawnIO installed");
             WriteCatalog();
         }
 
         void ChooseColumns()
         {
-            _cols = _src.All.Where(_s.IsRecorded).ToList();
+            var cols = _src.All.Where(_s.IsRecorded).ToList();
+            // The pre-roll stays when the columns are the same (a new day, a folder change): a benchmark starting right
+            // after still gets its lead-in. Other columns make the rows in memory useless.
+            bool same = cols.Count == _cols.Count && cols.Select(c => c.Id).SequenceEqual(_cols.Select(c => c.Id), StringComparer.OrdinalIgnoreCase);
+            _cols = cols;
             _src.Select(_cols);
             _colKey = _s.ColumnsKey();
-            _ring.Clear();
-            _spare = null;
+            if (!same) { _ring.Clear(); _spare = null; }
         }
 
         // The recordings folder for new files: the chosen one when it passes the check and PrepareFolder accepts it,
@@ -449,7 +456,7 @@ namespace MetricLens.Collector
             bool folder = folderText && !Paths.SameFolder(Paths.RecordingsBase(s), _base);
             _s = s;
             Log.Info("Settings changed" + (hw ? " (hardware)" : cols ? " (sensors)" : "") + (folderText ? " (recordings folder: " + (s.RecordingsFolder.Length > 0 ? s.RecordingsFolder : "default") + ")" : ""));
-            if (hw && !OpenSensors())
+            if (hw && !OpenSensors(before))
             {
                 // The old reader stays with the old settings; the new ones are tried again in a minute.
                 _s = before;
@@ -601,15 +608,6 @@ namespace MetricLens.Collector
                     Event(text.Length > 0 ? text : "marker", true);
                     break;
                 case CollectorCommand.CaptureStart:
-                    // At most one every CaptureStartSeconds: each one may start a capture file.
-                    if ((now - _lastCaptureStart).TotalSeconds < CaptureStartSeconds)
-                    {
-                        if (!_captureAskLogged) Log.Info("Capture start ignored: at most one every " + CaptureStartSeconds.ToString("0") + " s.");
-                        _captureAskLogged = true;
-                        break;
-                    }
-                    _lastCaptureStart = now;
-                    _captureAskLogged = false;
                     string name = text.Length > 0 ? text : "Manual capture";
                     if (_cap == null) StartCapture(name, "", true);
                     Event("start: " + name, true);
@@ -700,5 +698,16 @@ namespace MetricLens.Collector
             if (_session != null || _cap != null) Stop("clean");
             if (_src != null) { try { _src.Dispose(); } catch { } _src = null; }
         }
+    }
+
+    // No sensors: used while none can be opened (every value is empty).
+    sealed class NoSensors : ISensorSource
+    {
+        public List<SensorInfo> All { get; } = new List<SensorInfo>();
+        public void Select(IList<SensorInfo> columns) { }
+        public void Read(IList<SensorInfo> columns, float[] into) { }
+        public List<SensorInfo> Snapshot() { return new List<SensorInfo>(); }
+        public bool HasCpuTemperature() { return false; }
+        public void Dispose() { }
     }
 }
