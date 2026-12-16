@@ -84,6 +84,10 @@ namespace MetricLens.Data
             var r = new RunSummary();
             if (rec == null || rec.Count == 0) return r;
             Window(rec, out r.From, out r.To, out r.HasBenchmark, out r.Benchmark);
+            // No sample between the markers (a start marker at the very end, or start and end with nothing between):
+            // the whole recording rather than no numbers at all.
+            int first = rec.LowerBound(r.From);
+            if (first >= rec.Count || rec.T[first] > r.To) { r.From = 0; r.To = rec.Duration; r.HasBenchmark = false; }
             string gpuHw = BusiestGpu(rec, r.From, r.To);
             foreach (var slot in Slots)
             {
@@ -137,10 +141,10 @@ namespace MetricLens.Data
                 && (category.Length == 0 || Units.Category(s.Info) == category)
                 && (hardware == null || string.Equals(s.Info.Hardware ?? "", hardware, StringComparison.Ordinal))).ToList();
             if (list.Count == 0) return null;
-            // Averages computed by the collector come first, then the first name with a preferred word (in the order the
-            // words are listed), then the first series.
-            var derived = list.FirstOrDefault(s => (s.Info.Id ?? "").StartsWith("/derived/", StringComparison.OrdinalIgnoreCase));
-            if (derived != null) return derived;
+            // Values the collector computes (/derived/: the average and the fastest core clock) come first; among the
+            // candidates, the first name with a preferred word (in the order the words are listed), then the first one.
+            var derived = list.Where(s => (s.Info.Id ?? "").StartsWith("/derived/", StringComparison.OrdinalIgnoreCase)).ToList();
+            if (derived.Count > 0) list = derived;
             foreach (var w in words.Split('|'))
             {
                 var hit = list.FirstOrDefault(s => (s.Info.Name ?? "").IndexOf(w, StringComparison.OrdinalIgnoreCase) >= 0);

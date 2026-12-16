@@ -482,6 +482,36 @@ namespace MetricLens.Tests
             Assert.True(r.Rec.Count <= 100);
             Assert.Equal(20199f, r.Rec.Series[0].Values[r.Rec.Count - 1]);
             Assert.Equal(r.Rec.Count, r.Rec.Series[0].Values.Count);
+            // Not asked for a long time (the page was hidden): the backlog is skipped too, only its end is read.
+            using (var fs = new FileStream(p, FileMode.Append))
+            using (var sw = new StreamWriter(fs))
+                for (int i = 20200; i < 30000; i++) sw.Write(t0.AddSeconds(i).ToString(RecordingWriter.TimeFormat, System.Globalization.CultureInfo.InvariantCulture) + ",," + i + ",1\r\n");
+            r.ReadMore();
+            Assert.True(r.Rec.Count <= 100, r.Rec.Count.ToString());
+            Assert.Equal(29999f, r.Rec.Series[0].Values[r.Rec.Count - 1]);
+            Assert.Equal(r.Rec.Count, r.Rec.Series[1].Values.Count);
+        }
+
+        [Fact]
+        public void SummaryPrefersTheAverageClockAndFallsBackToTheWholeRun()
+        {
+            string p = Path.Combine(_dir, "clock.csv");
+            var cols = new List<SeriesInfo>
+            {
+                new SeriesInfo { Id = "/derived/cpu/clock/fastest", Name = "Core clock (fastest)", Hardware = "CPU", Type = "Clock", Unit = "MHz" },
+                new SeriesInfo { Id = "/derived/cpu/clock/average", Name = "Core clock (average)", Hardware = "CPU", Type = "Clock", Unit = "MHz" },
+            };
+            var t0 = new DateTime(2026, 12, 14, 12, 0, 0);
+            using (var w = new RecordingWriter(p, "capture", cols, null, 0))
+            {
+                for (int i = 0; i < 10; i++) w.Write(t0.AddSeconds(i), new[] { 5000f, 4000f });
+                // A start marker after the last sample: no sample in the window.
+                w.Event(t0.AddSeconds(20), "start: Test (test)");
+            }
+            var r = RunSummary.Of(RecordingReader.Load(p));
+            Assert.Equal("/derived/cpu/clock/average", r.Get("cpu.clock").SeriesId);
+            Assert.False(r.HasBenchmark);
+            Assert.Equal(4000, r.Get("cpu.clock").Stats.Avg, 3);
         }
     }
 }

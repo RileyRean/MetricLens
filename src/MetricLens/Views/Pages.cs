@@ -44,8 +44,6 @@ namespace MetricLens.Viewer
         const int Benchmarks = 0, Sessions = 1, KeptOnly = 2, All = 3;
         // Cards built at a time ("Show more" adds the next ones): hundreds of recordings stay quick to show.
         const int Batch = 150;
-        // Captures larger than this are not read for their numbers (a manual capture left running for days).
-        const long MaxSummaryBytes = 256L * 1024 * 1024;
 
         readonly Workspace _ws;
         readonly Action _toCompare;
@@ -66,9 +64,6 @@ namespace MetricLens.Viewer
         string _anchor, _folders;
         bool _listed;
 
-        // Headline numbers of the captures, by path; read again when the file changed (size or last write).
-        sealed class Cached { public DateTime Modified; public long Bytes; public RunSummary Sum; }
-        static readonly Dictionary<string, Cached> Summaries = new Dictionary<string, Cached>(StringComparer.OrdinalIgnoreCase);
 
         public RecordingsPage(Workspace ws, Action toCompare)
             : base("Recordings", "Each benchmark run is saved with the minute before and after; sessions hold everything since a start of Windows. Click runs to choose them, then Compare. Recordings you keep are never deleted.")
@@ -84,7 +79,8 @@ namespace MetricLens.Viewer
             for (int i = 0; i < _filters.Length; i++)
             {
                 int f = i;
-                _filters[i].Checked += (s, a) => { if (_filter == f) return; _filter = f; _limit = Batch; _anchor = null; Show(); _scroll.ScrollToTop(); };
+                // A new filter starts a new choice: Delete and Compare act only on runs that can be seen.
+                _filters[i].Checked += (s, a) => { if (_filter == f) return; _filter = f; _limit = Batch; _anchor = null; _selected.Clear(); Show(); _scroll.ScrollToTop(); };
             }
             var seg = Ui.Segmented("recordings-filter", _filters);
             seg.Margin = new Thickness(20, 0, 0, 0);
@@ -159,7 +155,7 @@ namespace MetricLens.Viewer
             _listed = true;
             // Numbers of files that are gone are forgotten.
             var paths = new HashSet<string>(list.Select(i => i.Path), StringComparer.OrdinalIgnoreCase);
-            foreach (var p in Summaries.Keys.Where(p => !paths.Contains(p)).ToList()) Summaries.Remove(p);
+            SummaryCache.Keep(paths);
             _selected.RemoveWhere(p => !paths.Contains(p));
             Show();
         }
@@ -185,7 +181,9 @@ namespace MetricLens.Viewer
             string now;
             try { now = await System.Threading.Tasks.Task.Run(() => FolderStamp(settings, CollectorState.Load())); }
             catch { return; }
-            if (IsVisible && _folders != null && now != _folders) { _folders = null; FillLibrary(); }
+            // FillLibrary sets the new stamp when it has listed the folders; if listing fails, the old one stays and the
+            // next look tries again.
+            if (IsVisible && _folders != null && now != _folders) FillLibrary();
         }
 
         List<LibraryItem> Filtered()
@@ -238,8 +236,8 @@ namespace MetricLens.Viewer
                     _previous.TryGetValue(it.Path, out prev);
                     var c = new ResultCard(it, inKept, live, prev);
                     if (prev != null) { var p = prev; c.ComparePrevious.Click += (s, a) => ComparePair(p, it); }
-                    Cached hit;
-                    if (Summaries.TryGetValue(it.Path, out hit) && hit.Modified == it.Modified && hit.Bytes == it.Bytes) c.SetSummary(hit.Sum);
+                    RunSummary hit;
+                    if (SummaryCache.TryGet(it, out hit)) c.SetSummary(hit);
                     else cards.Add(c);
                     e = c;
                 }
@@ -261,13 +259,11 @@ namespace MetricLens.Viewer
         {
             foreach (var c in cards)
             {
-                if (gen != _showGen) return;
+                // Stops when a new list is shown or the page is left (opening runs on Compare should not wait for this).
+                if (gen != _showGen || !IsVisible) return;
                 var it = c.Item;
-                if (c.Live || it.Bytes > MaxSummaryBytes) continue;
-                RunSummary sum;
-                try { sum = await System.Threading.Tasks.Task.Run(() => RunSummary.Of(RecordingReader.Load(it.Path))); }
-                catch (Exception ex) { Log.Warn("Summary of " + it.Path + ": " + ex.Message); sum = new RunSummary(); }
-                Summaries[it.Path] = new Cached { Modified = it.Modified, Bytes = it.Bytes, Sum = sum };
+                if (c.Live || it.Bytes > SummaryCache.MaxBytes) continue;
+                var sum = await System.Threading.Tasks.Task.Run(() => SummaryCache.Load(it));
                 if (gen != _showGen) return;
                 c.SetSummary(sum);
             }

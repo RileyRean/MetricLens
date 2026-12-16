@@ -413,20 +413,24 @@ namespace MetricLens.Viewer
                     _ws.Say("The shift must be a number of seconds from -" + Workspace.MaxOffset.ToString("0", CultureInfo.CurrentCulture) + " to " + Workspace.MaxOffset.ToString("0", CultureInfo.CurrentCulture) + ".");
                 off.Text = r.Offset.ToString("0.#", CultureInfo.CurrentCulture);
             };
+            bool typed = false;
             Action apply = () =>
             {
                 double v;
                 if (double.TryParse(off.Text, NumberStyles.Float, CultureInfo.CurrentCulture, out v) || double.TryParse(off.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out v)) set(v);
                 else set(double.NaN);
             };
-            off.KeyDown += (s, a) => { if (a.Key == Key.Enter) apply(); };
+            off.KeyDown += (s, a) => { if (a.Key == Key.Enter) { typed = false; apply(); } };
             off.PreviewKeyDown += (s, a) =>
             {
                 if (a.Key != Key.Up && a.Key != Key.Down) return;
                 a.Handled = true;
                 set(r.Offset + (a.Key == Key.Up ? 1 : -1));
             };
-            off.LostKeyboardFocus += (s, a) => apply();
+            // Leaving the box applies what was typed, but not when the box goes away because the header is built again
+            // (a live run's numbers changed): a half-typed number is not applied behind the user's back.
+            off.TextChanged += (s, a) => { if (off.IsKeyboardFocusWithin) typed = true; };
+            off.LostKeyboardFocus += (s, a) => { if (typed && off.IsVisible) { typed = false; apply(); } };
             var p = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
             p.Children.Add(off);
             p.Children.Add(new TextBlock { Text = "s", Foreground = Ui.Muted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 0) });

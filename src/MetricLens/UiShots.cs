@@ -40,6 +40,22 @@ namespace MetricLens.Viewer
             return new SensorInfo { Id = id, Name = name, Hardware = hw, HardwareType = hwType, Type = type, Unit = unit };
         }
 
+        // Why the pictures may not be taken, or null: METRICLENS_DATA must name a folder that does not exist yet or is
+        // empty, so the demo never writes into (or moves) a real data folder.
+        public static string Refuse()
+        {
+            string env = Environment.GetEnvironmentVariable("METRICLENS_DATA");
+            if (string.IsNullOrWhiteSpace(env)) return Arg + " needs METRICLENS_DATA set to an empty folder of its own.";
+            try
+            {
+                string full = Path.GetFullPath(env);
+                if (Directory.Exists(full) && Directory.EnumerateFileSystemEntries(full).Any()) return Arg + ": " + full + " is not empty.";
+                if (File.Exists(full)) return Arg + ": " + full + " is a file.";
+            }
+            catch (Exception ex) { return Arg + ": " + ex.Message; }
+            return null;
+        }
+
         // The demo recordings, written before the window opens (so every page finds them at its start). Returns the two
         // runs of the same benchmark, the newer first.
         public static List<string> Prepare() { return MakeDemo(); }

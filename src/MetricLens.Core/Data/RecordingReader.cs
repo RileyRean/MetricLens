@@ -87,7 +87,11 @@ namespace MetricLens.Data
                     var bom = new byte[3];
                     if (fs.Read(bom, 0, 3) == 3 && bom[0] == 0xEF && bom[1] == 0xBB && bom[2] == 0xBF) _pos = 3;
                 }
-                if (TailBytes > 0 && !_headerDone && fs.Length - _pos > TailBytes * 2) SkipToTail(fs);
+                // Tail mode: a large backlog (the first read, or after the reader was not asked for a while) is skipped.
+                if (TailBytes > 0 && fs.Length - _pos > TailBytes * 2)
+                {
+                    if (!_headerDone) SkipToTail(fs); else JumpTo(fs, fs.Length - TailBytes);
+                }
                 fs.Seek(_pos, SeekOrigin.Begin);
                 if (_buf == null) _buf = new byte[1 << 20];
                 var buf = _buf;
@@ -102,6 +106,7 @@ namespace MetricLens.Data
                     int last = Array.LastIndexOf(buf, (byte)'\n', total - 1, total);
                     if (last < 0) { carry = total; continue; }
                     Process(_enc.GetString(buf, 0, last + 1));
+                    if (KeepLast > 0 && Rec.Count > KeepLast * 2) Trim(Rec.Count - KeepLast);
                     _pos += last + 1;
                     carry = total - (last + 1);
                     Buffer.BlockCopy(buf, last + 1, buf, 0, carry);
@@ -137,12 +142,19 @@ namespace MetricLens.Data
                 if (len > 0) Line(_enc.GetString(head, start, len));
                 start = nl + 1;
             }
-            long tail = fs.Length - TailBytes;
-            if (tail <= _pos + start) { _pos += start; return; }
-            fs.Seek(tail, SeekOrigin.Begin);
+            _pos += start;
+            JumpTo(fs, fs.Length - TailBytes);
+        }
+
+        // Moves on to the first whole line at or after the byte offset (never back).
+        void JumpTo(FileStream fs, long at)
+        {
+            if (at <= _pos) return;
+            fs.Seek(at, SeekOrigin.Begin);
             int b;
-            while ((b = fs.ReadByte()) >= 0) { tail++; if (b == '\n') break; }
-            _pos = tail;
+            while ((b = fs.ReadByte()) >= 0) { at++; if (b == '\n') break; }
+            _pos = at;
+            _lastWasSample = false;
         }
 
         // Forgets the oldest samples (tail mode).

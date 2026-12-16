@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -23,7 +24,20 @@ namespace MetricLens.Viewer
             int shots = Array.IndexOf(e.Args, UiShots.Arg);
             if (shots >= 0 && shots + 1 < e.Args.Length)
             {
-                var demo = UiShots.Prepare();
+                // Only into a data folder of its own: the demo writes recordings, the collector state and the sensor list,
+                // and moves the captures folder away for its empty-page picture.
+                string refused = UiShots.Refuse();
+                if (refused != null)
+                {
+                    Log.Warn("Pictures not taken: " + refused);
+                    Console.Error.WriteLine(refused);
+                    Shutdown(2);
+                    return;
+                }
+                ViewerSettings.ReadOnly = true;
+                List<string> demo;
+                try { demo = UiShots.Prepare(); }
+                catch (Exception ex) { Log.Error("Demo data not written: " + ex); Shutdown(3); return; }
                 var sw = new MainWindow { Width = 1440, Height = 900, WindowState = WindowState.Normal, WindowStartupLocation = WindowStartupLocation.Manual, Left = 0, Top = 0 };
                 sw.Show();
                 UiShots.Run(sw, e.Args[shots + 1], demo);

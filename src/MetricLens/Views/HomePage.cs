@@ -51,8 +51,6 @@ namespace MetricLens.Viewer
         int _resultsGen, _pcGen;
 
         // Run summaries by file, so showing the page again does not read the files again.
-        sealed class Summary { public DateTime Modified; public long Bytes; public RunSummary Sum; }
-        readonly Dictionary<string, Summary> _sums = new Dictionary<string, Summary>(StringComparer.OrdinalIgnoreCase);
 
         sealed class Result { public LibraryItem Item; public RunSummary Sum; }
         sealed class Results { public Result Latest, Previous; public List<Result> Recent = new List<Result>(); }
@@ -124,7 +122,10 @@ namespace MetricLens.Viewer
                 _live = null;
             }
             var r = _reader;
-            if (r != null && !_reading)
+            // The last read is still running (a slow disk): its samples are being added and trimmed on the worker, so
+            // they are not shown until it is done.
+            if (_reading) return;
+            if (r != null)
             {
                 _reading = true;
                 try { await Task.Run(() => r.ReadMore()); }
@@ -295,18 +296,11 @@ namespace MetricLens.Viewer
             return r;
         }
 
-        RunSummary SummaryOf(LibraryItem it)
+        // Shared with the Recordings page (read once per file change; very large files are skipped).
+        static RunSummary SummaryOf(LibraryItem it)
         {
-            lock (_sums)
-            {
-                Summary s;
-                if (_sums.TryGetValue(it.Path, out s) && s.Modified == it.Modified && s.Bytes == it.Bytes) return s.Sum;
-            }
-            RunSummary sum;
-            try { sum = RunSummary.Of(RecordingReader.Load(it.Path)); }
-            catch (Exception ex) { Log.Warn("Home: " + it.Path + ": " + ex.Message); sum = null; }
-            lock (_sums) _sums[it.Path] = new Summary { Modified = it.Modified, Bytes = it.Bytes, Sum = sum };
-            return sum;
+            var sum = SummaryCache.Load(it);
+            return sum != null && sum.Items.Count > 0 ? sum : null;
         }
 
         void ShowLatest(Results r)
