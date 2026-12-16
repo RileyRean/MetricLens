@@ -242,7 +242,7 @@ namespace MetricLens.Viewer
             }
 
             dc.PushClip(new RectangleGeometry(new Rect(Left, 0, pw, h)));
-            DrawMarkers(dc, ph);
+            DrawMarkers(dc, pw, ph);
             if (!_geosValid)
             {
                 bool overlay = _only == null && _ws.Runs.Count > 1;
@@ -442,7 +442,9 @@ namespace MetricLens.Viewer
             return r.Anchor == 0 && r.Offset == 0 && r.Rec.Start.Year > 2000 ? r : null;
         }
 
-        void DrawMarkers(DrawingContext dc, double ph)
+        // Each marker's label goes right of its line, or left of it where it would run past the plot's right edge; labels
+        // that would overlap the one before go a row lower.
+        void DrawMarkers(DrawingContext dc, double pw, double ph)
         {
             var rows = new double[3] { double.MinValue, double.MinValue, double.MinValue };
             bool letters = _only == null && _ws.Runs.Count > 1;
@@ -454,11 +456,12 @@ namespace MetricLens.Viewer
                     double x = Math.Round(X(t)) + 0.5;
                     dc.DrawLine(MarkerPen, new Point(x, Top), new Point(x, Top + ph));
                     var ft = Text((letters ? r.Letter + ": " : "") + Short(m.Text), Ui.Muted, 10);
+                    double lx = x + 3 + ft.Width <= Left + pw ? x + 3 : Math.Max(Left + 2, x - 3 - ft.Width);
                     for (int row = 0; row < rows.Length; row++)
                     {
-                        if (x + 3 < rows[row] + 6) continue;
-                        dc.DrawText(ft, new Point(x + 3, Top + row * (ft.Height + 1)));
-                        rows[row] = x + 3 + ft.Width;
+                        if (lx < rows[row] + 6) continue;
+                        dc.DrawText(ft, new Point(lx, Top + row * (ft.Height + 1)));
+                        rows[row] = lx + ft.Width;
                         break;
                     }
                 }
