@@ -21,7 +21,7 @@ namespace MetricLens.Viewer
         // Rows shown until "more" is opened, so the graphs do not move far down.
         const int ShownRows = 4;
         // Width a run column needs to have its shift and remove button on the alignment row.
-        const double WideColumn = 250, LabelColumn = 96;
+        const double WideColumn = 250, LabelColumn = 88;
         static readonly string[] Cpu = { "cpu.temp", "cpu.power", "cpu.clock" }, Gpu = { "gpu.temp", "gpu.power", "gpu.clock" };
 
         readonly Workspace _ws;
@@ -104,8 +104,8 @@ namespace MetricLens.Viewer
             {
                 var r = _ws.Runs[i];
                 cards.Add(Put(g, RunCard(), 0, i + 1));
-                Put(g, Identity(r), who, i + 1).Margin = Pad(10, 2);
-                Put(g, Meta(r), when, i + 1).Margin = Pad(1, 6);
+                Put(g, Identity(r), who, i + 1).Margin = new Thickness(18, 6, 2, 0);
+                Put(g, Meta(r), when, i + 1).Margin = Pad(0, 4);
             }
 
             // The numbers.
@@ -121,7 +121,7 @@ namespace MetricLens.Viewer
                 for (int i = 0; i < _ws.Runs.Count; i++)
                 {
                     var c = NumberCell(_ws.Runs[i], key);
-                    Put(g, c.Box, y, i + 1).Margin = Pad(2, 2);
+                    Put(g, c.Box, y, i + 1).Margin = Pad(1, 1);
                     _cells.Add(c);
                 }
             }
@@ -139,40 +139,20 @@ namespace MetricLens.Viewer
                 Put(g, more, y, 0);
             }
 
-            // Lining up: the event that is time 0, a shift, and remove.
+            // Lining up: the event that is time 0 and a fine shift.
             int align = next();
-            Put(g, RowLabel("Aligned at", "The moment of each run that is time 0 on the graphs. Pick the same event in every run to line them up."), align, 0).Margin = new Thickness(0, 6, 0, _narrow ? 2 : 8);
-            int shiftRow = _narrow ? next() : -1;
-            if (_narrow) Put(g, RowLabel("Shift", "Moves a run in time, in seconds (+ = later)."), shiftRow, 0).Margin = new Thickness(0, 2, 0, 8);
+            Put(g, RowLabel("Aligned at", "The moment of each run that is time 0 on the graphs, and a shift in seconds (+ = later). Pick the same event in every run to line them up."), align, 0).Margin = new Thickness(0, 4, 0, 8);
             for (int i = 0; i < _ws.Runs.Count; i++)
             {
                 var r = _ws.Runs[i];
-                var anchor = AnchorBox(r);
-                var shift = ShiftBox(r);
-                var remove = Ui.Tool("\uE711", "Remove", "Remove run " + r.Letter + " from the comparison");
-                remove.Click += (s, a) => _ws.RemoveRun(r);
-                remove.VerticalAlignment = VerticalAlignment.Center;
-                if (_narrow)
-                {
-                    Put(g, anchor, align, i + 1).Margin = new Thickness(18, 6, 10, 2);
-                    var line = new DockPanel();
-                    DockPanel.SetDock(remove, Dock.Right);
-                    line.Children.Add(remove);
-                    line.Children.Add(shift);
-                    Put(g, line, shiftRow, i + 1).Margin = new Thickness(18, 2, 6, 8);
-                }
-                else
-                {
-                    var line = new DockPanel();
-                    var right = new StackPanel { Orientation = Orientation.Horizontal };
-                    right.Children.Add(new TextBlock { Text = "Shift", Foreground = Ui.Muted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 6, 0) });
-                    right.Children.Add(shift);
-                    right.Children.Add(remove);
-                    DockPanel.SetDock(right, Dock.Right);
-                    line.Children.Add(right);
-                    line.Children.Add(anchor);
-                    Put(g, line, align, i + 1).Margin = new Thickness(18, 6, 6, 8);
-                }
+                var line = new DockPanel();
+                var right = new StackPanel { Orientation = Orientation.Horizontal };
+                if (!_narrow) right.Children.Add(new TextBlock { Text = "Shift", Foreground = Ui.Muted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 6, 0) });
+                right.Children.Add(ShiftBox(r));
+                DockPanel.SetDock(right, Dock.Right);
+                line.Children.Add(right);
+                line.Children.Add(AnchorBox(r));
+                Put(g, line, align, i + 1).Margin = new Thickness(18, 4, 4, 8);
             }
             foreach (var c in cards) Grid.SetRowSpan(c, row);
             UpdateNumbers();
@@ -212,6 +192,7 @@ namespace MetricLens.Viewer
             return r.Rec.Benchmark.Length > 0 ? r.Rec.Benchmark : r.Rec.Title;
         }
 
+        // Letter, name and a button that removes the run.
         FrameworkElement Identity(Run r)
         {
             var line = new DockPanel();
@@ -219,17 +200,12 @@ namespace MetricLens.Viewer
             badge.Margin = new Thickness(0, 0, 8, 0);
             DockPanel.SetDock(badge, Dock.Left);
             line.Children.Add(badge);
-            if (!_ws.S.Stacked && _ws.Runs.Count > 1)
-            {
-                var dash = new Line
-                {
-                    X1 = 0, X2 = 24, Y1 = 1.5, Y2 = 1.5, Stroke = Ui.Text, StrokeThickness = 2, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center,
-                    ToolTip = "Run " + r.Letter + "'s line style in the graphs"
-                };
-                if (r.Dash != null) dash.StrokeDashArray = new DoubleCollection(r.Dash);
-                DockPanel.SetDock(dash, Dock.Left);
-                line.Children.Add(dash);
-            }
+            var remove = Ui.Tool("\uE711", null, "Remove run " + r.Letter + " from the comparison");
+            remove.Padding = new Thickness(6, 3, 6, 3);
+            remove.Foreground = Ui.Muted;
+            remove.Click += (s, a) => _ws.RemoveRun(r);
+            DockPanel.SetDock(remove, Dock.Right);
+            line.Children.Add(remove);
             line.Children.Add(new TextBlock
             {
                 Text = RunName(r), FontSize = 14, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center,
@@ -238,18 +214,34 @@ namespace MetricLens.Viewer
             return line;
         }
 
+        // Line style in the overlay, date and length of the benchmark.
         FrameworkElement Meta(Run r)
         {
+            var line = new DockPanel();
+            if (!_ws.S.Stacked && _ws.Runs.Count > 1)
+            {
+                var dash = new Line
+                {
+                    X1 = 0, X2 = 22, Y1 = 1.5, Y2 = 1.5, Stroke = Ui.Text, StrokeThickness = 2, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center,
+                    ToolTip = "Run " + r.Letter + "'s line style in the graphs"
+                };
+                if (r.Dash != null) dash.StrokeDashArray = new DoubleCollection(r.Dash);
+                DockPanel.SetDock(dash, Dock.Left);
+                line.Children.Add(dash);
+            }
             var t = new TextBlock { Foreground = Ui.Muted, FontSize = 11.5, TextTrimming = TextTrimming.CharacterEllipsis };
+            line.Children.Add(t);
             var main = new System.Windows.Documents.Run(MetaText(r));
             t.Inlines.Add(main);
             if (r.Rec.HasEnd && r.Rec.EndNote.StartsWith("unexpected", StringComparison.OrdinalIgnoreCase))
                 t.Inlines.Add(new System.Windows.Documents.Run(" · ended unexpectedly") { Foreground = Ui.Warn });
             Fmt.Tabular(t);
+            var sum = r.Summary;
             t.ToolTip = (r.Rec.Start.Year > 2000 ? "Recorded " + r.Rec.Start.ToString("f", CultureInfo.CurrentCulture) + "\n" : "")
-                + r.Rec.Format + " " + r.Rec.Kind + ", " + Ui.Dur(r.Rec.Duration) + " in all";
+                + (sum.HasBenchmark ? "Benchmark " + Ui.Dur(sum.Seconds) + " (m:ss) of " + Ui.Dur(r.Rec.Duration) + " recorded" : Ui.Dur(r.Rec.Duration) + " (m:ss) recorded, no benchmark markers")
+                + "\n" + r.Rec.Format + " " + r.Rec.Kind + (r.Live ? ", live" : "");
             if (r.Live) _meta.Add(Tuple.Create(r, main));
-            return t;
+            return line;
         }
 
         static string MetaText(Run r)
@@ -257,14 +249,23 @@ namespace MetricLens.Viewer
             var s = r.Summary;
             var d = r.Rec.Start;
             string date = d.Year > 2000 ? d.ToString(d.Year == DateTime.Now.Year ? "d MMM HH:mm" : "d MMM yyyy HH:mm", CultureInfo.CurrentCulture) + " · " : "";
-            return date + (s.HasBenchmark ? Ui.Dur(s.Seconds) + " benchmark" : Ui.Dur(r.Rec.Duration) + " recorded") + (r.Live ? " · live" : "");
+            return date + Length(s.HasBenchmark ? s.Seconds : r.Rec.Duration) + (r.Live ? " · live" : "");
+        }
+
+        // "45 s", "10 min", "1 h 05 min": a length that cannot be read as a time of day next to the date.
+        static string Length(double sec)
+        {
+            if (double.IsNaN(sec) || sec < 0) return "";
+            if (sec < 90) return Math.Round(sec).ToString("0", CultureInfo.CurrentCulture) + " s";
+            double min = Math.Round(sec / 60);
+            return min < 60 ? min.ToString("0", CultureInfo.CurrentCulture) + " min" : Math.Floor(min / 60).ToString("0", CultureInfo.CurrentCulture) + " h " + (min % 60).ToString("00", CultureInfo.CurrentCulture) + " min";
         }
 
         Cell NumberCell(Run r, string key)
         {
             var c = new Cell { Run = r, Key = key };
             var value = new TextBlock { Foreground = Ui.Text, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 8, 0) };
-            c.Value = new System.Windows.Documents.Run { FontSize = 16, FontWeight = FontWeights.SemiBold };
+            c.Value = new System.Windows.Documents.Run { FontSize = 15, FontWeight = FontWeights.SemiBold };
             c.Unit = new System.Windows.Documents.Run { FontSize = 11.5, Foreground = Ui.Muted };
             value.Inlines.Add(c.Value);
             value.Inlines.Add(c.Unit);
@@ -342,15 +343,12 @@ namespace MetricLens.Viewer
                 MinWidth = 90, VerticalAlignment = VerticalAlignment.Center,
                 ToolTip = "Time 0 of run " + r.Letter + ": " + r.AnchorText + ". Pick the same event in every run to line them up."
             };
-            anchor.Items.Add(new ComboBoxItem { Content = "Start of the recording", Tag = null });
+            anchor.Items.Add(new ComboBoxItem { Content = "Recording start", Tag = null, ToolTip = "0:00, the first sample" });
             int sel = 0;
+            bool oneBenchmark = r.Rec.Markers.Count(m => m.Kind == MarkerKind.Start) == 1;
             foreach (var m in r.Rec.Markers)
             {
-                string text = m.Text;
-                // "start: Cinebench R23 (Cinebench)" -> "start: Cinebench R23"; the process stays in the tooltip.
-                int p = m.Kind == MarkerKind.Start ? text.LastIndexOf(" (", StringComparison.Ordinal) : -1;
-                if (p > 0 && text.EndsWith(")", StringComparison.Ordinal)) text = text.Substring(0, p);
-                anchor.Items.Add(new ComboBoxItem { Content = text + "  (" + Ui.Dur(m.T) + ")", Tag = m, ToolTip = Ui.Dur(m.T) + " into the recording: " + m.Text });
+                anchor.Items.Add(new ComboBoxItem { Content = AnchorLabel(m, oneBenchmark), Tag = m, ToolTip = Ui.Dur(m.T) + " into the recording: " + m.Text });
                 if (r.Anchor == m.T && r.AnchorText == m.Text) sel = anchor.Items.Count - 1;
             }
             anchor.SelectedIndex = sel;
@@ -360,6 +358,19 @@ namespace MetricLens.Viewer
                 _ws.SetAnchor(r, it != null ? it.Tag as Marker : null);
             };
             return anchor;
+        }
+
+        // Short enough for a narrow column: "Benchmark start" in a capture, "Cinebench R23 start" in a session with
+        // several benchmarks, a note's text.
+        static string AnchorLabel(Marker m, bool oneBenchmark)
+        {
+            if (m.Kind == MarkerKind.Note) return m.Text;
+            string word = m.Kind == MarkerKind.Start ? "start" : "end";
+            if (oneBenchmark) return "Benchmark " + word;
+            string name = m.Text.Substring(m.Text.IndexOf(':') + 1).Trim();
+            int p = name.LastIndexOf(" (", StringComparison.Ordinal);
+            if (p > 0 && name.EndsWith(")", StringComparison.Ordinal)) name = name.Substring(0, p);
+            return (name.Length > 0 ? name + " " : "Benchmark ") + word;
         }
 
         // A fine shift in seconds: Enter or leaving the box applies, the arrow keys move by a second.
