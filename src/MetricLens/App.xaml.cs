@@ -23,9 +23,10 @@ namespace MetricLens.Viewer
             int shots = Array.IndexOf(e.Args, UiShots.Arg);
             if (shots >= 0 && shots + 1 < e.Args.Length)
             {
+                var demo = UiShots.Prepare();
                 var sw = new MainWindow { Width = 1440, Height = 900, WindowState = WindowState.Normal, WindowStartupLocation = WindowStartupLocation.Manual, Left = 0, Top = 0 };
                 sw.Show();
-                UiShots.Run(sw, e.Args[shots + 1]);
+                UiShots.Run(sw, e.Args[shots + 1], demo);
                 return;
             }
             bool first;

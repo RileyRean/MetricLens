@@ -40,13 +40,19 @@ namespace MetricLens.Viewer
             return new SensorInfo { Id = id, Name = name, Hardware = hw, HardwareType = hwType, Type = type, Unit = unit };
         }
 
-        public static async void Run(MainWindow w, string outDir)
+        // The demo recordings, written before the window opens (so every page finds them at its start). Returns the two
+        // runs of the same benchmark, the newer first.
+        public static List<string> Prepare() { return MakeDemo(); }
+
+        public static async void Run(MainWindow w, string outDir, List<string> files)
         {
             try
             {
                 Directory.CreateDirectory(outDir);
-                var files = MakeDemo();
                 await Task.Delay(2500);
+                Shot(w, outDir, "0-start");
+                w.ShowPage("Recordings");
+                await Task.Delay(1500);
                 Shot(w, outDir, "1-recordings");
 
                 foreach (var f in files.Take(2)) w.Workspace.OpenFile(f);

@@ -391,5 +391,42 @@ namespace MetricLens.Tests
             Assert.Equal("Power", n);
             Assert.Equal("W", u);
         }
+
+        [Fact]
+        public void SummaryUsesTheBenchmarkWindowAndTheBusiestGpu()
+        {
+            string p = Path.Combine(_dir, "summary.csv");
+            var cols = new List<SeriesInfo>
+            {
+                new SeriesInfo { Id = "/intelcpu/0/temperature/1", Name = "P-Core #1", Hardware = "CPU", Type = "Temperature", Unit = "°C" },
+                new SeriesInfo { Id = "/intelcpu/0/temperature/0", Name = "CPU Package", Hardware = "CPU", Type = "Temperature", Unit = "°C" },
+                new SeriesInfo { Id = "/gpu-intel-integrated/0/load/0", Name = "D3D 3D", Hardware = "Intel UHD", Type = "Load", Unit = "%" },
+                new SeriesInfo { Id = "/gpu-intel-integrated/0/temperature/0", Name = "GPU Core", Hardware = "Intel UHD", Type = "Temperature", Unit = "°C" },
+                new SeriesInfo { Id = "/gpu-nvidia/0/load/0", Name = "GPU Core", Hardware = "RTX", Type = "Load", Unit = "%" },
+                new SeriesInfo { Id = "/gpu-nvidia/0/temperature/0", Name = "GPU Core", Hardware = "RTX", Type = "Temperature", Unit = "°C" },
+            };
+            var t0 = new DateTime(2026, 12, 14, 12, 0, 0);
+            using (var w = new RecordingWriter(p, "capture", cols, null, 0))
+            {
+                for (int i = 0; i < 30; i++)
+                {
+                    if (i == 10) w.Event(t0.AddSeconds(i), "start: Cinebench R23 (Cinebench)");
+                    if (i == 20) w.Event(t0.AddSeconds(i), "end: Cinebench R23");
+                    bool run = i >= 10 && i <= 20;
+                    w.Write(t0.AddSeconds(i), new[] { run ? 80f : 40f, run ? 90f : 45f, 5f, 50f, run ? 95f : 1f, run ? 70f : 40f });
+                }
+            }
+            var r = RunSummary.Of(RecordingReader.Load(p));
+            Assert.True(r.HasBenchmark);
+            Assert.Equal("Cinebench R23", r.Benchmark);
+            Assert.Equal(10, r.Seconds, 3);
+            // The package, not the first core; only the benchmark's samples.
+            var cpu = r.Get("cpu.temp");
+            Assert.Equal("/intelcpu/0/temperature/0", cpu.SeriesId);
+            Assert.Equal(90, cpu.Stats.Avg, 3);
+            // The GPU that had the load, not the integrated one listed first.
+            Assert.Equal("/gpu-nvidia/0/temperature/0", r.Get("gpu.temp").SeriesId);
+            Assert.Null(r.Get("cpu.power"));
+        }
     }
 }
