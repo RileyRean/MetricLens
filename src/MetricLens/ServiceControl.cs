@@ -26,18 +26,30 @@ namespace MetricLens.Viewer
             return "unknown";
         }
 
-        // The service runs as SYSTEM, so anybody who can change its program file can run code as SYSTEM.
-        // A folder inside a user profile (Downloads, Desktop) is such a place; Program Files is not.
-        public static bool InUserFolder()
+        // The service runs as SYSTEM, so anybody who can change its program files, or rename a folder on their path, can
+        // run code as SYSTEM. Null when only Administrators, SYSTEM and TrustedInstaller can (Program Files is such a
+        // place; a user profile, Downloads, or a new folder directly on C: is not), else why not (WinAcl.WhoMayChange).
+        public static string FolderProblem()
         {
-            string dir = AppContext.BaseDirectory;
-            string users = Path.GetDirectoryName(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)) ?? "";
-            return users.Length > 0 && dir.StartsWith(users + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+            try { return WinAcl.WhoMayChange(AppContext.BaseDirectory); }
+            catch (Exception ex) { return "the permissions of the program folder could not be checked (" + ex.Message + ")"; }
+        }
+
+        public static string SafePlace { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "MetricLens"); } }
+
+        // The text for the user when FolderProblem is not null.
+        public static string FolderAdvice(string problem)
+        {
+            return "The collector service runs with full system rights, so it is only installed from a folder that only administrators can change. " +
+                   AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar) + " is not (" + problem + "). Copy the MetricLens folder to " + SafePlace +
+                   " and start MetricLens from there.";
         }
 
         public static string Install()
         {
             if (!File.Exists(CollectorExe)) return "MetricLens.Collector.exe is missing next to MetricLens.exe.";
+            string problem = FolderProblem();
+            if (problem != null) { Log.Warn("Service not installed: " + problem); return "Not installed: " + FolderAdvice(problem); }
             string o;
             // The first test builds were called BenchLens: remove their service so two collectors do not run at once.
             if (Run("query " + LegacyName, out o) != 1060)
@@ -52,6 +64,40 @@ namespace MetricLens.Viewer
             // Restart after a crash: 5 s, 5 s, then 1 min; the failure count resets after a day.
             Run("failure " + Name + " reset= 86400 actions= restart/5000/restart/5000/restart/60000", out o);
             return Start();
+        }
+
+        // The program the installed service runs (from sc qc), or "" when unknown.
+        public static string ProgramPath()
+        {
+            string o;
+            if (Run("qc " + Name, out o) != 0) return "";
+            foreach (var line in o.Split('\n'))
+            {
+                int at = line.IndexOf("BINARY_PATH_NAME", StringComparison.OrdinalIgnoreCase);
+                if (at < 0) continue;
+                int colon = line.IndexOf(':', at);
+                return colon < 0 ? "" : line.Substring(colon + 1).Trim().Trim('"');
+            }
+            return "";
+        }
+
+        // Installs the service, starts one that runs this program, or installs it again when it runs another copy of
+        // MetricLens (an older one, perhaps from a folder that was not safe).
+        public static string InstallOrStart()
+        {
+            string st = State();
+            if (st == "not installed") return Install();
+            string path = ProgramPath();
+            if (path.Length > 0 && string.Equals(Path.GetFullPath(path), Path.GetFullPath(CollectorExe), StringComparison.OrdinalIgnoreCase)) return Start();
+            string problem = FolderProblem();
+            if (problem != null) return "Not installed: " + FolderAdvice(problem);
+            Log.Info("The collector service ran " + (path.Length > 0 ? path : "another program") + "; installing it again from " + CollectorExe + ".");
+            string o;
+            Run("stop " + Name, out o);
+            for (int i = 0; i < 30 && State() == "stopping"; i++) System.Threading.Thread.Sleep(500);
+            Run("delete " + Name, out o);
+            for (int i = 0; i < 20 && State() != "not installed"; i++) System.Threading.Thread.Sleep(500);
+            return Install();
         }
 
         public static string Uninstall()

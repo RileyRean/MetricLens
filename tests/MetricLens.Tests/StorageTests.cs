@@ -23,10 +23,14 @@ namespace MetricLens.Tests
         {
             Environment.SetEnvironmentVariable("METRICLENS_DATA", _dir);
             Directory.CreateDirectory(_dir);
+            // The chosen folders of these tests lie in the temporary folder, not directly on a drive: let the collector
+            // treat them like folders on other systems (Windows' drive and permission rules are tested in SecurityTests).
+            RecordingsFolder.TestRoot = Path.GetTempPath();
         }
 
         public void Dispose()
         {
+            RecordingsFolder.TestRoot = null;
             Environment.SetEnvironmentVariable("METRICLENS_DATA", null);
             try { Directory.Delete(_dir, true); } catch { }
             try { Directory.Delete(_rec, true); } catch { }
@@ -62,7 +66,10 @@ namespace MetricLens.Tests
             Assert.True(CollectorSettings.CheckRecordingsFolder("", out why));
             Assert.True(CollectorSettings.CheckRecordingsFolder(null, out why));
             Assert.True(CollectorSettings.CheckRecordingsFolder(@"D:\Logs", out why), why);
-            Assert.True(CollectorSettings.CheckRecordingsFolder(@"D:/Logs/MetricLens/", out why), why);
+            Assert.True(CollectorSettings.CheckRecordingsFolder(@"D:/MetricLens/", out why), why);
+            // Only directly on a drive: deeper folders inherit rights that let users rename the folders above.
+            Assert.False(CollectorSettings.CheckRecordingsFolder(@"D:\Logs\MetricLens", out why));
+            Assert.Contains("directly on a drive", why);
             Assert.True(CollectorSettings.CheckRecordingsFolder(_rec, out why), why);
             // The data folder itself is the default and fine; a folder inside it is not.
             Assert.True(CollectorSettings.CheckRecordingsFolder(_dir, out why), why);
@@ -95,7 +102,11 @@ namespace MetricLens.Tests
             if (home.Length > 1)
             {
                 Assert.False(CollectorSettings.CheckRecordingsFolder(home, out why), home);
-                Assert.True(CollectorSettings.CheckRecordingsFolder(Path.Combine(home, "Documents", "MetricLens"), out why), why);
+                // A folder inside the profile: fine where paths have no drive; on Windows only a folder directly on a
+                // drive is (users may rename folders in their profile).
+                bool inProfile = CollectorSettings.CheckRecordingsFolder(Path.Combine(home, "Documents", "MetricLens"), out why);
+                if (OperatingSystem.IsWindows()) { Assert.False(inProfile); Assert.Contains("directly on a drive", why); }
+                else Assert.True(inProfile, why);
             }
 
             // A file is not a folder.
@@ -206,7 +217,7 @@ namespace MetricLens.Tests
             clock = clock.AddSeconds(10);
             e.Tick();
             Assert.True(Paths.SameFolder(Paths.Sessions, Path.GetDirectoryName(e.SessionPath)));
-            Assert.Contains("could not be created", CollectorState.Load().Message);
+            Assert.Contains("could not be", CollectorState.Load().Message);
 
             // Back to the default: the message goes.
             Save(new CollectorSettings());
@@ -356,6 +367,37 @@ namespace MetricLens.Tests
             string active = Write(Paths.CapturesIn(_rec), "2026-01-01 12-00-00 OCCT", "capture", "OCCT");
             Age(active, now, 300);
             Retention.Run(s, new[] { active }, now);
+            Assert.True(File.Exists(active));
+        }
+
+        [Fact]
+        public void CapturesAreCappedBySizeOldestFirst()
+        {
+            var now = new DateTime(2026, 12, 14, 12, 0, 0);
+            var s = new CollectorSettings { KeepCapturesDays = 3650, MaxCapturesMB = 1 };
+            Func<string, string, int, string> big = (dir, name, days) =>
+            {
+                string p = Write(dir, name, "capture", "x");
+                File.AppendAllText(p, "# pad," + new string('x', 400 * 1024) + "\r\n");
+                Age(p, now, days);
+                return p;
+            };
+            string oldest = big(Paths.Captures, "a", 30), older = big(Paths.Captures, "b", 20), newer = big(Paths.Captures, "c", 10);
+            string active = big(Paths.Captures, "d", 40);
+            string kept = big(Paths.KeptIn(Paths.Root), "e", 50);
+            Retention.Run(s, new[] { active }, now, Paths.Root);
+            // 4 x 400 KB: the two oldest that are not being written go, until 1 MB is left.
+            Assert.False(File.Exists(oldest));
+            Assert.False(File.Exists(older));
+            Assert.True(File.Exists(newer));
+            Assert.True(File.Exists(active));
+            Assert.True(File.Exists(kept));
+            Assert.Equal(2048, new CollectorSettings().MaxCapturesMB);
+
+            // Captures kept until the user deletes them (0 days) are not deleted for their size either.
+            s.KeepCapturesDays = 0;
+            Retention.Run(s, new string[0], now, Paths.Root);
+            Assert.True(File.Exists(newer));
             Assert.True(File.Exists(active));
         }
 
@@ -595,6 +637,9 @@ namespace MetricLens.Tests
         [Fact]
         public void LinkMadeAfterTheStartIsNotFollowed()
         {
+            // Windows does not let anyone rename a folder while a file in it is open, and on Windows the recordings folder
+            // is locked so only administrators could try (RecordingsFolder). The swap can only be acted out elsewhere.
+            if (OperatingSystem.IsWindows()) return;
             Save(new CollectorSettings { RecordingsFolder = _rec, PreRollSeconds = 2, PostRollSeconds = 2, MinBenchmarkSeconds = 10 });
             var procs = new List<string>();
             var clock = new DateTime(2026, 12, 14, 12, 0, 0);
@@ -815,6 +860,51 @@ namespace MetricLens.Tests
             e.Tick(); clock = clock.AddSeconds(1);
             Assert.Equal(again, SensorCatalog.Load().Updated);
             e.Stop("clean");
+        }
+
+        // ---------- RecordingsFolder (the parts that run off Windows) ----------
+
+        [Fact]
+        public void PrepareCreatesTheFolderAndItsSubfoldersAndCheckAgrees()
+        {
+            Assert.Equal("It does not exist.", RecordingsFolder.Check(_rec));
+            Assert.Null(RecordingsFolder.Prepare(_rec));
+            foreach (var sub in new[] { Paths.SessionsIn(_rec), Paths.CapturesIn(_rec), Paths.KeptIn(_rec) }) Assert.True(Directory.Exists(sub));
+            Assert.Null(RecordingsFolder.Check(_rec));
+        }
+
+        [Fact]
+        public void PrepareAndCheckRefuseLinks()
+        {
+            string target = Path.Combine(_dir, "target");
+            Directory.CreateDirectory(target);
+            Directory.CreateDirectory(_rec);
+            Directory.CreateSymbolicLink(Paths.SessionsIn(_rec), target);
+            Assert.NotNull(RecordingsFolder.Prepare(_rec));
+            Assert.NotNull(RecordingsFolder.Check(_rec));
+        }
+
+        [Fact]
+        public void OldFolderThatFailsTheCheckIsListedButNotCleaned()
+        {
+            // An earlier folder whose captures\ became a link: its recordings are not deleted, however old.
+            string old = _rec + "-old";
+            Assert.Null(RecordingsFolder.Prepare(old));
+            string target = Path.Combine(_dir, "target");
+            Directory.CreateDirectory(target);
+            string victim = Path.Combine(target, "2026-01-01 00-00-00 3DMark.csv");
+            using (var w = new RecordingWriter(victim, "capture", new List<SeriesInfo>(), null, 0)) { }
+            File.SetLastWriteTime(victim, new DateTime(2026, 1, 1));
+            Directory.Delete(Paths.CapturesIn(old));
+            Directory.CreateSymbolicLink(Paths.CapturesIn(old), target);
+            var s = new CollectorSettings { KeepCapturesDays = 1 };
+            s.OldRecordingsFolders.Add(old);
+            try
+            {
+                Retention.Run(s, new string[0], new DateTime(2026, 12, 15), Paths.Root);
+                Assert.True(File.Exists(victim));
+            }
+            finally { try { Directory.Delete(old, true); } catch { } }
         }
     }
 }

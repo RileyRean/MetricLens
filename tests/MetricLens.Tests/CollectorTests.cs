@@ -26,7 +26,8 @@ namespace MetricLens.Tests
         }
         public List<SensorInfo> Snapshot() { return All; }
         public bool HasCpuTemperature() { return CpuTemp; }
-        public void Dispose() { }
+        public bool Disposed;
+        public void Dispose() { Disposed = true; }
     }
 
     // Uses METRICLENS_DATA, so the tests in this class run one after another (one collection).
@@ -188,6 +189,165 @@ namespace MetricLens.Tests
             Assert.Equal("PawnIO installed", RecordingReader.Load(first).EndNote);
             e.Stop("clean");
             Assert.Equal("", CollectorState.Load().Message);
+        }
+
+        static int _bump;
+
+        // Saves the settings with a clearly newer time, so the collector sees the change at its next poll.
+        static void Save(CollectorSettings s)
+        {
+            s.Save();
+            File.SetLastWriteTimeUtc(Paths.Settings, DateTime.UtcNow.AddSeconds(++_bump));
+        }
+
+        [Fact]
+        public void ClockGoingBackDoesNotStopTimedWork()
+        {
+            Directory.CreateDirectory(_dir);
+            new CollectorSettings { PreRollSeconds = 10, PostRollSeconds = 2, MinBenchmarkSeconds = 0 }.Save();
+            var procs = new List<string>();
+            // The night daylight saving ends: at 03:00 the clock goes back to 02:00.
+            var clock = new DateTime(2026, 10, 25, 2, 59, 50);
+            var e = new CollectorEngine(_ => new FakeSensors(), () => procs) { Now = () => clock, ScanSeconds = 1, StateSeconds = 2 };
+            e.Start();
+            for (int i = 0; i < 10; i++) { e.Tick(); clock = clock.AddSeconds(1); }
+            clock = clock.AddHours(-1);
+            for (int i = 0; i < 20; i++) { e.Tick(); clock = clock.AddSeconds(1); }
+            // The state is still written, with the clock's time.
+            var state = CollectorState.Load();
+            Assert.True(state.Updated < new DateTime(2026, 10, 25, 2, 59, 50));
+            Assert.True(state.Updated > new DateTime(2026, 10, 25, 2, 0, 15));
+            procs.Add("Cinebench");
+            for (int i = 0; i < 5; i++) { e.Tick(); clock = clock.AddSeconds(1); }
+            Assert.NotEqual("", e.CapturePath);
+            procs.Clear();
+            for (int i = 0; i < 5; i++) { e.Tick(); clock = clock.AddSeconds(1); }
+            Assert.Equal("", e.CapturePath);
+            string session = e.SessionPath;
+            e.Stop("clean");
+
+            var cap = RecordingReader.Load(Directory.GetFiles(Paths.Captures).Single());
+            var start = cap.Markers.First(m => m.Kind == MarkerKind.Start);
+            // The pre-roll is 10 s, not everything since the clock went back.
+            Assert.InRange(start.T, 9, 11);
+            Assert.True(cap.HasEnd);
+            var rec = RecordingReader.Load(session);
+            Assert.Equal(40, rec.Count);
+            for (int i = 1; i < rec.Count; i++) Assert.True(rec.T[i] > rec.T[i - 1]);
+        }
+
+        [Fact]
+        public void CaptureGoesOnInANewFileWhenTheSettingsChange()
+        {
+            Directory.CreateDirectory(_dir);
+            var s = new CollectorSettings { PreRollSeconds = 5, PostRollSeconds = 2, MinBenchmarkSeconds = 15 };
+            s.Save();
+            var procs = new List<string>();
+            var clock = new DateTime(2026, 12, 14, 12, 0, 0);
+            var e = new CollectorEngine(_ => new FakeSensors(), () => procs) { Now = () => clock, ScanSeconds = 1 };
+            e.Start();
+            for (int i = 0; i < 30; i++)
+            {
+                if (i == 5) procs.Add("3DMarkTimeSpy");
+                if (i == 12)
+                {
+                    s.Exclude.Add("/cpu/0/load/0");
+                    Save(s);
+                }
+                if (i == 20) procs.Clear();
+                e.Tick();
+                clock = clock.AddSeconds(1);
+            }
+            e.Stop("clean");
+            var caps = Directory.GetFiles(Paths.Captures).OrderBy(f => f).Select(RecordingReader.Load).ToList();
+            Assert.Equal(2, caps.Count);
+            Assert.Equal("settings changed", caps[0].EndNote);
+            Assert.Equal("3DMark", caps[1].Benchmark);
+            Assert.Single(caps[1].Series);
+            Assert.StartsWith("start: 3DMark (continued: settings changed)", caps[1].Markers[0].Text);
+            Assert.Contains(caps[1].Markers, m => m.Text == "end: 3DMark");
+            // The 15 s the benchmark ran count in both parts together, so the second part is kept.
+            Assert.Equal("clean", caps[1].EndNote);
+        }
+
+        [Fact]
+        public void SensorsThatCannotBeOpenedAgainGoBackToTheEarlierSettings()
+        {
+            Directory.CreateDirectory(_dir);
+            var s = new CollectorSettings();
+            s.Save();
+            var clock = new DateTime(2026, 12, 14, 12, 0, 0);
+            bool fail = false;
+            var opened = new List<FakeSensors>();
+            var e = new CollectorEngine(settings =>
+            {
+                // Only the new settings (no GPU) cannot be opened.
+                if (fail && !settings.Gpu) throw new InvalidOperationException("driver busy");
+                // LibreHardwareMonitor shares the driver between readers: the old one must be closed first.
+                Assert.All(opened, o => Assert.True(o.Disposed));
+                var f = new FakeSensors();
+                opened.Add(f);
+                return f;
+            }, () => new string[0]) { Now = () => clock };
+            e.Start();
+            string first = e.SessionPath;
+            fail = true;
+            s.Gpu = false;
+            Save(s);
+            for (int i = 0; i < 5; i++) { e.Tick(); clock = clock.AddSeconds(1); }
+            // Opened again with the earlier settings, same session file, values go on.
+            Assert.Equal(2, opened.Count);
+            Assert.Equal(first, e.SessionPath);
+            Assert.Equal(5, opened[1].Reads);
+            fail = false;
+            for (int i = 0; i < 70; i++) { e.Tick(); clock = clock.AddSeconds(1); }
+            Assert.Equal(3, opened.Count);
+            Assert.True(opened[1].Disposed);
+            Assert.NotEqual(first, e.SessionPath);
+            e.Stop("clean");
+            Assert.Equal("settings changed", RecordingReader.Load(first).EndNote);
+        }
+
+        [Fact]
+        public void SessionFileIsRenewedDailyButNotDuringACapture()
+        {
+            Directory.CreateDirectory(_dir);
+            new CollectorSettings { PreRollSeconds = 0 }.Save();
+            var clock = new DateTime(2026, 12, 14, 12, 0, 0);
+            // 36 s instead of a day.
+            var e = new CollectorEngine(_ => new FakeSensors(), () => new string[0]) { Now = () => clock, SessionHours = 0.01 };
+            e.Start();
+            string first = e.SessionPath;
+            for (int i = 0; i < 60; i++)
+            {
+                if (i == 10) CollectorCommand.Send(CollectorCommand.CaptureStart, "Fan test");
+                if (i == 50) CollectorCommand.Send(CollectorCommand.CaptureStop, "");
+                e.Tick();
+                if (i == 45) Assert.Equal(first, e.SessionPath);
+                clock = clock.AddSeconds(1);
+            }
+            Assert.NotEqual(first, e.SessionPath);
+            e.Stop("clean");
+            var r = RecordingReader.Load(first);
+            Assert.Equal("new day", r.EndNote);
+            Assert.Equal("new day", RecordingReader.Load(Directory.GetFiles(Paths.Sessions).Single(f => f != first)).Meta["reason"]);
+            Assert.Equal("clean", RecordingReader.Load(Directory.GetFiles(Paths.Captures).Single()).EndNote);
+        }
+
+        [Fact]
+        public void CommandTextIsOneLine()
+        {
+            Directory.CreateDirectory(_dir);
+            var clock = new DateTime(2026, 12, 14, 12, 0, 0);
+            var e = new CollectorEngine(_ => new FakeSensors(), () => new string[0]) { Now = () => clock };
+            e.Start();
+            CollectorCommand.Send(CollectorCommand.Marker, " door\r\n# end,clean\n=1+1 ");
+            e.Tick(); clock = clock.AddSeconds(1);
+            string session = e.SessionPath;
+            e.Stop("clean");
+            var r = RecordingReader.Load(session);
+            Assert.Equal("door  # end,clean =1+1", r.Markers[0].Text);
+            Assert.Equal("clean", r.EndNote);
         }
 
         [Fact]

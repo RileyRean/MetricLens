@@ -68,7 +68,7 @@ namespace MetricLens.Tests
         [Fact]
         public void ScriptStopsAndRestartsTheService()
         {
-            var lines = UpdateRelease.Script(@"C:\up\files", @"C:\Program Files\MetricLens", @"C:\Program Files\MetricLens\MetricLens.exe", 1234, "MetricLens", true);
+            var lines = UpdateRelease.Script(@"C:\up\files", @"C:\Program Files\MetricLens", @"C:\Program Files\MetricLens\MetricLens.exe", 1234, "MetricLens", true, @"C:\ProgramData\MetricLens Update\previous", @"C:\ProgramData\MetricLens Update\update-failed.txt");
             string all = string.Join("\n", lines);
             int stop = Array.FindIndex(lines, l => l.StartsWith("sc stop"));
             int copy = Array.FindIndex(lines, l => l.Contains("\"%SRC%\" \"%DST%\""));
@@ -76,6 +76,9 @@ namespace MetricLens.Tests
             Assert.True(stop >= 0 && copy > stop && start > copy);
             Assert.Contains("set \"RESTART=1\"", all);
             Assert.DoesNotContain(lines, l => l.TrimStart().StartsWith("if") && l.Contains("("));
+            // Nothing is written next to the program folder (the folder above it may be open to users).
+            Assert.DoesNotContain(".previous", all);
+            Assert.DoesNotContain("%DST%.", all);
         }
     }
 }

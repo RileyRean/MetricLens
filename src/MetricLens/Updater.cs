@@ -20,9 +20,11 @@ namespace MetricLens.Viewer
     //   - download MetricLens.zip and MetricLens.zip.sha256 (a release without the checksum is refused) into
     //     %ProgramData%\MetricLens Update\<time>, a folder only Administrators and SYSTEM can change (the script runs elevated);
     //   - check the checksum, unpack, check the program folder is MetricLens's own (the install mirrors it);
-    //   - a cmd script waits for the viewer to exit, stops the collector service, keeps the old version in <folder>.previous,
-    //     copies the new files (restoring .previous on failure), starts the service again and starts the viewer.
-    // The repository is public, so no access token is needed.
+    //   - a cmd script waits for the viewer to exit, stops the collector service, keeps the old version in
+    //     %ProgramData%\MetricLens Update\previous, copies the new files (restoring the old ones on failure), starts the
+    //     service again and starts the viewer.
+    // The repository is public, so no access token is needed. It is fixed: the viewer runs as administrator, and its
+    // settings file can be changed without administrator rights, so a setting must not choose what gets installed.
     public sealed class Updater
     {
         static readonly HttpClient Http = Make();
@@ -42,6 +44,8 @@ namespace MetricLens.Viewer
         public string Status = "Not checked yet.";
         public UpdateRelease Latest;
         public event Action Changed;
+        // What the viewer is busy with (moving recordings), or null: the update waits for it, it would be cut short.
+        public Func<string> Busy;
 
         public Updater(ViewerSettings s)
         {
@@ -67,7 +71,12 @@ namespace MetricLens.Viewer
 
         public static string CurrentText { get { var v = Current; return v.Major + "." + v.Minor + "." + v.Build; } }
 
-        public string Repo { get { return string.IsNullOrWhiteSpace(_s.UpdateRepo) ? UpdateRelease.DefaultRepo : _s.UpdateRepo.Trim(); } }
+        public string Repo { get { return UpdateRelease.DefaultRepo; } }
+
+        static string UpdateFolder { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "MetricLens Update"); } }
+        // The old version after an update, and what the update script reports when it fails.
+        public static string Backup { get { return Path.Combine(UpdateFolder, "previous"); } }
+        static string FailNote { get { return Path.Combine(UpdateFolder, "update-failed.txt"); } }
 
         bool Due()
         {
@@ -92,6 +101,7 @@ namespace MetricLens.Viewer
             if (_busy) { Set("Another update step is running."); return Latest; }
             _busy = true;
             var info = new UpdateRelease();
+            bool answered = false;
             try
             {
                 if (Repo.IndexOf('/') <= 0) { Set("Set the repository as owner/name."); return info; }
@@ -104,6 +114,7 @@ namespace MetricLens.Viewer
                     if (resp.StatusCode == HttpStatusCode.NotFound) { Set("No release published yet in " + Repo + "."); return info; }
                     if (!resp.IsSuccessStatusCode) { Set("GitHub answered " + (int)resp.StatusCode + " " + resp.ReasonPhrase + "."); return info; }
                     info = UpdateRelease.Parse(body, Current);
+                    answered = true;
                 }
                 if (!info.Found) Set("The latest release has no version tag like v0.2.0.");
                 else if (info.Newer) Set("Update available: " + info.Tag + (info.AssetUrl.Length == 0 ? " (its MetricLens.zip is not attached yet)" : "") + ".");
@@ -118,7 +129,8 @@ namespace MetricLens.Viewer
             {
                 _s.UpdateLastCheck = DateTime.Now;
                 _s.Save();
-                Latest = info;
+                // A failed check keeps what the last good one found.
+                if (answered) Latest = info;
                 _busy = false;
                 var h = Changed;
                 if (h != null) h();
@@ -138,29 +150,19 @@ namespace MetricLens.Viewer
             }
         }
 
-        static readonly SecurityIdentifier Admins = new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null);
-        static readonly SecurityIdentifier SystemSid = new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);
-
-        static DirectorySecurity AdminOnly(bool owner)
-        {
-            var ds = new DirectorySecurity();
-            ds.SetAccessRuleProtection(true, false);
-            foreach (var sid in new[] { Admins, SystemSid })
-                ds.AddAccessRule(new FileSystemAccessRule(sid, FileSystemRights.FullControl, InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
-            if (owner) ds.SetOwner(Admins);
-            return ds;
-        }
-
         // Creates the folder admin-only, or checks that an existing one is a real folder owned by Administrators or SYSTEM
         // (a folder a user made in ProgramData beforehand is owned by that user and is refused), and sets admin-only access.
+        // Checked and set through one handle to the folder itself, so it cannot be swapped for a link in between.
         static void SecureDir(string path)
         {
-            var di = new DirectoryInfo(path);
-            if (!di.Exists) { di.Create(AdminOnly(true)); di.Refresh(); }
-            if ((di.Attributes & FileAttributes.ReparsePoint) != 0) throw new IOException(path + " is a link, not a folder. Delete it and try again.");
-            var o = di.GetAccessControl(AccessControlSections.Owner).GetOwner(typeof(SecurityIdentifier));
-            if (o == null || (!o.Equals(Admins) && !o.Equals(SystemSid))) throw new IOException(path + " is not owned by Administrators. Delete it and try again.");
-            di.SetAccessControl(AdminOnly(false));
+            if (!Directory.Exists(path)) new DirectoryInfo(path).Create(WinAcl.Locked(false));
+            using (var h = WinAcl.Open(path, true))
+            {
+                if (h == null) throw new IOException(path + " could not be created.");
+                if (WinAcl.IsLink(h)) throw new IOException(path + " is a link, not a folder. Delete it and try again.");
+                if (!WinAcl.Trusted(WinAcl.Read(h).Owner)) throw new IOException(path + " is not owned by Administrators. Delete it and try again.");
+                WinAcl.Write(h, WinAcl.Locked(false));
+            }
         }
 
         static string[] KnownFolders()
@@ -190,20 +192,25 @@ namespace MetricLens.Viewer
             try
             {
                 try { Directory.SetCurrentDirectory(AppContext.BaseDirectory); } catch { }
-                string baseDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "MetricLens Update");
+                string baseDir = UpdateFolder;
                 SecureDir(baseDir);
-                foreach (var d in Directory.GetDirectories(baseDir)) { try { Directory.Delete(d, true); } catch { } }
+                // Earlier downloads go; the old version kept by the last update stays until this one replaces it.
+                foreach (var d in Directory.GetDirectories(baseDir))
+                    if (!Paths.SameFolder(d, Backup)) { try { Directory.Delete(d, true); } catch { } }
                 string work = Path.Combine(baseDir, DateTime.Now.ToString("yyyyMMdd-HHmmss"));
-                new DirectoryInfo(work).Create(AdminOnly(true));
+                new DirectoryInfo(work).Create(WinAcl.Locked(false));
 
                 string zip = Path.Combine(work, "update.zip"), shaFile = Path.Combine(work, "update.sha256");
                 Set("Downloading " + info.AssetName + "…");
                 await Download(info.AssetUrl, zip);
                 await Download(info.ShaUrl, shaFile);
                 string want = UpdateRelease.ShaFrom(File.ReadAllText(shaFile));
-                string got;
-                using (var sha = SHA256.Create())
-                using (var fs = File.OpenRead(zip)) got = Convert.ToHexString(sha.ComputeHash(fs));
+                Set("Checking the download…");
+                string got = await Task.Run(() =>
+                {
+                    using (var sha = SHA256.Create())
+                    using (var fs = File.OpenRead(zip)) return Convert.ToHexString(sha.ComputeHash(fs));
+                });
                 if (want.Length != 64 || !string.Equals(want, got, StringComparison.OrdinalIgnoreCase))
                 {
                     Log.Error("Update checksum mismatch: expected " + want + ", got " + got);
@@ -212,7 +219,7 @@ namespace MetricLens.Viewer
                 }
 
                 string files = Path.Combine(work, "files");
-                ZipFile.ExtractToDirectory(zip, files);
+                await Task.Run(() => ZipFile.ExtractToDirectory(zip, files));
                 string src = files;
                 if (Directory.GetFiles(files).Length == 0 && Directory.GetDirectories(files).Length == 1) src = Directory.GetDirectories(files)[0];
                 foreach (var need in new[] { "MetricLens.exe", "MetricLens.Collector.exe" })
@@ -226,11 +233,14 @@ namespace MetricLens.Viewer
                     Set("Update not installed: " + dst + " is not a folder of its own (" + problem + "). The update replaces everything in that folder, so move MetricLens into a folder that holds only MetricLens (C:\\Program Files\\MetricLens) and try again.");
                     return false;
                 }
-                bool restart = ServiceControl.State() == "running";
+                bool restart = await Task.Run(() => ServiceControl.State()) == "running";
+                if (File.Exists(FailNote)) File.Delete(FailNote);
                 string cmd = Path.Combine(work, "update.cmd");
-                File.WriteAllLines(cmd, UpdateRelease.Script(src, dst, Path.Combine(dst, "MetricLens.exe"), Environment.ProcessId, ServiceControl.Name, restart), new UTF8Encoding(false));
+                File.WriteAllLines(cmd, UpdateRelease.Script(src, dst, Path.Combine(dst, "MetricLens.exe"), Environment.ProcessId, ServiceControl.Name, restart, Backup, FailNote), new UTF8Encoding(false));
+                string busy = Busy != null ? Busy() : null;
+                if (busy != null) { Set("Update not installed: MetricLens is " + busy + ". Install it when that has finished."); return false; }
                 Process.Start(new ProcessStartInfo("cmd.exe", "/c \"\"" + cmd + "\"\"") { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = work });
-                Log.Info("Installing " + info.Tag + ": the viewer exits, the collector service is stopped" + (restart ? " and started again" : "") + "; the old version is kept in " + dst + ".previous");
+                Log.Info("Installing " + info.Tag + ": the viewer exits, the collector service is stopped" + (restart ? " and started again" : "") + "; the old version is kept in " + Backup);
                 Set("Installing " + info.Tag + ": MetricLens restarts now.");
                 return true;
             }
@@ -243,13 +253,12 @@ namespace MetricLens.Viewer
             finally { _busy = false; }
         }
 
-        // A message the last update script left next to the program folder (copy failed, restored, ...), or null.
+        // A message the last update script left (copy failed, restored, ...), or null.
         public static string LastFailure()
         {
             try
             {
-                string f = AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar) + ".update-failed.txt";
-                return File.Exists(f) ? File.ReadAllText(f).Trim() : null;
+                return File.Exists(FailNote) ? File.ReadAllText(FailNote).Trim() : null;
             }
             catch { return null; }
         }

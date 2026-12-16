@@ -22,6 +22,9 @@ namespace MetricLens.Viewer
         public double Anchor;
         public string AnchorText = "Start of the recording";
         public double Offset;
+        // Live runs: the markers shown in the runs bar and the graphs' top bar, and failed reads in a row.
+        public int MarkersSeen;
+        public int ReadErrors;
 
         public string Letter { get { return ((char)('A' + Slot)).ToString(); } }
         public double ToView(double recT) { return recT - Anchor + Offset; }
@@ -137,6 +140,8 @@ namespace MetricLens.Viewer
         public readonly HashSet<string> Hidden = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         public bool Visible(SeriesInfo s) { return !Hidden.Contains(s.Id); }
+        // Changes whenever Hidden changes, so the charts know their lines and y scale are out of date.
+        public int HiddenVersion;
 
         // Only the graphs and their legends change: the table, the runs bar and the sensor list stay as they are.
         public event Action LegendChanged;
@@ -144,6 +149,7 @@ namespace MetricLens.Viewer
         public void ToggleHidden(string id)
         {
             if (!Hidden.Remove(id)) Hidden.Add(id);
+            HiddenVersion++;
             var h = LegendChanged;
             if (h != null) h();
             FireRedraw();
@@ -189,8 +195,10 @@ namespace MetricLens.Viewer
 
         // Runs or series changed: charts and tables are built again.
         public event Action Rebuild;
-        // The window, the cursor or the data changed: everything is drawn again.
+        // The window or the data changed: everything is drawn again.
         public event Action Redraw;
+        // Only the cursor, the pin or the dragged range changed: the charts draw just their cursor layer.
+        public event Action CursorChanged;
         public event Action<string> Message;
 
         readonly DispatcherTimer _live = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
@@ -221,8 +229,50 @@ namespace MetricLens.Viewer
         public bool IsOpen(string path)
         {
             string full = Path.GetFullPath(path);
-            return _opening.Contains(full) || Runs.Any(r => string.Equals(Path.GetFullPath(r.Rec.Path), full, StringComparison.OrdinalIgnoreCase));
+            return _opening.Contains(full) || RunOf(path) != null;
         }
+
+        static bool SamePath(string a, string b)
+        {
+            if (string.IsNullOrEmpty(a) || string.IsNullOrEmpty(b)) return false;
+            try { return string.Equals(Path.GetFullPath(a), Path.GetFullPath(b), StringComparison.OrdinalIgnoreCase); }
+            catch (Exception) { return string.Equals(a, b, StringComparison.OrdinalIgnoreCase); }
+        }
+
+        // The open run of a file, or null.
+        public Run RunOf(string path) { return Runs.FirstOrDefault(r => SamePath(r.Rec.Path, path)); }
+
+        // A recording was moved (kept, renamed, put back): its open run follows it, so it is not opened twice and a
+        // delete of the new file finds it.
+        public void Moved(string oldPath, string newPath)
+        {
+            var r = RunOf(oldPath);
+            if (r == null || string.IsNullOrEmpty(newPath) || SamePath(oldPath, newPath)) return;
+            if (r.Reader != null) r.Reader.MovedTo(newPath); else r.Rec.Path = newPath;
+            FireRebuild();
+        }
+
+        // Whether the collector is writing this file now (its session or its capture): such a file opens live.
+        public static bool BeingWritten(CollectorState st, string path)
+        {
+            return st != null && st.IsAlive() && (SamePath(st.SessionPath, path) || SamePath(st.CapturePath, path));
+        }
+
+        // Work that must not be cut off by closing the window (moving recordings): the window stays open until it ends.
+        public string Busy { get; private set; }
+        int _busy;
+        public void BeginBusy(string what) { _busy++; Busy = what; }
+        public void EndBusy()
+        {
+            if (--_busy > 0) return;
+            _busy = 0;
+            Busy = null;
+            var h = Idle;
+            if (h != null) h();
+        }
+
+        // The busy work ended (the window closes then if that was asked for meanwhile).
+        public event Action Idle;
 
         public async void OpenFile(string path, bool live = false)
         {
@@ -260,7 +310,7 @@ namespace MetricLens.Viewer
         {
             if (Runs.Count >= MaxRuns) return false;
             int slot = Enumerable.Range(0, MaxRuns).First(i => Runs.All(r => r.Slot != i));
-            var run = new Run { Rec = reader.Rec, Reader = live ? reader : null, Live = live, Slot = slot };
+            var run = new Run { Rec = reader.Rec, Reader = live ? reader : null, Live = live, Slot = slot, MarkersSeen = reader.Rec.Markers.Count };
             run.DefaultAnchor();
             Runs.Add(run);
             Runs.Sort((a, b) => a.Slot.CompareTo(b.Slot));
@@ -279,7 +329,8 @@ namespace MetricLens.Viewer
         {
             Runs.Remove(r);
             BuildGroups();
-            if (Runs.Count == 0) Cursor = null;
+            // Nothing left to point at: a pinned cursor would keep the next run's charts from following the mouse.
+            if (Runs.Count == 0) { Cursor = null; Pinned = false; SelA = SelB = null; Highlight = null; }
             FireRebuild();
         }
 
@@ -292,10 +343,15 @@ namespace MetricLens.Viewer
             FireRebuild();
         }
 
-        public void SetOffset(Run r, double offset)
+        // The largest shift of a run, in seconds (about 11 days): larger values only break the time axis.
+        public const double MaxOffset = 1e6;
+
+        public bool SetOffset(Run r, double offset)
         {
+            if (double.IsNaN(offset) || double.IsInfinity(offset) || Math.Abs(offset) > MaxOffset) return false;
             r.Offset = offset;
             FireRedraw();
+            return true;
         }
 
         // ---------- series ----------
@@ -432,52 +488,66 @@ namespace MetricLens.Viewer
 
         public void ZoomTo(double a, double b)
         {
+            SetWindow(a, b);
+            FireRedraw();
+        }
+
+        void SetWindow(double a, double b)
+        {
             if (b < a) { var t = a; a = b; b = t; }
             if (b - a < 2) { double c = (a + b) / 2; a = c - 1; b = c + 1; }
             XMin = a; XMax = b;
             Follow = false;
-            FireRedraw();
         }
 
-        public void Zoom(double center, double factor)
+        // Zooms by factor around center. cursor, when given, says where the (unpinned) cursor is once the window
+        // changed, so the wheel draws once instead of once for the zoom and once for the cursor.
+        public void Zoom(double center, double factor, Func<double> cursor = null)
         {
             double lo, hi;
             DataRange(out lo, out hi);
             double a = center - (center - XMin) * factor, b = center + (XMax - center) * factor;
             double span = hi - lo;
             if (b - a > span * 1.5) { a = lo - span * 0.25; b = hi + span * 0.25; }
-            ZoomTo(a, b);
+            SetWindow(a, b);
             if (XMax >= hi) Follow = true;
+            if (cursor != null && !Pinned) Cursor = cursor();
+            FireRedraw();
         }
 
         public void Pan(double seconds)
+        {
+            MoveWindow(seconds);
+            FireRedraw();
+        }
+
+        void MoveWindow(double seconds)
         {
             XMin += seconds; XMax += seconds;
             double lo, hi;
             DataRange(out lo, out hi);
             Follow = XMax >= hi;
-            FireRedraw();
         }
 
         public void SetCursor(double? t)
         {
-            if (Pinned) return;
+            if (Pinned || Cursor == t) return;
             Cursor = t;
-            FireRedraw();
+            FireCursor();
         }
 
         public void Pin(double t)
         {
             Pinned = true;
             Cursor = t;
-            FireRedraw();
+            FireCursor();
         }
 
         public void Unpin()
         {
             Pinned = false;
             Cursor = null;
-            FireRedraw();
+            FireCursor();
         }
 
         // Moves a pinned cursor by one sample of the first run (arrow keys).
@@ -488,8 +558,8 @@ namespace MetricLens.Viewer
             double step = r.Rec.TypicalStep();
             Cursor = Cursor.Value + dir * step;
             Pinned = true;
-            if (Cursor < XMin || Cursor > XMax) Pan(dir * (XMax - XMin) / 4);
-            FireRedraw();
+            if (Cursor < XMin || Cursor > XMax) { MoveWindow(dir * (XMax - XMin) / 4); FireRedraw(); }
+            else FireCursor();
         }
 
         public void SetHighlight(string id)
@@ -522,6 +592,9 @@ namespace MetricLens.Viewer
             XMax = hi; XMin = hi - span;
         }
 
+        // Failed reads in a row after which a live run stops following its file (it was deleted or cannot be read).
+        const int MaxReadErrors = 5;
+
         // Reads the lines the collector added since the last second. Only a few lines, so it runs on the UI thread,
         // which also keeps the lists from changing while a chart draws them.
         void LiveTick()
@@ -533,13 +606,31 @@ namespace MetricLens.Viewer
                 double lo, oldEnd;
                 DataRange(out lo, out oldEnd);
                 bool atEnd = Follow || XMax >= oldEnd - 0.5;
-                bool changed = false;
+                bool changed = false, rebuild = false;
                 foreach (var r in live)
                 {
-                    if (r.Reader.ReadMore()) changed = true;
+                    try
+                    {
+                        if (r.Reader.ReadMore()) changed = true;
+                        r.ReadErrors = 0;
+                    }
+                    catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                    {
+                        if (++r.ReadErrors == 1) Log.Warn("Live update of " + r.Rec.Path + ": " + ex.Message);
+                        if (r.ReadErrors < MaxReadErrors) continue;
+                        r.Live = false;
+                        rebuild = true;
+                        Log.Warn("Stopped following " + r.Rec.Path + " after " + MaxReadErrors + " failed reads.");
+                        Say("Run " + r.Letter + " is no longer live: its file cannot be read (" + ex.Message + ").");
+                        continue;
+                    }
                     // The collector closed the file (a new session started, or it stopped): no longer live.
-                    if (r.Rec.HasEnd) { r.Live = false; changed = true; }
+                    if (r.Rec.HasEnd) { r.Live = false; changed = rebuild = true; }
+                    // New events (a benchmark started or ended): the runs bar lists them as anchors, and the
+                    // Benchmark range may now exist.
+                    if (r.Rec.Markers.Count != r.MarkersSeen) { r.MarkersSeen = r.Rec.Markers.Count; rebuild = true; }
                 }
+                if (rebuild && !changed) { FireRebuild(); return; }
                 if (!changed) return;
                 if (atEnd)
                 {
@@ -549,7 +640,7 @@ namespace MetricLens.Viewer
                     XMax = hi; XMin = hi - span;
                     Follow = true;
                 }
-                FireRedraw();
+                if (rebuild) FireRebuild(); else FireRedraw();
             }
             catch (Exception ex) { Log.Warn("Live update: " + ex.Message); }
         }
@@ -568,5 +659,6 @@ namespace MetricLens.Viewer
 
         public void FireRebuild() { var h = Rebuild; if (h != null) h(); FireRedraw(); }
         public void FireRedraw() { var h = Redraw; if (h != null) h(); }
+        public void FireCursor() { var h = CursorChanged; if (h != null) h(); }
     }
 }

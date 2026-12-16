@@ -1,0 +1,68 @@
+using System;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Windows;
+using System.Windows.Controls;
+
+namespace MetricLens.Viewer
+{
+    // Where recordings go: the standard folder, or a "MetricLens" folder directly on another local drive. Only these are
+    // offered because the collector runs with full system rights: a folder directly on a drive root can be created locked
+    // (only administrators may change it), so no other program can point the collector at other files through it.
+    public sealed class DrivePicker : ComboBox
+    {
+        public const string FolderName = "MetricLens";
+        public event Action Changed;
+
+        public DrivePicker(string current)
+        {
+            MinWidth = 420;
+            Items.Add(new ComboBoxItem { Content = "Standard folder  ·  " + Paths.Root, Tag = "" });
+            int sel = 0;
+            foreach (var d in Drives())
+            {
+                string path = Path.Combine(d.RootDirectory.FullName, FolderName);
+                string label = d.Name.TrimEnd('\\') + "  " + (string.IsNullOrEmpty(d.VolumeLabel) ? "Local disk" : d.VolumeLabel)
+                    + "  ·  " + Size(d.AvailableFreeSpace) + " free  ·  " + path;
+                Items.Add(new ComboBoxItem { Content = label, Tag = path });
+                if (Paths.SameFolder(path, current ?? "")) sel = Items.Count - 1;
+            }
+            // A folder chosen earlier that is not on the list (another name, a drive that is not connected now).
+            if (sel == 0 && !string.IsNullOrEmpty(current) && !Paths.SameFolder(current, Paths.Root))
+            {
+                Items.Add(new ComboBoxItem { Content = current + "  (chosen earlier)", Tag = current });
+                sel = Items.Count - 1;
+            }
+            SelectedIndex = sel;
+            SelectionChanged += (s, a) => { var h = Changed; if (h != null) h(); };
+        }
+
+        // "" = the standard folder, else the full path.
+        public string Value
+        {
+            get { var it = SelectedItem as ComboBoxItem; return it != null ? (it.Tag as string ?? "") : ""; }
+        }
+
+        // Local NTFS drives other than the one holding the standard folder.
+        static DriveInfo[] Drives()
+        {
+            try
+            {
+                string system = Path.GetPathRoot(Paths.Root) ?? "";
+                return DriveInfo.GetDrives().Where(d =>
+                {
+                    try { return d.IsReady && d.DriveType == DriveType.Fixed && d.DriveFormat == "NTFS" && !string.Equals(d.Name, system, StringComparison.OrdinalIgnoreCase); }
+                    catch { return false; }
+                }).ToArray();
+            }
+            catch { return new DriveInfo[0]; }
+        }
+
+        static string Size(long bytes)
+        {
+            double gb = bytes / 1024.0 / 1024 / 1024;
+            return gb >= 1024 ? (gb / 1024).ToString("0.0", CultureInfo.CurrentCulture) + " TB" : gb.ToString("0", CultureInfo.CurrentCulture) + " GB";
+        }
+    }
+}

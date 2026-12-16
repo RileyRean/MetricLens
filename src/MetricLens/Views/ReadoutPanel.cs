@@ -70,6 +70,7 @@ namespace MetricLens.Viewer
             _range.Checked += (s, a) => { ws.S.StatsMode = true; ws.S.Save(); _rangeKey = ""; Update(); };
             ws.Rebuild += Build;
             ws.Redraw += Update;
+            ws.CursorChanged += Update;
             Build();
         }
 

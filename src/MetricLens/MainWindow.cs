@@ -193,8 +193,18 @@ namespace MetricLens.Viewer
                 if (Workspace.Runs.Count > runs && _page != "Compare") ShowPage("Compare");
                 runs = Workspace.Runs.Count;
             };
+            bool closeWhenIdle = false;
+            Workspace.Idle += () => { if (closeWhenIdle) Dispatcher.BeginInvoke(new Action(Close)); };
             Closing += (s, a) =>
             {
+                // Moving or keeping recordings runs on a worker: closing now would cut a copy to another drive short.
+                if (Workspace.Busy != null)
+                {
+                    a.Cancel = true;
+                    closeWhenIdle = true;
+                    Workspace.Say("MetricLens closes once it has finished " + Workspace.Busy + ". Please wait.");
+                    return;
+                }
                 Workspace.S.Maximized = WindowState == WindowState.Maximized;
                 if (WindowState == WindowState.Normal) { Workspace.S.Width = Width; Workspace.S.Height = Height; }
                 Workspace.S.Save();
@@ -300,15 +310,18 @@ namespace MetricLens.Viewer
         {
             var u = Updater.Latest;
             if (u == null || !u.Newer) return;
+            if (Workspace.Busy != null) { Workspace.Say("Update after MetricLens has finished " + Workspace.Busy + "."); return; }
             string notes = (u.Notes ?? "").Trim();
             if (notes.Length > 700) notes = notes.Substring(0, 700) + "…";
             var r = MessageBox.Show(this,
                 "Install MetricLens " + u.Tag + " (installed: " + Updater.CurrentText + ")?\n\n" +
-                "MetricLens closes and the collector stops for a few seconds (its session file is closed properly and a new one starts). Both start again with the new version. The current version is kept in " + AppContext.BaseDirectory.TrimEnd('\\') + ".previous.\n\n" +
+                "MetricLens closes and the collector stops for a few seconds (its session file is closed properly and a new one starts). Both start again with the new version. The current version is kept in " + Updater.Backup + ".\n\n" +
                 (notes.Length > 0 ? "What changed:\n" + notes : ""),
                 "Update MetricLens", MessageBoxButton.YesNo, MessageBoxImage.Question);
             if (r != MessageBoxResult.Yes) return;
             Workspace.Say("Downloading the update…");
+            // Checked again right before MetricLens closes for the update: a move may have started during the download.
+            Updater.Busy = () => Workspace.Busy;
             if (await Updater.InstallAsync()) Application.Current.Shutdown();
             else Workspace.Say(Updater.Status);
         }

@@ -30,7 +30,7 @@ MetricLens looks like RogControl: a dark dotted background, its own title bar, a
 ### 3. Opens logs again and compares them
 - Open up to **four runs** at once (A, B, C, D): double-click a recording, select several (Ctrl+click) and press **Compare**, use **Open** in the toolbar, or drop files on the window. Right-click a benchmark capture for **Compare with the previous run** of the same benchmark.
 - The **Recordings** page lists everything under day headings (Today, Yesterday, ...), with the recordings you keep at the top.
-- Each run has an **anchor**, the moment that counts as time 0. A capture starts at its benchmark start, so two Time Spy runs line up even if they were recorded weeks apart. Any event in the file can be the anchor, and **Shift** moves a run by seconds for fine alignment.
+- Each run has an **anchor**, the moment that counts as time 0. A capture starts at its benchmark start, so two Time Spy runs line up even if they were recorded weeks apart. Any event in the file can be the anchor, and **Shift** moves a run by seconds for fine alignment (up to a million seconds either way).
 - **Side by side**: one graph per run, stacked, on the same scales. **Overlay**: all runs in one graph, told apart by line style (A solid, B dashed, C dotted, D dash-dot).
 - **Point at any graph** and the cursor moves in every graph and every run at the same time. A box next to the cursor shows that graph's sensors for every run. The table on the right (**At the cursor**) has one line per sensor: a column per run, and a column per run B to D with its difference to A (▲ higher, ▼ lower). **Click** pins the cursor, the **arrow keys** move it one sample at a time, and **Esc** or a right click frees it.
 - **Visible range** switches the table to **Min / Avg / Max** per sensor, with a row per run and a "B vs A" row of differences (the average also in percent). It covers exactly the time shown in the graphs.
@@ -47,8 +47,8 @@ MetricLens looks like RogControl: a dark dotted background, its own title bar, a
 - Network "adapters" that are only filter layers of a real one (Npcap, WFP, QoS, Wi-Fi Direct) are not recorded, and they are hidden in older recordings.
 
 ### 5. Where recordings go and how long they stay
-- The recordings folder can be any new folder outside user profiles, for example `D:\MetricLens`: the collector creates it and lets only administrators change it, because the collector runs with full system rights. A folder in a user profile (Documents, Desktop) is refused, as is an existing folder a user created.
-- On the first start a short **setup** installs what MetricLens needs (the PawnIO driver and the collector service) and asks **where to keep the recordings** and **for how long**. From then on everything is automatic: recording starts with every start of Windows. **Run setup** (Collector in the menu) shows it again.
+- Recordings go to the standard folder or to a `MetricLens` folder at the top of another local drive (for example `D:\MetricLens`), chosen from a list of your drives. MetricLens creates that folder locked, so only administrators can change it: the collector runs with full system rights, and no other program may slip other files into its way. An existing folder that MetricLens did not make is refused.
+- On the first start a short **setup** installs what MetricLens needs (the PawnIO driver and the collector service) and asks **where to keep the recordings** and **for how long**. From then on everything is automatic: recording starts with every start of Windows. **Run setup** (Collector in the menu) shows it again. If something cannot be installed, the setup stays open and says what failed.
 - Everyday recordings (sessions) are deleted after 30 days, and benchmark captures after 90 days. Both limits can be changed, and the oldest sessions also go once they take more than 4 GB together.
 - **Keep** (right-click a recording) moves it into a `kept` folder under a name you choose, for example "Before repaste". Kept recordings are never deleted automatically, so you can compare against them months later. **Rename** and **Stop keeping** are on the same menu.
 
@@ -58,10 +58,10 @@ Both programs read the hardware through LibreHardwareMonitor and the PawnIO driv
 ### Logs it reads
 | Format | Notes |
 |---|---|
-| MetricLens sessions and captures | Sensor ids, events, crash state. |
+| MetricLens sessions and captures | Sensor ids, events, crash state. A last line cut off by a crash is left out. |
 | [RogControl](https://github.com/RileyRean/RogControl) statistics recordings | Game and heavy-work changes become start and end markers, so RogControl's automatic game recordings line up too. |
 | HWiNFO CSV logs | `Date,Time` columns, `Name [unit]` headers, ANSI text, footer lines skipped, Yes/No as 1/0. |
-| Any CSV | The first column is a time (or seconds), with units in headers as `Name [unit]` or `Name (unit)`. |
+| Any CSV | The first column is a time (or seconds, or a time of day that may pass midnight), with units in headers as `Name [unit]` or `Name (unit)`. Semicolon files (`sep=;` or a semicolon header) may use decimal commas. |
 
 Recordings are plain CSV and also open in Excel.
 
@@ -71,9 +71,9 @@ Recordings are plain CSV and also open in Excel.
 - Administrator rights. The service runs as SYSTEM, and the viewer asks for administrator rights so it can control the service and save its settings.
 
 ## Install
-1. Download `MetricLens.zip` from the Releases page and unzip it to **`C:\Program Files\MetricLens`**. The service runs with full system rights, so keep its program files where only administrators can change them. The viewer warns you when it is in a user folder.
+1. Download `MetricLens.zip` from the Releases page and unzip it to **`C:\Program Files\MetricLens`**. The service runs with full system rights, so keep its program files where only administrators can change them. The collector service is only installed from such a folder; the viewer tells you when it is somewhere else.
 2. Start `MetricLens.exe`. The setup installs PawnIO and the collector service and asks where to keep the recordings. The collector starts right away and with every start of Windows after that.
-3. Use the PC or run a benchmark. Captures appear under **Recordings**, and **Live** follows the current session.
+3. Use the PC or run a benchmark. Captures appear under **Recordings**, and **Live** follows the current session. Starting MetricLens a second time brings the open window to the front.
 
 To try the collector without installing the service, run `MetricLens.Collector.exe` in an administrator terminal. It collects until you press Ctrl+C.
 
@@ -81,7 +81,7 @@ To try the collector without installing the service, run `MetricLens.Collector.e
 MetricLens looks for a new release on GitHub once a day (or weekly, or never: **Updates** in the menu). When one is out, an **Update to v…** button appears in the title bar. The updater works like RogControl's:
 1. It downloads `MetricLens.zip` and checks it against the release's `MetricLens.zip.sha256`. A release without a checksum is refused.
 2. It checks that the program folder holds only MetricLens, because the update replaces everything in it.
-3. MetricLens closes. A small script stops the collector service, so its session file closes properly, and keeps the old version in `<folder>.previous`. It then copies the new files and starts the service and the viewer again.
+3. MetricLens closes. A small script stops the collector service, so its session file closes properly, and keeps the old version in `%ProgramData%\MetricLens Update\previous`. It then copies the new files and starts the service and the viewer again.
 4. If copying fails, the old version is put back, and the reason is shown at the next start.
 
 The download is staged in `%ProgramData%\MetricLens Update`, which only administrators can change, because the script runs with administrator rights.
@@ -89,7 +89,7 @@ The download is staged in `%ProgramData%\MetricLens Update`, which only administ
 ## Where things are
 | Path | What |
 |---|---|
-| `<recordings folder>\sessions\` | One file per collector start (the recordings folder is `%ProgramData%\MetricLens` unless you chose another). |
+| `<recordings folder>\sessions\` | One file per collector start, and a new one each day (the recordings folder is `%ProgramData%\MetricLens` unless you chose another). |
 | `<recordings folder>\captures\` | Benchmark captures, named after the time and the benchmark. |
 | `<recordings folder>\kept\` | Recordings you keep, under the names you gave them. Never deleted automatically. |
 | `%ProgramData%\MetricLens\settings.json` | What the collector records and where (written by the settings pages). |
@@ -97,7 +97,7 @@ The download is staged in `%ProgramData%\MetricLens Update`, which only administ
 | `%ProgramData%\MetricLens\state.json`, `collector.log` | Collector status and log. |
 | `%APPDATA%\MetricLens\viewer.json` | The viewer's choices (shown sensors, colours, layout). |
 
-Recordings go to the folder chosen in the setup (`%ProgramData%\MetricLens` unless you pick another), in `sessions`, `captures` and `kept`. Sessions are deleted after 30 days (or earlier when they take more than 4 GB together), captures after 90 days, and kept recordings never. All of this can be changed under **Storage** in the menu, which can also move the existing recordings to a new folder.
+Recordings go to the folder chosen in the setup (`%ProgramData%\MetricLens` unless you pick another), in `sessions`, `captures` and `kept`. Sessions are deleted after 30 days (or earlier when they take more than 4 GB together), captures after 90 days (or earlier when they take more than 2 GB together; captures you keep until you delete them never are), and kept recordings never. All of this can be changed under **Storage** in the menu, which can also move the existing recordings to a new folder.
 
 ## Recording format
 ```
@@ -113,7 +113,7 @@ time,event,AMD Ryzen 9 9955HX / Core (Tctl/Tdie) [°C]
 2026-12-14 13:46:10.130,,71.4
 # end,clean
 ```
-An empty cell means no reading. The `sep=,` line makes Excel split the columns in every locale.
+An empty cell means no reading. The `sep=,` line makes Excel split the columns in every locale. Times are the PC clock's, so they go back when daylight saving ends; the viewer then keeps the samples in order. A file without the `# end` line ended in a crash; the collector adds `# end,unexpected...` at its next start, after `# cut,1` when the crash cut the last line short (that row is then not read). Event and metadata text is one line (line breaks become spaces), and a text Excel would take for a formula (starting with `=`, `+`, `-` or `@`) starts with `'`.
 
 ## Building
 ```bash

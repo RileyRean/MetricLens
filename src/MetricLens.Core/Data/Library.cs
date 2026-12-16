@@ -313,7 +313,8 @@ namespace MetricLens.Data
         // was changed. Files in skip (being written) stay, and so does every file that cannot be opened for this process
         // alone: skip comes from state.json, which can be a few seconds old, and moving a file the collector still writes
         // (it shares it for deleting) would lose the rest of it. Returns how many were moved; error says how many stayed.
-        public static int MoveAll(string fromBase, string toBase, ISet<string> skip, out string error)
+        // movedFiles: when given, gets (old path, new path) of every file moved; read it after the call returns.
+        public static int MoveAll(string fromBase, string toBase, ISet<string> skip, out string error, List<KeyValuePair<string, string>> movedFiles = null)
         {
             error = "";
             if (string.IsNullOrWhiteSpace(fromBase) || string.IsNullOrWhiteSpace(toBase) || Paths.SameFolder(fromBase, toBase)) return 0;
@@ -339,6 +340,7 @@ namespace MetricLens.Data
                         string target = Unique(to, System.IO.Path.GetFileNameWithoutExtension(f.Name), f.FullName);
                         File.Move(f.FullName, target);
                         moved++;
+                        if (movedFiles != null) movedFiles.Add(new KeyValuePair<string, string>(f.FullName, target));
                     }
                     catch (Exception ex) { failed++; if (first.Length == 0) first = f.Name + ": " + ex.Message; }
                 }

@@ -46,26 +46,55 @@ namespace MetricLens.Data
             _columns = columns.Count;
             _flushSeconds = flushToDiskSeconds;
             Opened = DateTime.Now;
-            Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path));
-            // FileShare.Read: the viewer shows the file while it is written. CreateNew: never overwrite a recording.
-            _fs = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read | FileShare.Delete, 4096, FileOptions.None);
-            _w = new StreamWriter(_fs, new UTF8Encoding(false), 4096);
-            _w.NewLine = "\r\n";
-            _w.WriteLine("sep=,");
-            _w.WriteLine("# " + Magic + ",1");
-            _w.WriteLine("# kind," + Csv.Q(kind));
-            _w.WriteLine("# started," + Opened.ToString("yyyy-MM-ddTHH:mm:ss.fffzzz", CultureInfo.InvariantCulture));
+            // The whole head is made first and written at once, so a failure (a full disk) leaves at most that much behind.
+            var head = new StringBuilder();
+            head.Append("sep=,\r\n");
+            head.Append("# " + Magic + ",1\r\n");
+            head.Append("# kind," + Csv.Q(Csv.Cell(kind)) + "\r\n");
+            head.Append("# started," + Opened.ToString("yyyy-MM-ddTHH:mm:ss.fffzzz", CultureInfo.InvariantCulture) + "\r\n");
             if (meta != null)
-                foreach (var kv in meta) _w.WriteLine("# " + Csv.Q(kv.Key) + "," + Csv.Q(kv.Value));
+                foreach (var kv in meta) head.Append("# " + Csv.Q(Csv.Cell(kv.Key)) + "," + Csv.Q(Csv.Cell(kv.Value)) + "\r\n");
             for (int i = 0; i < columns.Count; i++)
             {
                 var c = columns[i];
-                _w.WriteLine("# series," + (i + 2) + "," + Csv.Q(c.Id) + "," + Csv.Q(c.Hardware) + "," + Csv.Q(c.Type) + "," + Csv.Q(c.Unit) + "," + Csv.Q(c.Name));
+                // Ids are written as they are (runs are compared by id); only line breaks are taken out of the names.
+                head.Append("# series," + (i + 2) + "," + Csv.Q(Csv.Text(c.Id)) + "," + Csv.Q(Csv.Text(c.Hardware)) + "," + Csv.Q(Csv.Text(c.Type)) + ","
+                    + Csv.Q(Csv.Text(c.Unit)) + "," + Csv.Q(Csv.Text(c.Name)) + "\r\n");
             }
-            var head = new StringBuilder("time,event");
-            foreach (var c in columns) head.Append(',').Append(Csv.Q(c.FullName + (c.Unit.Length > 0 ? " [" + c.Unit + "]" : "")));
-            _w.WriteLine(head.ToString());
-            Commit(true);
+            head.Append("time,event");
+            foreach (var c in columns) head.Append(',').Append(Csv.Q(Csv.Cell(c.FullName + (c.Unit.Length > 0 ? " [" + c.Unit + "]" : ""))));
+            head.Append("\r\n");
+            var bytes = new UTF8Encoding(false).GetBytes(head.ToString());
+
+            Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path));
+            // FileShare.Read: the viewer shows the file while it is written. CreateNew: never overwrite a recording.
+            _fs = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read | FileShare.Delete, 4096, FileOptions.None);
+            try
+            {
+                _fs.Write(bytes, 0, bytes.Length);
+                _fs.Flush(true);
+                _w = new StreamWriter(_fs, new UTF8Encoding(false), 4096);
+                _w.NewLine = "\r\n";
+            }
+            catch
+            {
+                try { _fs.Dispose(); } catch { }
+                RemovePartial(path, bytes.Length);
+                throw;
+            }
+        }
+
+        // The file this writer created could not get its head: delete it, but only while the path still leads to a plain
+        // file no longer than that head (the folder may be writable by users, who could have put something else there).
+        internal static void RemovePartial(string path, long maxBytes)
+        {
+            try
+            {
+                string dir = System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(path));
+                if (Paths.HasLink(dir) || !Paths.IsPlainFile(path) || new FileInfo(path).Length > maxBytes) return;
+                File.Delete(path);
+            }
+            catch (Exception ex) { Log.Warn("Could not remove the unfinished " + path + ": " + ex.Message); }
         }
 
         public void Write(DateTime time, IList<float> values)
@@ -91,7 +120,8 @@ namespace MetricLens.Data
         {
             if (_closed) return;
             _line.Clear();
-            _line.Append(time.ToString(TimeFormat, CultureInfo.InvariantCulture)).Append(',').Append(Csv.Q(text));
+            // Text from a command: no line breaks (they would make rows or a false end line), no Excel formula.
+            _line.Append(time.ToString(TimeFormat, CultureInfo.InvariantCulture)).Append(',').Append(Csv.Q(Csv.Cell(text)));
             for (int i = 0; i < _columns; i++) _line.Append(',');
             _w.WriteLine(_line.ToString());
             Commit(true);
@@ -113,7 +143,7 @@ namespace MetricLens.Data
             if (_closed) return;
             try
             {
-                _w.WriteLine("# end," + Csv.Q(string.IsNullOrEmpty(note) ? "clean" : note));
+                _w.WriteLine("# end," + Csv.Q(Csv.Cell(string.IsNullOrEmpty(note) ? "clean" : note)));
                 Commit(true);
             }
             catch (Exception ex) { Log.Warn("Could not finish " + Path + ": " + ex.Message); }
@@ -148,9 +178,13 @@ namespace MetricLens.Data
                         Log.Warn("Not marked: " + path + " is not a MetricLens recording.");
                         return false;
                     }
-                    // A crash can leave half a line: start on a new line. (A file the crash left empty has no head and stays as it is.)
+                    // A crash can leave half a line: start on a new line. When the file did not end with a line break, its last
+                    // line was cut ("38" of "3800" fits the columns too): "# cut,1" tells the reader to drop that row.
+                    // (A file the crash left empty has no head and stays as it is.)
+                    fs.Seek(-1, SeekOrigin.End);
+                    bool cut = fs.ReadByte() != '\n';
                     fs.Seek(0, SeekOrigin.End);
-                    var b = Encoding.UTF8.GetBytes("\r\n# end," + Csv.Q(note) + "\r\n");
+                    var b = Encoding.UTF8.GetBytes((cut ? "\r\n# cut,1" : "") + "\r\n# end," + Csv.Q(Csv.Cell(note)) + "\r\n");
                     fs.Write(b, 0, b.Length);
                     fs.Flush(true);
                 }
@@ -174,14 +208,22 @@ namespace MetricLens.Data
                 using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
                 {
                     long len = fs.Length;
-                    int n = (int)Math.Min(len, 4096);
-                    fs.Seek(len - n, SeekOrigin.Begin);
+                    // One byte more than the 4 KB looked at, so a line that starts right there still has the line break before it.
+                    int n = (int)Math.Min(len, 4097);
+                    long from = len - n;
+                    fs.Seek(from, SeekOrigin.Begin);
                     var buf = new byte[n];
                     int read = 0;
                     while (read < n) { int r = fs.Read(buf, read, n - read); if (r <= 0) break; read += r; }
                     string tail = Encoding.UTF8.GetString(buf, 0, read);
-                    int at = tail.LastIndexOf("# end,", StringComparison.Ordinal);
-                    if (at < 0) return false;
+                    // Only an end line counts: "# end," at the start of a line, never inside a cell of another line.
+                    int at = tail.Length;
+                    while (true)
+                    {
+                        at = at > 0 ? tail.LastIndexOf("# end,", at - 1, StringComparison.Ordinal) : -1;
+                        if (at < 0) return false;
+                        if (at > 0 ? tail[at - 1] == '\n' : from == 0) break;
+                    }
                     string line = tail.Substring(at + 6);
                     int nl = line.IndexOfAny(new[] { '\r', '\n' });
                     if (nl >= 0) line = line.Substring(0, nl);
@@ -196,6 +238,27 @@ namespace MetricLens.Data
 
     public static class Csv
     {
+        // Text for one line of a recording: control characters (line breaks, tabs) become spaces.
+        public static string Text(string s)
+        {
+            s = s ?? "";
+            int i = 0;
+            while (i < s.Length && s[i] >= 0x20) i++;
+            if (i == s.Length) return s;
+            var c = s.ToCharArray();
+            for (; i < c.Length; i++) if (c[i] < 0x20) c[i] = ' ';
+            return new string(c);
+        }
+
+        // Text for a cell that may come from a user (marker, capture name): Text, and a cell that Excel would take for a
+        // formula (=, +, - or @ first) starts with ' instead.
+        public static string Cell(string s)
+        {
+            s = Text(s);
+            string t = s.TrimStart();
+            return t.Length > 0 && (t[0] == '=' || t[0] == '+' || t[0] == '-' || t[0] == '@') ? "'" + s : s;
+        }
+
         public static string Q(string s)
         {
             s = s ?? "";

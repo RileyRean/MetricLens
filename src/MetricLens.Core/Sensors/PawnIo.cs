@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
 using Microsoft.Win32;
@@ -81,7 +82,9 @@ namespace MetricLens
         static int Winget(string args, int timeoutMs, out string output)
         {
             output = "";
-            foreach (var exe in new[] { "winget", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Microsoft", "WindowsApps", "winget.exe") })
+            // By full path only: the viewer runs as administrator, and a search through PATH or the current folder could
+            // start a winget.exe that somebody else put there.
+            foreach (var exe in WingetPaths())
             {
                 try
                 {
@@ -107,6 +110,22 @@ namespace MetricLens
             }
             output = "winget was not found (install 'App Installer' from the Microsoft Store)";
             return -2;
+        }
+
+        // App Installer's alias for the administrator's account, then App Installer itself (admin-only Program Files).
+        static System.Collections.Generic.IEnumerable<string> WingetPaths()
+        {
+            string alias = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Microsoft", "WindowsApps", "winget.exe");
+            if (File.Exists(alias)) yield return alias;
+            string[] found = new string[0];
+            try
+            {
+                string apps = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "WindowsApps");
+                found = Directory.GetDirectories(apps, "Microsoft.DesktopAppInstaller_*_x64__8wekyb3d8bbwe")
+                    .Select(d => Path.Combine(d, "winget.exe")).Where(File.Exists).OrderByDescending(p => p, StringComparer.OrdinalIgnoreCase).ToArray();
+            }
+            catch { }
+            foreach (var f in found) yield return f;
         }
 
         // winget draws progress bars with carriage returns and block characters; keep the readable words.
