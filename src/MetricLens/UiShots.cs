@@ -54,6 +54,20 @@ namespace MetricLens.Viewer
                 w.ShowPage("Recordings");
                 await Task.Delay(1500);
                 Shot(w, outDir, "1-recordings");
+                var rec = Find<RecordingsPage>(w);
+                if (rec != null)
+                {
+                    rec.ShowForShot(3, 2);
+                    await Task.Delay(800);
+                    Shot(w, outDir, "1b-recordings-all-chosen");
+                    rec.ShowForShot(1, 0);
+                    await Task.Delay(500);
+                    Shot(w, outDir, "1c-recordings-sessions");
+                    rec.ShowForShot(2, 0);
+                    await Task.Delay(500);
+                    Shot(w, outDir, "1d-recordings-kept");
+                    rec.ShowForShot(0, 0);
+                }
 
                 foreach (var f in files.Take(2)) w.Workspace.OpenFile(f);
                 for (int i = 0; i < 100 && w.Workspace.Runs.Count < 2; i++) await Task.Delay(100);
@@ -87,6 +101,19 @@ namespace MetricLens.Viewer
                 try { File.WriteAllText(Path.Combine(outDir, "error.txt"), ex.ToString()); } catch { }
             }
             finally { Application.Current.Shutdown(); }
+        }
+
+        // The first element of a type in the window (pages are made by MainWindow and not handed out).
+        static T Find<T>(DependencyObject d) where T : DependencyObject
+        {
+            if (d is T found) return found;
+            foreach (var c in LogicalTreeHelper.GetChildren(d))
+            {
+                var dc = c as DependencyObject;
+                var hit = dc != null ? Find<T>(dc) : null;
+                if (hit != null) return hit;
+            }
+            return null;
         }
 
         static void Shot(Window w, string dir, string name)

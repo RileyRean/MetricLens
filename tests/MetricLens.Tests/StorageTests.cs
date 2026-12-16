@@ -490,6 +490,18 @@ namespace MetricLens.Tests
             Assert.Equal(new[] { b, a, kept }, Library.Previous(item, all).Select(x => x.Path).ToArray());
             Assert.DoesNotContain(Library.Previous(all.Single(x => x.Path == a), all), x => x.Path == a);
             Assert.Empty(Library.Previous(all.Single(x => x.Kind == "session"), all));
+
+            // All at once: the same run Previous finds first, for every recording that has one.
+            var each = Library.PreviousOfEach(all);
+            foreach (var x in all)
+            {
+                var first = Library.Previous(x, all).FirstOrDefault();
+                if (first == null) Assert.False(each.ContainsKey(x.Path));
+                else Assert.Same(first, each[x.Path]);
+            }
+            Assert.Equal(b, each[c].Path);
+            Assert.Equal(kept, each[a].Path);
+            Assert.Empty(Library.PreviousOfEach(null));
         }
 
         [Fact]
