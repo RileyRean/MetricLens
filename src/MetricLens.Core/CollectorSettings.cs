@@ -224,8 +224,9 @@ namespace MetricLens
                 }
                 // Drive paths: only a folder directly on the drive (D:\MetricLens). The collector creates it locked, and
                 // users cannot rename or replace a folder they do not own there; deeper folders inherit rights that let
-                // users rename the folders above (see RecordingsFolder). Unix paths (tests) are not limited.
-                if (full.Length >= 3 && full[1] == ':' && !IsRoot(Parent(full)))
+                // users rename the folders above (see RecordingsFolder). Unix paths and the tests' own temporary folder
+                // (RecordingsFolder.TestRoot, never set in the programs) are not limited.
+                if (full.Length >= 3 && full[1] == ':' && !IsRoot(Parent(full)) && !MetricLens.RecordingsFolder.UnderTestRoot(full))
                 {
                     why = "Choose a folder directly on a drive, such as D:\\MetricLens.";
                     return false;

@@ -23,10 +23,14 @@ namespace MetricLens.Tests
         {
             Environment.SetEnvironmentVariable("METRICLENS_DATA", _dir);
             Directory.CreateDirectory(_dir);
+            // The chosen folders of these tests lie in the temporary folder, not directly on a drive: let the collector
+            // treat them like folders on other systems (Windows' drive and permission rules are tested in SecurityTests).
+            RecordingsFolder.TestRoot = Path.GetTempPath();
         }
 
         public void Dispose()
         {
+            RecordingsFolder.TestRoot = null;
             Environment.SetEnvironmentVariable("METRICLENS_DATA", null);
             try { Directory.Delete(_dir, true); } catch { }
             try { Directory.Delete(_rec, true); } catch { }

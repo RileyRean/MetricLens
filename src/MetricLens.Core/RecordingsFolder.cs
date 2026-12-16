@@ -18,13 +18,31 @@ namespace MetricLens
     {
         static readonly string[] Subfolders = { "sessions", "captures", "kept" };
 
+        // Tests only (set by the storage tests): folders below this one are used like folders on other systems (created
+        // as they are, links refused), so the collector's folder handling can be tested on Windows without a drive of its
+        // own. Null in the programs.
+        internal static string TestRoot;
+
+        internal static bool UnderTestRoot(string path)
+        {
+            string root = TestRoot;
+            if (string.IsNullOrEmpty(root) || string.IsNullOrEmpty(path)) return false;
+            try
+            {
+                string full = Path.GetFullPath(path).TrimEnd('\\', '/');
+                string r = Path.GetFullPath(root).TrimEnd('\\', '/');
+                return full.StartsWith(r + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+            }
+            catch { return false; }
+        }
+
         // Makes the folder ready (creating it locked when it is missing). Returns null when the service may use it,
         // else a short reason for the user.
         public static string Prepare(string baseDir)
         {
             try
             {
-                if (!OperatingSystem.IsWindows()) return PrepareElsewhere(baseDir);
+                if (!OperatingSystem.IsWindows() || UnderTestRoot(baseDir)) return PrepareElsewhere(baseDir);
                 string full = Path.GetFullPath(baseDir).TrimEnd('\\');
                 string why = Place(full);
                 if (why != null) return why;
@@ -55,7 +73,7 @@ namespace MetricLens
         {
             try
             {
-                if (!OperatingSystem.IsWindows())
+                if (!OperatingSystem.IsWindows() || UnderTestRoot(baseDir))
                 {
                     if (!Directory.Exists(baseDir)) return "It does not exist.";
                     return Paths.HasLinkInChain(baseDir) ? "It holds a link to another place." : null;
