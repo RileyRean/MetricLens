@@ -102,7 +102,11 @@ namespace MetricLens.Tests
             if (home.Length > 1)
             {
                 Assert.False(CollectorSettings.CheckRecordingsFolder(home, out why), home);
-                Assert.True(CollectorSettings.CheckRecordingsFolder(Path.Combine(home, "Documents", "MetricLens"), out why), why);
+                // A folder inside the profile: fine where paths have no drive; on Windows only a folder directly on a
+                // drive is (users may rename folders in their profile).
+                bool inProfile = CollectorSettings.CheckRecordingsFolder(Path.Combine(home, "Documents", "MetricLens"), out why);
+                if (OperatingSystem.IsWindows()) { Assert.False(inProfile); Assert.Contains("directly on a drive", why); }
+                else Assert.True(inProfile, why);
             }
 
             // A file is not a folder.
