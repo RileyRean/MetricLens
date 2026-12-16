@@ -118,7 +118,9 @@ namespace MetricLens.Viewer
             if (!string.Equals(path, _readerPath, StringComparison.OrdinalIgnoreCase))
             {
                 _readerPath = path;
-                _reader = path.Length > 0 ? new RecordingReader(path) : null;
+                // Only the latest values are shown: read the head and the last 512 KB, keep the last 300 samples, so a
+                // session of many days costs no more than a fresh one.
+                _reader = path.Length > 0 ? new RecordingReader(path) { TailBytes = 512 * 1024, KeepLast = 300 } : null;
                 _live = null;
             }
             var r = _reader;

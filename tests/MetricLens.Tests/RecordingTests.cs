@@ -460,5 +460,27 @@ namespace MetricLens.Tests
             Assert.True(double.IsNaN(RunSummary.Last(rec, "/nothing")));
             Assert.Empty(RunSummary.Series(new Recording(), true));
         }
+
+        [Fact]
+        public void TailModeReadsTheHeadAndOnlyTheEnd()
+        {
+            string p = Path.Combine(_dir, "long.csv");
+            var t0 = new DateTime(2026, 12, 14, 0, 0, 0);
+            using (var w = new RecordingWriter(p, "session", Cols(), null, 0))
+                for (int i = 0; i < 20000; i++) w.Write(t0.AddSeconds(i), new[] { (float)i, 1f });
+            var r = new RecordingReader(p) { TailBytes = 16 * 1024, KeepLast = 50 };
+            r.ReadMore();
+            Assert.Equal(2, r.Rec.Series.Count);
+            Assert.True(r.Rec.Count < 2000, r.Rec.Count.ToString());
+            Assert.Equal(19999f, r.Rec.Series[0].Values[r.Rec.Count - 1]);
+            // New rows are read as they come; old ones are dropped.
+            using (var fs = new FileStream(p, FileMode.Append))
+            using (var sw = new StreamWriter(fs))
+                for (int i = 20000; i < 20200; i++) sw.Write(t0.AddSeconds(i).ToString(RecordingWriter.TimeFormat, System.Globalization.CultureInfo.InvariantCulture) + ",," + i + ",1\r\n");
+            r.ReadMore();
+            Assert.True(r.Rec.Count <= 100);
+            Assert.Equal(20199f, r.Rec.Series[0].Values[r.Rec.Count - 1]);
+            Assert.Equal(r.Rec.Count, r.Rec.Series[0].Values.Count);
+        }
     }
 }
