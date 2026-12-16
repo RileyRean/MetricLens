@@ -411,7 +411,7 @@ namespace MetricLens.Viewer
                 : "Service: " + svc + (alive ? ", collecting." : ".");
             _state.Foreground = alive ? Ui.Good : svc == "not installed" ? Ui.Warn : Ui.Muted;
             _stateMore.Text = alive
-                ? st.Columns + " sensors every " + st.IntervalMs + " ms, " + st.SessionSamples + " samples in " + Path.GetFileName(st.SessionPath)
+                ? st.Columns + " sensors every " + st.IntervalMs + " ms" + (string.IsNullOrEmpty(st.SessionPath) ? "; no session file open" : ", " + st.SessionSamples + " samples in " + Path.GetFileName(st.SessionPath))
                     + (st.CaptureName.Length > 0 ? ". Capturing: " + st.CaptureName : "") + "." + (st.Message.Length > 0 ? "\n" + st.Message : "")
                 : _cat == null ? "Once the collector has run, its sensors are listed below." : "";
             // The version comes from Windows' program list, so it is read only when the state changes.
