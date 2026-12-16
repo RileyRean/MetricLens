@@ -48,6 +48,10 @@ namespace MetricLens.Viewer
             return (p >= 0 ? "+" : "−") + Math.Abs(p).ToString("0.#", CultureInfo.CurrentCulture) + "%";
         }
 
+        // A run summary's headline as tile text: the average, and "peak 98" below.
+        public static string Avg(MetricLens.Data.Headline h) { return Value(h.Stats.Avg, h.Type); }
+        public static string Peak(MetricLens.Data.Headline h) { return "peak " + Value(h.Stats.Max, h.Type) + (h.Unit.Length > 0 ? " " + h.Unit : ""); }
+
         // Digits of equal width, so numbers line up in columns.
         public static T Tabular<T>(T t) where T : DependencyObject
         {
