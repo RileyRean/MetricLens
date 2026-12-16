@@ -83,6 +83,25 @@ namespace MetricLens.Data
             return Others(item, all).Where(x => x.Started < item.Started).ToList();
         }
 
+        // Previous(item, all).FirstOrDefault() for every item at once, by path (items without an earlier run are left
+        // out): the run each result card offers to compare with, for hundreds of recordings without a search per card.
+        public static Dictionary<string, LibraryItem> PreviousOfEach(List<LibraryItem> all)
+        {
+            var map = new Dictionary<string, LibraryItem>(StringComparer.OrdinalIgnoreCase);
+            if (all == null) return map;
+            var runs = all.Where(x => x != null && (x.Kept || x.Kind == "capture") && !string.IsNullOrWhiteSpace(x.Benchmark))
+                .GroupBy(x => x.Benchmark, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.OrderByDescending(x => x.Started).ToList(), StringComparer.OrdinalIgnoreCase);
+            foreach (var it in all)
+            {
+                List<LibraryItem> list;
+                if (it == null || string.IsNullOrWhiteSpace(it.Benchmark) || map.ContainsKey(it.Path) || !runs.TryGetValue(it.Benchmark, out list)) continue;
+                var p = list.FirstOrDefault(x => x != it && !string.Equals(x.Path, it.Path, StringComparison.OrdinalIgnoreCase) && x.Started < it.Started);
+                if (p != null) map[it.Path] = p;
+            }
+            return map;
+        }
+
         // All other runs of the same benchmark, newest first (when there is no earlier one to compare with).
         public static List<LibraryItem> Others(LibraryItem item, List<LibraryItem> all)
         {

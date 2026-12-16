@@ -52,7 +52,7 @@ namespace MetricLens.Viewer
                 await Task.Delay(2500);
                 Shot(w, outDir, "0-start");
                 // The rest of the home page (recent results), scrolled down.
-                var homeScroll = Find<System.Windows.Controls.ScrollViewer>(Find<HomePage>(w));
+                var homeScroll = FindVisual<System.Windows.Controls.ScrollViewer>(FindVisual<HomePage>(w));
                 if (homeScroll != null)
                 {
                     homeScroll.ScrollToEnd();
@@ -63,6 +63,20 @@ namespace MetricLens.Viewer
                 w.ShowPage("Recordings");
                 await Task.Delay(1500);
                 Shot(w, outDir, "1-recordings");
+                var rec = Find<RecordingsPage>(w);
+                if (rec != null)
+                {
+                    rec.ShowForShot(3, 2);
+                    await Task.Delay(800);
+                    Shot(w, outDir, "1b-recordings-all-chosen");
+                    rec.ShowForShot(1, 0);
+                    await Task.Delay(500);
+                    Shot(w, outDir, "1c-recordings-sessions");
+                    rec.ShowForShot(2, 0);
+                    await Task.Delay(500);
+                    Shot(w, outDir, "1d-recordings-kept");
+                    rec.ShowForShot(0, 0);
+                }
 
                 foreach (var f in files.Take(2)) w.Workspace.OpenFile(f);
                 for (int i = 0; i < 100 && w.Workspace.Runs.Count < 2; i++) await Task.Delay(100);
@@ -107,13 +121,26 @@ namespace MetricLens.Viewer
         }
 
         // The first element of this type in the visual tree below d.
-        static T Find<T>(DependencyObject d) where T : DependencyObject
+        static T FindVisual<T>(DependencyObject d) where T : DependencyObject
         {
             if (d == null) return null;
             for (int i = 0; i < VisualTreeHelper.GetChildrenCount(d); i++)
             {
                 var c = VisualTreeHelper.GetChild(d, i);
-                var hit = c as T ?? Find<T>(c);
+                var hit = c as T ?? FindVisual<T>(c);
+                if (hit != null) return hit;
+            }
+            return null;
+        }
+
+        // The first element of a type in the window (pages are made by MainWindow and not handed out).
+        static T Find<T>(DependencyObject d) where T : DependencyObject
+        {
+            if (d is T found) return found;
+            foreach (var c in LogicalTreeHelper.GetChildren(d))
+            {
+                var dc = c as DependencyObject;
+                var hit = dc != null ? Find<T>(dc) : null;
                 if (hit != null) return hit;
             }
             return null;

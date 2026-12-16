@@ -17,6 +17,9 @@ namespace MetricLens.Viewer
 
         public DrivePicker(string current)
         {
+            // A subclass does not get the implicit ComboBox style of App.xaml (styles are found by exact type): without
+            // this it drew Windows' light grey box with the dark theme's light text, which looked disabled.
+            SetResourceReference(StyleProperty, typeof(ComboBox));
             MinWidth = 420;
             Items.Add(new ComboBoxItem { Content = "Standard folder  ·  " + Paths.Root, Tag = "" });
             int sel = 0;
@@ -35,6 +38,13 @@ namespace MetricLens.Viewer
                 sel = Items.Count - 1;
             }
             SelectedIndex = sel;
+            // Nothing to choose: no other local NTFS drive. Shown as a dark, readable box that does not open.
+            if (Items.Count < 2)
+            {
+                IsEnabled = false;
+                ToolTip = "The standard folder is the only choice: there is no other local NTFS drive.";
+                ToolTipService.SetShowOnDisabled(this, true);
+            }
             SelectionChanged += (s, a) => { var h = Changed; if (h != null) h(); };
         }
 
