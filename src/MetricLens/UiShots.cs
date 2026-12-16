@@ -81,6 +81,14 @@ namespace MetricLens.Viewer
                 await Task.Delay(1500);
                 Shot(setup, outDir, "6-setup");
                 setup.Close();
+
+                // Home before anything was recorded: no collector, no captures, no sensor list.
+                Json.Write(Paths.State, new CollectorState { Running = false, Updated = DateTime.Now.AddDays(-2) });
+                File.Delete(Paths.Catalog);
+                Directory.Move(Paths.CapturesIn(Paths.Root), Paths.CapturesIn(Paths.Root) + "-hidden");
+                w.ShowPage("Home");
+                await Task.Delay(2000);
+                Shot(w, outDir, "7-home-empty");
             }
             catch (Exception ex)
             {
@@ -117,16 +125,16 @@ namespace MetricLens.Viewer
             string b = Capture(caps, day.AddMinutes(-1440 * 2), "Cinebench R23", "Cinebench", cols, 0, 0);
             string a = Capture(caps, day.AddMinutes(-30), "Cinebench R23", "Cinebench", cols, -6, 250);
             Capture(caps, day.AddMinutes(-1440 * 3), "3DMark Time Spy", "3DMarkTimeSpy", cols, 2, 0);
-            Session(sessions, day.AddHours(-3), cols);
-            Json.Write(Paths.Catalog, new SensorCatalog
-            {
-                Updated = DateTime.Now,
-                Sensors = Sensors.Select(x => { var c = S(x.Id, x.Name, x.Hardware, x.HardwareType, x.Type, x.Unit); c.Value = Idle(x, new Random(1)); return c; }).ToList()
-            });
+            string session = Session(sessions, day.AddHours(-3), cols);
+            // The catalog also has the memory's size sensors (not recorded), as LibreHardwareMonitor lists them.
+            var catalog = Sensors.Select(x => { var c = S(x.Id, x.Name, x.Hardware, x.HardwareType, x.Type, x.Unit); c.Value = Idle(x, new Random(1)); return c; }).ToList();
+            catalog.Add(new SensorInfo { Id = "/ram/data/0", Name = "Memory Used", Hardware = "Total Memory", HardwareType = "Memory", Type = "Data", Unit = "GB", Value = 12.4 });
+            catalog.Add(new SensorInfo { Id = "/ram/data/1", Name = "Memory Available", Hardware = "Total Memory", HardwareType = "Memory", Type = "Data", Unit = "GB", Value = 19.3 });
+            Json.Write(Paths.Catalog, new SensorCatalog { Updated = DateTime.Now, Sensors = catalog });
             Json.Write(Paths.State, new CollectorState
             {
                 Running = true, Pid = Environment.ProcessId, Version = "0.0.2", AsService = true, Started = DateTime.Now.AddHours(-3), Updated = DateTime.Now.AddHours(1),
-                IntervalMs = 1000, Columns = Sensors.Length, SessionPath = "", RecordingsBase = Paths.Root
+                IntervalMs = 1000, Columns = Sensors.Length, SessionPath = session, RecordingsBase = Paths.Root
             });
             return new List<string> { a, b };
         }
@@ -200,7 +208,7 @@ namespace MetricLens.Viewer
             return path;
         }
 
-        static void Session(string dir, DateTime start, IList<SeriesInfo> cols)
+        static string Session(string dir, DateTime start, IList<SeriesInfo> cols)
         {
             string path = Path.Combine(dir, start.ToString("yyyy-MM-dd HH-mm-ss") + ".csv");
             var r = new Random(5);
@@ -230,6 +238,7 @@ namespace MetricLens.Viewer
                 }
                 w.Close("clean");
             }
+            return path;
         }
     }
 }

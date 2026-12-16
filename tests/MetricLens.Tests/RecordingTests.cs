@@ -428,5 +428,37 @@ namespace MetricLens.Tests
             Assert.Equal("/gpu-nvidia/0/temperature/0", r.Get("gpu.temp").SeriesId);
             Assert.Null(r.Get("cpu.power"));
         }
+
+        [Fact]
+        public void LiveSeriesPickLoadsAndTheNewestValue()
+        {
+            string p = Path.Combine(_dir, "live.csv");
+            var cols = new List<SeriesInfo>
+            {
+                new SeriesInfo { Id = "/intelcpu/0/load/1", Name = "CPU Core #1", Hardware = "CPU", Type = "Load", Unit = "%" },
+                new SeriesInfo { Id = "/intelcpu/0/load/0", Name = "CPU Total", Hardware = "CPU", Type = "Load", Unit = "%" },
+                new SeriesInfo { Id = "/intelcpu/0/temperature/0", Name = "CPU Package", Hardware = "CPU", Type = "Temperature", Unit = "°C" },
+                new SeriesInfo { Id = "/gpu-intel-integrated/0/load/0", Name = "D3D 3D", Hardware = "Intel UHD", Type = "Load", Unit = "%" },
+                new SeriesInfo { Id = "/gpu-nvidia/0/load/0", Name = "GPU Core", Hardware = "RTX", Type = "Load", Unit = "%" },
+            };
+            var t0 = new DateTime(2026, 12, 14, 12, 0, 0);
+            using (var w = new RecordingWriter(p, "session", cols, null, 0))
+            {
+                // The NVIDIA GPU works only in the last minute: it is the one shown now.
+                for (int i = 0; i < 300; i++)
+                    w.Write(t0.AddSeconds(i), new[] { 50f, 20f + i % 3, i == 299 ? float.NaN : 60f + i % 2, i < 240 ? 30f : 2f, i < 240 ? 0f : 90f });
+            }
+            var rec = RecordingReader.Load(p);
+            var all = RunSummary.Series(rec, true);
+            Assert.Equal("/intelcpu/0/load/0", all.Single(h => h.Key == "cpu.load").SeriesId);
+            Assert.Equal("/gpu-nvidia/0/load/0", all.Single(h => h.Key == "gpu.load").SeriesId);
+            Assert.Equal("/intelcpu/0/temperature/0", all.Single(h => h.Key == "cpu.temp").SeriesId);
+            Assert.DoesNotContain(RunSummary.Series(rec), h => h.Key.EndsWith(".load"));
+            // The last row has a gap in the temperature: the sample before it.
+            Assert.Equal(60 + 298 % 2, RunSummary.Last(rec, "/intelcpu/0/temperature/0"), 3);
+            Assert.Equal(20 + 299 % 3, RunSummary.Last(rec, "/intelcpu/0/load/0"), 3);
+            Assert.True(double.IsNaN(RunSummary.Last(rec, "/nothing")));
+            Assert.Empty(RunSummary.Series(new Recording(), true));
+        }
     }
 }

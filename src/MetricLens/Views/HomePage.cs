@@ -1,0 +1,482 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Shapes;
+using System.Windows.Threading;
+using MetricLens.Collector;
+using MetricLens.Data;
+
+namespace MetricLens.Viewer
+{
+    // Home: the start page, answering "what is my PC doing, and how did my last benchmark go?" like a benchmark program's
+    // result screen. Now (the collector's state and live tiles from its session file), This PC (hardware from the sensor
+    // catalog), Latest benchmark (the newest capture's headline numbers against the run before it, with Compare and Open)
+    // and Recent results (the last five captures; a click opens one). Files are read on worker threads; the live tiles
+    // update every 2 s while the page is shown.
+    public sealed class HomePage : Page
+    {
+        const int RecentCount = 5;
+
+        readonly MainWindow _main;
+        readonly Workspace _ws;
+        readonly DispatcherTimer _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+
+        // Now
+        readonly Ellipse _dot = new Ellipse { Width = 10, Height = 10, Margin = new Thickness(0, 0, 9, 0), VerticalAlignment = VerticalAlignment.Center };
+        readonly TextBlock _state = new TextBlock { FontSize = 15, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+        readonly TextBlock _stateNote = Fmt.Tabular(new TextBlock { Foreground = Ui.Muted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(19, 2, 0, 0) });
+        readonly TextBlock _stateMessage = new TextBlock { Foreground = Ui.Warn, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(19, 4, 0, 0), Visibility = Visibility.Collapsed };
+        readonly Border _liveHost = new Border { Margin = new Thickness(0, 12, 0, 0) };
+        readonly WrapPanel _setup;
+        // This PC
+        readonly StackPanel _pc = new StackPanel();
+        // Latest benchmark and recent results
+        readonly StackPanel _latest = new StackPanel();
+        readonly StackPanel _recent = new StackPanel();
+        readonly Border _recentCard;
+
+        // The collector's session file, read as it grows (only new lines at each tick).
+        RecordingReader _reader;
+        string _readerPath = "";
+        bool _reading;
+        List<Headline> _live;
+        int _livePicked;
+        string _capturing;
+        int _resultsGen, _pcGen;
+
+        // Run summaries by file, so showing the page again does not read the files again.
+        sealed class Summary { public DateTime Modified; public long Bytes; public RunSummary Sum; }
+        readonly Dictionary<string, Summary> _sums = new Dictionary<string, Summary>(StringComparer.OrdinalIgnoreCase);
+
+        sealed class Result { public LibraryItem Item; public RunSummary Sum; }
+        sealed class Results { public Result Latest, Previous; public List<Result> Recent = new List<Result>(); }
+
+        public HomePage(MainWindow main)
+            : base("Home", null)
+        {
+            _main = main;
+            _ws = main.Workspace;
+
+            // ---------- Now | This PC ----------
+            var stateRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 0) };
+            stateRow.Children.Add(_dot);
+            stateRow.Children.Add(_state);
+            var setup = Ui.Button("Run setup", "Install the collector service, check PawnIO and choose where recordings go.");
+            setup.Click += (s, a) => RunSetup();
+            _setup = Ui.Buttons(setup);
+            var now = Ui.Stack(Ui.Title("Now"), stateRow, _stateNote, _stateMessage, _liveHost);
+            var pc = Ui.Stack(Ui.Title("This PC"), _pc);
+            var top = new Grid { Margin = new Thickness(0, 4, 0, 0) };
+            top.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.65, GridUnitType.Star) });
+            top.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(12) });
+            top.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            var nowCard = Ui.Card(now);
+            var pcCard = Ui.Card(pc);
+            Grid.SetColumn(pcCard, 2);
+            top.Children.Add(nowCard);
+            top.Children.Add(pcCard);
+
+            // ---------- Latest benchmark, Recent results ----------
+            _recentCard = Ui.Card(_recent, 0);
+            _recentCard.Visibility = Visibility.Collapsed;
+            var content = Ui.Stack(top, Ui.Card(_latest), _recentCard);
+            Children.Add(new ScrollViewer { Content = content, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false });
+
+            _latest.Children.Add(Ui.Title("Latest benchmark"));
+            _latest.Children.Add(Ui.Note("Reading the latest results…"));
+            _pc.Children.Add(Ui.Note("Reading the hardware list…"));
+
+            _timer.Tick += (s, a) => Tick();
+            // Only while the page is shown: no reading or timers behind other pages.
+            IsVisibleChanged += (s, a) =>
+            {
+                if (IsVisible) { _timer.Start(); Tick(); LoadResults(); LoadPc(); }
+                else _timer.Stop();
+            };
+            Unloaded += (s, a) => _timer.Stop();
+        }
+
+        // ---------- Now ----------
+
+        async void Tick()
+        {
+            var st = CollectorState.Load();
+            bool alive = st != null && st.IsAlive();
+            ShowState(st, alive);
+            // A capture that just ended is the new latest benchmark.
+            string capture = alive ? st.CapturePath ?? "" : "";
+            if (!string.IsNullOrEmpty(_capturing) && !string.Equals(capture, _capturing, StringComparison.OrdinalIgnoreCase)) LoadResults();
+            _capturing = capture;
+
+            string path = alive ? st.SessionPath ?? "" : "";
+            if (!string.Equals(path, _readerPath, StringComparison.OrdinalIgnoreCase))
+            {
+                _readerPath = path;
+                _reader = path.Length > 0 ? new RecordingReader(path) : null;
+                _live = null;
+            }
+            var r = _reader;
+            if (r != null && !_reading)
+            {
+                _reading = true;
+                try { await Task.Run(() => r.ReadMore()); }
+                catch (Exception) { }  // gone or locked for a moment: the next tick tries again
+                finally { _reading = false; }
+                if (r != _reader) return;
+            }
+            ShowLive(alive, st);
+        }
+
+        void ShowState(CollectorState st, bool alive)
+        {
+            _stateMessage.Visibility = Visibility.Collapsed;
+            if (!alive)
+            {
+                _dot.Fill = Ui.Warn;
+                _state.Text = st == null ? "The collector is not set up" : "The collector is not running";
+                _stateNote.Text = "Nothing is recorded now. The setup installs the collector as a Windows service: it records from every start of Windows and saves each benchmark run by itself."
+                    + (st != null && st.Updated > DateTime.MinValue ? " Last seen " + InText(When(st.Updated)) + "." : "");
+                return;
+            }
+            bool capturing = st.CaptureName.Length > 0;
+            _dot.Fill = capturing || st.Message.Length > 0 ? Ui.Warn : Ui.Good;
+            _state.Text = capturing ? "Capturing " + st.CaptureName : "Recording " + st.Columns + " sensors every " + (st.IntervalMs / 1000.0).ToString("0.##", CultureInfo.CurrentCulture) + " s";
+            _stateNote.Text = capturing
+                ? "The result shows below when the benchmark ends."
+                : "Since " + InText(When(st.Started)) + (st.AsService ? "  ·  Windows service" : "  ·  started by hand") + "  ·  benchmarks are captured by themselves";
+            if (st.Message.Length > 0) { _stateMessage.Text = st.Message; _stateMessage.Visibility = Visibility.Visible; }
+        }
+
+        static readonly string[][] LiveRows = { new[] { "cpu.temp", "cpu.power", "cpu.load" }, new[] { "gpu.temp", "gpu.power", "gpu.load" } };
+
+        void ShowLive(bool alive, CollectorState st)
+        {
+            if (!alive) { _liveHost.Child = _setup; return; }
+            var rec = _reader != null ? _reader.Rec : null;
+            if (rec == null || rec.Count == 0)
+            {
+                _liveHost.Child = Ui.Note(string.IsNullOrEmpty(st.SessionPath) ? "The collector has not opened its session file yet." : "Waiting for the first samples…");
+                return;
+            }
+            // The series are picked again every minute: the busiest GPU can change when a game starts.
+            if (_live == null || ++_livePicked >= 30) { _live = RunSummary.Series(rec, true); _livePicked = 0; }
+            var rows = new List<List<UIElement>>();
+            foreach (var keys in LiveRows)
+            {
+                var row = new List<UIElement>();
+                foreach (var key in keys)
+                {
+                    var h = _live.FirstOrDefault(x => x.Key == key);
+                    if (h == null) continue;
+                    var s = rec.Get(h.SeriesId);
+                    row.Add(Ui.StatTile(h.Short, Fmt.Value(RunSummary.Last(rec, h.SeriesId), h.Type), h.Unit, s != null ? s.Info.Name : null));
+                }
+                if (row.Count > 0) rows.Add(row);
+            }
+            _liveHost.Child = rows.Count > 0 ? TileRows(rows) : Ui.Note("The session has no CPU or GPU temperature, power or load sensors. Choose them in Recorded sensors.");
+        }
+
+        void RunSetup()
+        {
+            new SetupWindow(_main).ShowDialog();
+            // The setup may have changed the saved settings: the settings page is built again when it is opened next.
+            _main.ReopenSettings("Home");
+            Tick();
+        }
+
+        // ---------- This PC ----------
+
+        async void LoadPc()
+        {
+            int gen = ++_pcGen;
+            List<KeyValuePair<string, string>> rows;
+            try { rows = await Task.Run(() => Hardware(SensorCatalog.Load())); }
+            catch (Exception) { rows = new List<KeyValuePair<string, string>>(); }
+            if (gen != _pcGen) return;
+            _pc.Children.Clear();
+            if (rows.Count == 0) { _pc.Children.Add(Ui.Note("The hardware shows here once the collector has run and listed the sensors.")); return; }
+            var g = new Grid { Margin = new Thickness(0, 10, 0, 0) };
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            string last = null;
+            foreach (var r in rows)
+            {
+                g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                int i = g.RowDefinitions.Count - 1;
+                // The label only on the first line of a kind (two GPUs, several drives).
+                var label = new TextBlock { Text = r.Key == last ? "" : r.Key, Foreground = Ui.Muted, Margin = new Thickness(0, 3, 16, 3) };
+                var value = new TextBlock { Text = r.Value, Foreground = Ui.Text, Margin = new Thickness(0, 3, 0, 3), TextTrimming = TextTrimming.CharacterEllipsis, ToolTip = r.Value };
+                last = r.Key;
+                Grid.SetRow(label, i);
+                Grid.SetRow(value, i);
+                Grid.SetColumn(value, 1);
+                g.Children.Add(label);
+                g.Children.Add(Fmt.Tabular(value));
+            }
+            _pc.Children.Add(g);
+        }
+
+        // One line per CPU, GPU, memory and drive (at most four, then how many more), by the catalog's hardware names.
+        static List<KeyValuePair<string, string>> Hardware(SensorCatalog c)
+        {
+            var rows = new List<KeyValuePair<string, string>>();
+            if (c == null || c.Sensors == null || c.Sensors.Count == 0) return rows;
+            Func<Func<SensorInfo, bool>, List<string>> names = f => c.Sensors.Where(s => s != null && f(s)).Select(s => (s.Hardware ?? "").Trim())
+                .Where(h => h.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            Func<string, string, bool> type = (t, want) => (t ?? "").StartsWith(want, StringComparison.OrdinalIgnoreCase);
+            foreach (var n in names(s => type(s.HardwareType, "Cpu"))) rows.Add(new KeyValuePair<string, string>("CPU", n));
+            // Discrete GPUs first (an AMD one may be integrated too, so only Intel's go last).
+            foreach (var n in names(s => type(s.HardwareType, "GpuNvidia")).Concat(names(s => type(s.HardwareType, "GpuAmd"))).Concat(names(s => type(s.HardwareType, "GpuIntel"))))
+                rows.Add(new KeyValuePair<string, string>("GPU", n));
+            string mem = Memory(c.Sensors);
+            if (mem != null) rows.Add(new KeyValuePair<string, string>("Memory", mem));
+            var drives = names(s => type(s.HardwareType, "Storage"));
+            foreach (var n in drives.Take(drives.Count > 4 ? 3 : 4)) rows.Add(new KeyValuePair<string, string>("Drives", n));
+            if (drives.Count > 4) rows.Add(new KeyValuePair<string, string>("Drives", "and " + (drives.Count - 3) + " more"));
+            return rows;
+        }
+
+        // "31.7 GB" from the memory's used and available sensors; without them the memory's name (not the virtual memory).
+        static string Memory(List<SensorInfo> sensors)
+        {
+            var mem = sensors.Where(s => s != null && string.Equals(s.HardwareType, "Memory", StringComparison.OrdinalIgnoreCase)
+                && (s.Hardware ?? "").IndexOf("virtual", StringComparison.OrdinalIgnoreCase) < 0).ToList();
+            if (mem.Count == 0) return null;
+            Func<string, double?> data = name => mem.Where(s => s.Type == "Data" && string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase)).Select(s => s.Value).FirstOrDefault();
+            double? used = data("Memory Used"), free = data("Memory Available");
+            if (used.HasValue && free.HasValue && used + free > 0) return (used.Value + free.Value).ToString("0.#", CultureInfo.CurrentCulture) + " GB";
+            return mem.Select(s => s.Hardware ?? "").FirstOrDefault(h => h.Length > 0);
+        }
+
+        // ---------- Latest benchmark, Recent results ----------
+
+        async void LoadResults()
+        {
+            int gen = ++_resultsGen;
+            var st = CollectorState.Load();
+            bool alive = st != null && st.IsAlive();
+            string active = alive ? st.SessionPath : null, capturing = alive ? st.CapturePath ?? "" : "";
+            var settings = CollectorSettings.Load();
+            Results r;
+            try { r = await Task.Run(() => ReadResults(settings, active, capturing)); }
+            catch (Exception ex)
+            {
+                if (gen != _resultsGen) return;
+                _latest.Children.Clear();
+                _latest.Children.Add(Ui.Title("Latest benchmark"));
+                _latest.Children.Add(Ui.Note("The recordings could not be listed: " + ex.Message));
+                return;
+            }
+            if (gen != _resultsGen) return;
+            ShowLatest(r);
+            ShowRecent(r);
+        }
+
+        // On a worker thread: the list (each file's first 8 KB), then the newest captures read whole for their summaries.
+        Results ReadResults(CollectorSettings settings, string active, string capturing)
+        {
+            var all = Library.List(settings, active);
+            // Captures only (kept ones too), without the one the collector is writing now.
+            var caps = all.Where(i => i.Kind == "capture" && !string.Equals(i.Path, capturing, StringComparison.OrdinalIgnoreCase)).ToList();
+            var r = new Results();
+            if (caps.Count == 0) return r;
+            r.Latest = new Result { Item = caps[0], Sum = SummaryOf(caps[0]) };
+            var prev = Library.Previous(caps[0], all).FirstOrDefault(p => !string.Equals(p.Path, capturing, StringComparison.OrdinalIgnoreCase));
+            if (prev != null) r.Previous = new Result { Item = prev, Sum = SummaryOf(prev) };
+            foreach (var it in caps.Take(RecentCount)) r.Recent.Add(it == caps[0] ? r.Latest : new Result { Item = it, Sum = SummaryOf(it) });
+            return r;
+        }
+
+        RunSummary SummaryOf(LibraryItem it)
+        {
+            lock (_sums)
+            {
+                Summary s;
+                if (_sums.TryGetValue(it.Path, out s) && s.Modified == it.Modified && s.Bytes == it.Bytes) return s.Sum;
+            }
+            RunSummary sum;
+            try { sum = RunSummary.Of(RecordingReader.Load(it.Path)); }
+            catch (Exception ex) { Log.Warn("Home: " + it.Path + ": " + ex.Message); sum = null; }
+            lock (_sums) _sums[it.Path] = new Summary { Modified = it.Modified, Bytes = it.Bytes, Sum = sum };
+            return sum;
+        }
+
+        void ShowLatest(Results r)
+        {
+            _latest.Children.Clear();
+            if (r.Latest == null)
+            {
+                var rules = Ui.Button("Benchmarks list", "Which programs count as benchmarks.");
+                rules.Click += (s, a) => _main.ShowPage("Benchmarks");
+                _latest.Children.Add(Ui.Title("Latest benchmark"));
+                _latest.Children.Add(new TextBlock { Text = "No benchmark results yet", FontSize = 18, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 10, 0, 2) });
+                _latest.Children.Add(Ui.Note("When a benchmark from the Benchmarks list starts (3DMark, Cinebench, Geekbench, FurMark and more), the collector saves a capture of it with the minute before and after. When it ends, its temperatures, power and clocks show here, next to the run before it. A test no rule catches can be captured by hand with Capture on the Compare page."));
+                _latest.Children.Add(Ui.Buttons(rules));
+                return;
+            }
+            var it = r.Latest.Item;
+            var sum = r.Latest.Sum;
+            var prev = r.Previous;
+            var buttons = new List<UIElement>();
+            if (prev != null)
+            {
+                var cmp = Ui.Button("Compare with previous run", "Open this run and the " + prev.Item.Title + " run of " + When(prev.Item.Started) + " side by side.");
+                cmp.Click += (s, a) => Open(prev.Item.Path, it.Path);
+                buttons.Add(cmp);
+            }
+            var open = Ui.Button("Open", "Show this run's graphs on the Compare page.");
+            open.Click += (s, a) => Open(it.Path);
+            buttons.Add(open);
+            _latest.Children.Add(Ui.Title("Latest benchmark", buttons.ToArray()));
+
+            var name = new TextBlock { Margin = new Thickness(0, 8, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis };
+            name.Inlines.Add(new System.Windows.Documents.Run(it.Title) { FontSize = 22, FontWeight = FontWeights.SemiBold });
+            name.Inlines.Add(new System.Windows.Documents.Run("   " + When(it.Started)) { FontSize = 13, Foreground = Ui.Muted });
+            _latest.Children.Add(Fmt.Tabular(name));
+            var facts = new List<string>();
+            if (sum != null) facts.Add((sum.HasBenchmark ? "Benchmark " : "Recording ") + Ui.Dur(sum.Seconds));
+            if (it.Kept && it.Benchmark.Length > 0 && it.Benchmark != it.Title) facts.Add(it.Benchmark);
+            if (it.Crashed) facts.Add("the recording ended unexpectedly");
+            facts.Add(prev != null ? "differences to the previous run of " + InText(When(prev.Item.Started)) : "no earlier run of this benchmark to compare with");
+            _latest.Children.Add(Fmt.Tabular(new TextBlock { Text = string.Join("  ·  ", facts), Foreground = Ui.Muted, Margin = new Thickness(0, 0, 0, 12), TextWrapping = TextWrapping.Wrap }));
+
+            if (sum == null || sum.Items.Count == 0)
+            {
+                _latest.Children.Add(Ui.Note(sum == null ? "This recording could not be read." : "This recording has no CPU or GPU temperature, power or clock sensors."));
+                return;
+            }
+            // CPU and fan on the first row, GPU on the second: the same place for a number in every run.
+            var rows = new List<List<UIElement>>();
+            foreach (var keys in new[] { new[] { "cpu.temp", "cpu.power", "cpu.clock", "fan" }, new[] { "gpu.temp", "gpu.power", "gpu.clock" } })
+            {
+                var row = new List<UIElement>();
+                foreach (var key in keys)
+                {
+                    var h = sum.Get(key);
+                    if (h == null) continue;
+                    string sub = Fmt.Peak(h);
+                    var before = prev != null && prev.Sum != null ? prev.Sum.Get(key) : null;
+                    if (before != null)
+                    {
+                        // Direction in the arrow, never in a colour: more power is not worse, it is just more.
+                        string d = Fmt.Delta(h.Stats.Avg - before.Stats.Avg, h.Type);
+                        if (d.Length > 0) sub += "  ·  " + (d == "= 0" ? "same as before" : d + " vs before");
+                    }
+                    row.Add(Ui.StatTile(h.Label, Fmt.Avg(h), h.Unit, sub));
+                }
+                if (row.Count > 0) rows.Add(row);
+            }
+            _latest.Children.Add(TileRows(rows));
+            _latest.Children.Add(new TextBlock { Text = "Averages over the benchmark; the small line has the peak.", Foreground = Ui.Muted, FontSize = 11.5, Margin = new Thickness(0, 0, 0, 0) });
+        }
+
+        void ShowRecent(Results r)
+        {
+            _recent.Children.Clear();
+            // With fewer than two captures the list would only repeat the card above.
+            if (r.Recent.Count < 2) { _recentCard.Visibility = Visibility.Collapsed; return; }
+            _recentCard.Visibility = Visibility.Visible;
+            var all = Ui.Button("All recordings");
+            all.Click += (s, a) => _main.ShowPage("Recordings");
+            _recent.Children.Add(Ui.Title("Recent results", all));
+            var head = RecentRow("Benchmark", "When", "Duration", "CPU temp", "GPU temp", true);
+            head.Margin = new Thickness(0, 10, 0, 2);
+            _recent.Children.Add(head);
+            foreach (var res in r.Recent)
+            {
+                var sum = res.Sum;
+                Func<string, string> avg = key =>
+                {
+                    var h = sum != null ? sum.Get(key) : null;
+                    return h != null ? Fmt.Avg(h) + " " + h.Unit : "–";
+                };
+                var row = RecentRow(res.Item.Title, When(res.Item.Started), sum != null ? Ui.Dur(sum.Seconds) : "–", avg("cpu.temp"), avg("gpu.temp"), false);
+                string path = res.Item.Path;
+                var box = new Border { Child = row, Background = System.Windows.Media.Brushes.Transparent, CornerRadius = new CornerRadius(4), Cursor = Cursors.Hand, ToolTip = "Open on the Compare page\n" + path };
+                box.MouseEnter += (s, a) => box.Background = Ui.Br("#2C2E36");
+                box.MouseLeave += (s, a) => box.Background = System.Windows.Media.Brushes.Transparent;
+                box.MouseLeftButtonUp += (s, a) => Open(path);
+                _recent.Children.Add(box);
+            }
+            _recent.Children.Add(new TextBlock { Text = "Temperatures are averages over each benchmark. Click a run to open it.", Foreground = Ui.Muted, FontSize = 11.5, Margin = new Thickness(0, 6, 0, 0) });
+        }
+
+        static Grid RecentRow(string name, string when, string dur, string cpu, string gpu, bool head)
+        {
+            var g = new Grid { Margin = new Thickness(0), MinHeight = head ? 0 : 30 };
+            foreach (var w in new[] { new GridLength(1, GridUnitType.Star), new GridLength(170), new GridLength(100), new GridLength(110), new GridLength(110) })
+                g.ColumnDefinitions.Add(new ColumnDefinition { Width = w });
+            var cells = new[] { name, when, dur, cpu, gpu };
+            for (int i = 0; i < cells.Length; i++)
+            {
+                var t = new TextBlock
+                {
+                    Text = cells[i], VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis,
+                    Foreground = head || i == 1 ? Ui.Muted : Ui.Text, FontSize = head ? 11.5 : 13,
+                    FontWeight = !head && i == 0 ? FontWeights.SemiBold : FontWeights.Normal,
+                    TextAlignment = i >= 2 ? TextAlignment.Right : TextAlignment.Left,
+                    Margin = new Thickness(i == 0 ? 8 : 0, 0, i == cells.Length - 1 ? 8 : 0, 0)
+                };
+                Grid.SetColumn(t, i);
+                g.Children.Add(Fmt.Tabular(t));
+            }
+            return g;
+        }
+
+        // ---------- shared ----------
+
+        // Opens the recordings on the Compare page (which shows itself when a run is added); a file the collector is
+        // writing opens live.
+        void Open(params string[] paths)
+        {
+            var todo = paths.Where(p => !_ws.IsOpen(p)).ToList();
+            if (todo.Count == 0) { _main.ShowPage("Compare"); return; }
+            if (todo.Count > _ws.Room)
+            {
+                _ws.Say("Remove a run on the Compare page first: " + Workspace.MaxRuns + " can be compared.");
+                _main.ShowPage("Compare");
+                return;
+            }
+            var st = CollectorState.Load();
+            foreach (var p in todo) _ws.OpenFile(p, Workspace.BeingWritten(st, p));
+        }
+
+        // Tiles in rows of equal columns; a shorter row keeps the columns of the longest (a number stays in its place).
+        static UIElement TileRows(List<List<UIElement>> rows)
+        {
+            int cols = Math.Max(1, rows.Max(x => x.Count));
+            var tiles = new List<UIElement>();
+            foreach (var row in rows)
+            {
+                tiles.AddRange(row);
+                for (int i = row.Count; i < cols; i++) tiles.Add(new Border());
+            }
+            var g = Ui.Tiles(cols, tiles.ToArray());
+            // The tiles' own right and bottom margins would leave a gap at the card's edge.
+            g.Margin = new Thickness(0, 0, -8, 0);
+            return g;
+        }
+
+        // "today, 19:30" inside a sentence.
+        static string InText(string when)
+        {
+            return when.StartsWith("Today", StringComparison.Ordinal) || when.StartsWith("Yesterday", StringComparison.Ordinal) ? char.ToLowerInvariant(when[0]) + when.Substring(1) : when;
+        }
+
+        // "Today, 19:30", "Yesterday, 08:05", "14 Dec, 19:30", "3 Mar 2025".
+        static string When(DateTime t)
+        {
+            var c = CultureInfo.CurrentCulture;
+            string time = t.ToString("HH:mm", c);
+            if (t.Date == DateTime.Today) return "Today, " + time;
+            if (t.Date == DateTime.Today.AddDays(-1)) return "Yesterday, " + time;
+            return t.Year == DateTime.Today.Year ? t.ToString("d MMM", c) + ", " + time : t.ToString("d MMM yyyy", c);
+        }
+    }
+}
