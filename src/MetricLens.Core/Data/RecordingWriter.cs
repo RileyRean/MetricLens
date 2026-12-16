@@ -178,9 +178,13 @@ namespace MetricLens.Data
                         Log.Warn("Not marked: " + path + " is not a MetricLens recording.");
                         return false;
                     }
-                    // A crash can leave half a line: start on a new line. (A file the crash left empty has no head and stays as it is.)
+                    // A crash can leave half a line: start on a new line. When the file did not end with a line break, its last
+                    // line was cut ("38" of "3800" fits the columns too): "# cut,1" tells the reader to drop that row.
+                    // (A file the crash left empty has no head and stays as it is.)
+                    fs.Seek(-1, SeekOrigin.End);
+                    bool cut = fs.ReadByte() != '\n';
                     fs.Seek(0, SeekOrigin.End);
-                    var b = Encoding.UTF8.GetBytes("\r\n# end," + Csv.Q(Csv.Cell(note)) + "\r\n");
+                    var b = Encoding.UTF8.GetBytes((cut ? "\r\n# cut,1" : "") + "\r\n# end," + Csv.Q(Csv.Cell(note)) + "\r\n");
                     fs.Write(b, 0, b.Length);
                     fs.Flush(true);
                 }

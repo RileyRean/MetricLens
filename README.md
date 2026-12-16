@@ -97,7 +97,7 @@ The download is staged in `%ProgramData%\MetricLens Update`, which only administ
 | `%ProgramData%\MetricLens\state.json`, `collector.log` | Collector status and log. |
 | `%APPDATA%\MetricLens\viewer.json` | The viewer's choices (shown sensors, colours, layout). |
 
-Recordings go to the folder chosen in the setup (`%ProgramData%\MetricLens` unless you pick another), in `sessions`, `captures` and `kept`. Sessions are deleted after 30 days (or earlier when they take more than 4 GB together), captures after 90 days (or earlier when they take more than 2 GB together: `MaxCapturesMB` in settings.json), and kept recordings never. All of this can be changed under **Storage** in the menu, which can also move the existing recordings to a new folder.
+Recordings go to the folder chosen in the setup (`%ProgramData%\MetricLens` unless you pick another), in `sessions`, `captures` and `kept`. Sessions are deleted after 30 days (or earlier when they take more than 4 GB together), captures after 90 days (or earlier when they take more than 2 GB together; captures you keep until you delete them never are), and kept recordings never. All of this can be changed under **Storage** in the menu, which can also move the existing recordings to a new folder.
 
 ## Recording format
 ```
@@ -113,7 +113,7 @@ time,event,AMD Ryzen 9 9955HX / Core (Tctl/Tdie) [°C]
 2026-12-14 13:46:10.130,,71.4
 # end,clean
 ```
-An empty cell means no reading. The `sep=,` line makes Excel split the columns in every locale. Times are the PC clock's, so they go back when daylight saving ends; the viewer then keeps the samples in order. Event and metadata text is one line (line breaks become spaces), and a text Excel would take for a formula (starting with `=`, `+`, `-` or `@`) starts with `'`.
+An empty cell means no reading. The `sep=,` line makes Excel split the columns in every locale. Times are the PC clock's, so they go back when daylight saving ends; the viewer then keeps the samples in order. A file without the `# end` line ended in a crash; the collector adds `# end,unexpected...` at its next start, after `# cut,1` when the crash cut the last line short (that row is then not read). Event and metadata text is one line (line breaks become spaces), and a text Excel would take for a formula (starting with `=`, `+`, `-` or `@`) starts with `'`.
 
 ## Building
 ```bash

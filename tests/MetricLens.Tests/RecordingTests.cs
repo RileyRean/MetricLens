@@ -265,6 +265,19 @@ namespace MetricLens.Tests
             r = RecordingReader.Load(q);
             Assert.Equal(2, r.Count);
             Assert.Equal(3900f, r.Get("y").Values[1]);
+            // Marked at the next start, cut inside its last value (all cells there): "# cut" drops it.
+            Assert.True(RecordingWriter.MarkUnexpectedEnd(q, "unexpected"));
+            Assert.Contains("# cut,1", File.ReadAllText(q));
+            r = RecordingReader.Load(q);
+            Assert.Equal(2, r.Count);
+            Assert.True(r.HasEnd);
+            Assert.Equal(3900f, r.Get("y").Values[r.Count - 1]);
+            // A file that ended with a whole line keeps every row.
+            string w = Path.Combine(_dir, "whole.csv");
+            File.WriteAllText(w, head + rows, new UTF8Encoding(false));
+            Assert.True(RecordingWriter.MarkUnexpectedEnd(w, "unexpected"));
+            Assert.DoesNotContain("# cut", File.ReadAllText(w));
+            Assert.Equal(2, RecordingReader.Load(w).Count);
         }
 
         [Fact]

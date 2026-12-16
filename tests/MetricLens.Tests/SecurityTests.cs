@@ -99,8 +99,26 @@ namespace MetricLens.Tests
 
             if (linked) Assert.False(Directory.Exists(link) || File.Exists(link));
             Assert.True(File.Exists(Path.Combine(_other, "keep.txt")));
-            // Made by this administrator: locked, or moved aside when Windows made the account (not the group) its owner.
-            Assert.True(!Directory.Exists(open) || WinAcl.ItemProblem(open) == null);
+            // Other users could change it, so whatever is inside may come from anyone: moved aside, not taken over.
+            Assert.False(Directory.Exists(open));
+            Assert.Single(Directory.GetDirectories(_dir, "open.untrusted-*"));
+            Assert.True(Directory.Exists(Paths.Commands));
+        }
+
+        [Fact]
+        public void DataFolderOpenToUsersIsReplaced()
+        {
+            if (!OperatingSystem.IsWindows()) return;
+            var sec = new DirectorySecurity();
+            sec.AddAccessRule(new FileSystemAccessRule(WinAcl.Sids.Users, FileSystemRights.Modify, InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
+            new DirectoryInfo(_dir).Create(sec);
+            File.WriteAllText(Path.Combine(_dir, "settings.json"), "{}");
+
+            Assert.Null(DataFolder.Secure());
+
+            Assert.Null(WinAcl.ItemProblem(_dir));
+            Assert.False(File.Exists(Path.Combine(_dir, "settings.json")));
+            Assert.Single(Directory.GetDirectories(Path.GetDirectoryName(_dir), Path.GetFileName(_dir) + ".untrusted-*"));
         }
 
         [Fact]

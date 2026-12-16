@@ -161,6 +161,21 @@ namespace MetricLens
             finally { Marshal.FreeHGlobal(o); Marshal.FreeHGlobal(d); }
         }
 
+        // Sets only the owner (the access list stays, so nothing is passed on to what is inside).
+        public static void SetOwner(SafeFileHandle h, SecurityIdentifier owner)
+        {
+            var bytes = new byte[owner.BinaryLength];
+            owner.GetBinaryForm(bytes, 0);
+            IntPtr o = Marshal.AllocHGlobal(bytes.Length);
+            try
+            {
+                Marshal.Copy(bytes, 0, o, bytes.Length);
+                uint err = SetSecurityInfo(h, FileObject, OwnerInfo, o, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+                if (err != 0) throw new IOException("The owner could not be set (Windows error " + err + ").");
+            }
+            finally { Marshal.FreeHGlobal(o); }
+        }
+
         // Why someone other than Administrators, SYSTEM and TrustedInstaller could change a program folder, or null:
         //   - the folder, every folder and file in it: real items (no links), owned by one of them, nobody else may change;
         //   - every folder above it up to the drive: owned by one of them, nobody else may rename or delete it or what is

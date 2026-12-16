@@ -30,6 +30,8 @@ namespace MetricLens.Data
         readonly Dictionary<int, SeriesInfo> _metaSeries = new Dictionary<int, SeriesInfo>();
         string _busyPrev = "";
         double _lastT = double.NegativeInfinity;
+        // Whether the last line read was a sample (for "# cut": the crash cut that line).
+        bool _lastWasSample;
         // Seconds added to every row since the clock went back (daylight saving, a time sync), so T keeps increasing.
         double _shift;
         int _badRows;
@@ -160,17 +162,20 @@ namespace MetricLens.Data
             if (!_headerDone)
             {
                 if (line.StartsWith("sep=", StringComparison.OrdinalIgnoreCase)) { if (line.Length > 4) { _sep = line[4]; _sepLine = true; } return; }
-                if (line.StartsWith("#")) { Meta(line); return; }
+                if (line.StartsWith("#")) { Meta(line, false); return; }
                 Header(line);
                 return;
             }
-            if (line.StartsWith("#")) { Meta(line); return; }
+            bool meta = line.StartsWith("#");
+            bool wasSample = _lastWasSample;
+            _lastWasSample = false;
+            if (meta) { Meta(line, wasSample); return; }
             Row(line);
         }
 
         // ---------- metadata ----------
 
-        void Meta(string line)
+        void Meta(string line, bool afterSample)
         {
             var c = Csv.Split(line.Substring(1).TrimStart(), ',');
             if (c.Count == 0) return;
@@ -183,6 +188,10 @@ namespace MetricLens.Data
                     int col;
                     if (c.Count >= 7 && int.TryParse(c[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out col))
                         _metaSeries[col] = new SeriesInfo { Id = c[2], Hardware = c[3], Type = c[4], Unit = c[5], Name = c[6] };
+                    return;
+                case "cut":
+                    // Written by the crash marking when the last line had no line break: that row is cut short.
+                    if (afterSample) DropLastSample();
                     return;
                 case "end":
                     Rec.HasEnd = true;
@@ -387,6 +396,17 @@ namespace MetricLens.Data
             Rec.T.Add(tsec);
             for (int c = 0; c < _cols.Length; c++)
                 if (_cols[c] != null) _cols[c].Values.Add(_vals[c]);
+            _lastWasSample = true;
+        }
+
+        void DropLastSample()
+        {
+            int last = Rec.T.Count - 1;
+            if (last < 0) return;
+            Rec.T.RemoveAt(last);
+            for (int c = 0; c < _cols.Length; c++)
+                if (_cols[c] != null && _cols[c].Values.Count > last) _cols[c].Values.RemoveAt(last);
+            _lastT = last > 0 ? Rec.T[last - 1] : double.NegativeInfinity;
         }
 
         void AddMarker(DateTime time, double t, string text)
