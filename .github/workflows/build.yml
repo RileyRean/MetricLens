@@ -2,7 +2,8 @@ name: Build and release
 
 on:
   push:
-    branches: [ main ]
+    # claude/ branches too: work in progress gets its Windows tests (and UI pictures) before a pull request exists.
+    branches: [ main, 'claude/**' ]
   pull_request:
   release:
     types: [ published ]
@@ -34,7 +35,7 @@ jobs:
       # Pictures of the viewer's pages with demo data (MetricLens.exe --ui-shots), printed into the log as base64 so
       # they can be looked at without downloading the artifact. Never fails the build.
       - name: UI pictures
-        if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref != 'refs/heads/main')
         continue-on-error: true
         shell: pwsh
         run: |
