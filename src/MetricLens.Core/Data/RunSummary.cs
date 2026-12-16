@@ -44,6 +44,41 @@ namespace MetricLens.Data
             new[] { "fan", "", "Fan", "Fan speed", "Fan", "cpu|fan" },
         };
 
+        // Loads are not results of a run (a benchmark loads what it loads) but tell what the PC does now: live tiles only.
+        static readonly string[][] LoadSlots =
+        {
+            new[] { "cpu.load", Units.Cpu, "Load", "CPU load", "CPU load", "total|cpu" },
+            new[] { "gpu.load", Units.Gpu, "Load", "GPU load", "GPU load", "gpu core|core|d3d 3d|gpu" },
+        };
+
+        // The headline series of a recording without a benchmark window and without statistics, for current values (the
+        // home page's live tiles): the same choice as Of, plus CPU and GPU load when loads is set. The GPU is the one with
+        // the most load over the last `recent` seconds. Stats stays empty; Last gives the newest value of each.
+        public static List<Headline> Series(Recording rec, bool loads = false, double recent = 120)
+        {
+            var list = new List<Headline>();
+            if (rec == null || rec.Count == 0) return list;
+            double to = rec.Duration, from = Math.Max(0, to - recent);
+            string gpuHw = BusiestGpu(rec, from, to);
+            foreach (var slot in loads ? Slots.Concat(LoadSlots) : Slots)
+            {
+                var s = Pick(rec, slot[1], slot[2], slot[5], slot[1] == Units.Gpu ? gpuHw : null);
+                if (s == null) continue;
+                list.Add(new Headline { Key = slot[0], Label = slot[3], Short = slot[4], Unit = s.Info.Unit ?? "", Type = slot[2], SeriesId = s.Info.Id });
+            }
+            return list;
+        }
+
+        // The newest value of a series that is not a gap, looking back at most `back` samples; NaN when there is none.
+        public static double Last(Recording rec, string seriesId, int back = 10)
+        {
+            var s = rec != null ? rec.Get(seriesId) : null;
+            if (s == null) return double.NaN;
+            for (int i = s.Values.Count - 1, n = 0; i >= 0 && n < back; i--, n++)
+                if (!float.IsNaN(s.Values[i])) return s.Values[i];
+            return double.NaN;
+        }
+
         public static RunSummary Of(Recording rec)
         {
             var r = new RunSummary();
