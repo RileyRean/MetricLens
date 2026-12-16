@@ -117,6 +117,7 @@ namespace MetricLens.Viewer
                 if (e == null) { a.Handled = true; return; }
                 FillMenu(_list.ContextMenu, e.Item);
             };
+            Grid.SetIsSharedSizeScope(_list, true);
             PreviewKeyDown += OnKey;
             SetDock(_libStatus, Dock.Bottom);
             Children.Add(_libStatus);
@@ -277,7 +278,7 @@ namespace MetricLens.Viewer
             if (!_listed) return "Reading the recordings…";
             string where = Paths.RecordingsBase(_settings);
             if (_items.Count == 0) return "";
-            return shown + (shown == 1 ? " recording" : " recordings") + " in " + where + ". Sessions are deleted after " + _settings.KeepSessionsDays + " days"
+            return (shown == 0 ? "Recordings are" : shown + (shown == 1 ? " recording" : " recordings")) + " in " + where + ". Sessions are deleted after " + _settings.KeepSessionsDays + " days"
                 + (_settings.KeepCapturesDays > 0 ? ", benchmark runs after " + _settings.KeepCapturesDays + " days" : "") + "; kept ones stay.";
         }
 
@@ -439,7 +440,8 @@ namespace MetricLens.Viewer
                 grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                 grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 120 });
                 grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                // As wide on every card (with or without Compare with previous), so the numbers line up in columns.
+                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto, SharedSizeGroup = "Actions" });
                 grid.Children.Add(Box);
 
                 var name = new TextBlock { Text = it.Title, FontSize = 16, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
@@ -469,7 +471,7 @@ namespace MetricLens.Viewer
                 Grid.SetColumn(nums, 2);
                 grid.Children.Add(nums);
 
-                var acts = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0) };
+                var acts = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(6, 0, 0, 0) };
                 if (previous != null)
                 {
                     ComparePrevious = ActionButton("Compare with previous", "Open this run and the " + it.Benchmark + " run before it (" + previous.Started.ToString("d MMM, HH:mm", CultureInfo.CurrentCulture) + ") side by side");
