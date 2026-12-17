@@ -60,7 +60,7 @@ namespace MetricLens.Viewer
 
         // Games, RogControl, hardware errors and alerts.
         readonly CheckBox _gamesOn = Ui.Check("Save a capture when a game is played");
-        readonly TextBox _gameLoad = Ui.Number(), _gameSec = Ui.Number();
+        readonly TextBox _gameLoad = Ui.Number(), _gameSec = Ui.Number(), _gameIdle = Ui.Number();
         readonly TextBox _gameList = MultiLine(110), _gameFolders = MultiLine(150), _gameIgnore = MultiLine(150);
         readonly CheckBox _rog = Ui.Check("Add RogControl's settings (profile, power and fan modes, GPU mode, curve optimizer) to each capture");
         readonly CheckBox _whea = Ui.Check("Watch for hardware errors (WHEA) and mark them in the recordings");
@@ -714,6 +714,7 @@ namespace MetricLens.Viewer
             _gamesOn.IsChecked = _s.CaptureGames;
             _gameLoad.Text = _s.GameGpuLoad.ToString(CultureInfo.InvariantCulture);
             _gameSec.Text = _s.GameSeconds.ToString(CultureInfo.InvariantCulture);
+            _gameIdle.Text = _s.GameIdleSeconds.ToString(CultureInfo.InvariantCulture);
             _gameList.Text = RulesText(_s.Games);
             _gameFolders.Text = Lines(_s.GameFolders);
             _gameIgnore.Text = Lines(_s.GameIgnore);
@@ -721,9 +722,10 @@ namespace MetricLens.Viewer
             return Ui.Stack(
                 Ui.Card(Ui.Stack(
                     Ui.Title("Game captures"),
-                    Ui.Note("Games are captured like benchmarks, with the time before and after above, and named by their folder (steamapps\\common\\Cyberpunk 2077 gives \"Cyberpunk 2077\"). A program from one of the game folders below counts as a game once the GPU has been busy for a while; a game listed by name counts as soon as it runs. The collector is a service: it sees which programs run, not which window is in front, so a game left open in the background is captured while it keeps the GPU busy."),
+                    Ui.Note("Games are captured like benchmarks, with the time before and after above, and named by their folder (steamapps\\common\\Cyberpunk 2077 gives \"Cyberpunk 2077\"). A program from one of the game folders below counts as a game when it started shortly before the GPU got busy and the GPU stays busy for a while, and its capture ends when the GPU idles; a game listed by name counts as soon as it runs and ends when it closes. The collector is a service: it sees which programs run, not which window is in front, so a game left open in the background is captured while it keeps the GPU busy."),
                     _gamesOn,
                     Ui.Row("A program from a game folder is a game when the GPU load stays at or above", _gameLoad, new TextBlock { Text = "% for", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) }, _gameSec, new TextBlock { Text = "s", VerticalAlignment = VerticalAlignment.Center }),
+                    Ui.Row("Such a game's capture ends when the GPU load stays below that for", _gameIdle, new TextBlock { Text = "s (or when it closes)", VerticalAlignment = VerticalAlignment.Center }),
                     Ui.Section("Games by name"),
                     Ui.Note("Games anywhere on the PC, one per line like the benchmark programs: Name = process, process (for example Minecraft = javaw). A line starting with # is off."),
                     _gameList,
@@ -762,6 +764,8 @@ namespace MetricLens.Viewer
             int load, sec;
             if (!Int(_gameLoad, 1, 100, out load)) { error = "The GPU load for games must be 1 to 100 %."; return false; }
             if (!Int(_gameSec, 0, 3600, out sec)) { error = "The time for games must be 0 to 3600 s."; return false; }
+            int idle;
+            if (!Int(_gameIdle, 5, 3600, out idle)) { error = "The idle time that ends a game's capture must be 5 to 3600 s."; return false; }
             var games = ParseRules(_gameList.Text, out error);
             if (error.Length > 0) { error = "Games by name: " + error; return false; }
             List<AlertRule> alerts = null;
@@ -771,6 +775,7 @@ namespace MetricLens.Viewer
             _s.CaptureGames = _gamesOn.IsChecked == true;
             _s.GameGpuLoad = load;
             _s.GameSeconds = sec;
+            _s.GameIdleSeconds = idle;
             _s.Games = games;
             _s.GameFolders = ParseLines(_gameFolders.Text);
             _s.GameIgnore = ParseLines(_gameIgnore.Text);

@@ -328,7 +328,10 @@ namespace MetricLens.Tests
             Assert.Equal("Cyberpunk 2077", g);
             Assert.True(GameWatcher.InGameFolder(@"C:\Program Files\Epic Games\Fortnite\FortniteGame\Binaries\Win64\FortniteClient-Win64-Shipping.exe", f, out g));
             Assert.Equal("Fortnite", g);
-            Assert.True(GameWatcher.InGameFolder(@"C:\Program Files\WindowsApps\Microsoft.SunriseBaseGame_1.0.0.0_x64__8wekyb3d8bbwe\ForzaHorizon5.exe", f, out g));
+            // \WindowsApps\ is not a default game folder (every Store app is there), but can be added.
+            Assert.DoesNotContain(f, x => x.IndexOf("WindowsApps", StringComparison.OrdinalIgnoreCase) >= 0);
+            Assert.False(GameWatcher.InGameFolder(@"C:\Program Files\WindowsApps\Microsoft.Windows.Photos_1.0.0.0_x64__8wekyb3d8bbwe\Photos.exe", f, out g));
+            Assert.True(GameWatcher.InGameFolder(@"C:\Program Files\WindowsApps\Microsoft.SunriseBaseGame_1.0.0.0_x64__8wekyb3d8bbwe\ForzaHorizon5.exe", new[] { @"\WindowsApps\" }, out g));
             Assert.Equal("Microsoft.SunriseBaseGame", g);
             Assert.True(GameWatcher.InGameFolder("C:/XboxGames/Starfield/Content/Starfield.exe", f, out g));
             Assert.Equal("Starfield", g);
@@ -344,6 +347,9 @@ namespace MetricLens.Tests
             Assert.True(GameWatcher.Ignored("EpicGamesLauncher", ignore));
             Assert.True(GameWatcher.Ignored("EasyAntiCheat_EOS", ignore));
             Assert.False(GameWatcher.Ignored("Cyberpunk2077", ignore));
+            foreach (var bg in new[] { "EABackgroundService", "EAConnect_microsoft", "Link2EA", "EpicOnlineServicesUserHelper", "RockstarService", "UplayWebCore", "steam" })
+                Assert.True(GameWatcher.Ignored(bg + ".exe", ignore), bg);
+            Assert.False(GameWatcher.Ignored("Spaceflight Simulator", ignore));
         }
 
         [Fact]
@@ -363,6 +369,64 @@ namespace MetricLens.Tests
             Assert.False(ch.Started);
             Assert.Equal("Minecraft", ch.Name);
             Assert.Null(w.Running);
+        }
+
+        [Fact]
+        public void ABackgroundProcessInAGameFolderIsNotAGameWhenSomethingElseLoadsTheGpu()
+        {
+            var s = GameSettings();
+            var w = new GameWatcher();
+            // A launcher's helper that is not on the ignore list runs all day from a game folder.
+            var bg = new ProcInfo("EAProxyHost", @"C:\Program Files\Electronic Arts\EA Desktop\EAProxyHost.exe");
+            Assert.False(GameWatcher.Ignored(bg.Name, s.GameIgnore));
+            var procs = new List<ProcInfo> { bg, new ProcInfo("explorer", @"C:\Windows\explorer.exe") };
+            Assert.Null(w.Scan(s, procs, 0, T0));
+            // Hours later something unrelated (a video render, a benchmark not listed) loads the GPU for a long time.
+            for (int t = 0; t < 1800; t += 2) Assert.Null(w.Scan(s, procs, 95, T0.AddHours(3).AddSeconds(t)));
+            Assert.Null(w.Running);
+            // Then a game starts from a game folder: it is the game, not the helper listed before it.
+            var game = new ProcInfo("eldenring", @"D:\SteamLibrary\steamapps\common\ELDEN RING\Game\eldenring.exe");
+            procs.Add(game);
+            var at = T0.AddHours(4);
+            BenchmarkChange start = null;
+            for (int t = 0; t <= 30 && start == null; t += 2) start = w.Scan(s, procs, 95, at.AddSeconds(t));
+            Assert.NotNull(start);
+            Assert.Equal("eldenring", start.Process);
+        }
+
+        [Fact]
+        public void AGameFoundByItsFolderEndsWhenTheGpuIdles()
+        {
+            var s = GameSettings();
+            s.GameIdleSeconds = 60;
+            var w = new GameWatcher();
+            var game = new ProcInfo("eldenring", @"D:\SteamLibrary\steamapps\common\ELDEN RING\Game\eldenring.exe");
+            Assert.Null(w.Scan(s, new List<ProcInfo>(), 0, T0));
+            var procs = new List<ProcInfo> { game };
+            BenchmarkChange start = null;
+            int t = 2;
+            for (; t <= 40 && start == null; t += 2) start = w.Scan(s, procs, 90, T0.AddSeconds(t));
+            Assert.NotNull(start);
+            // A short dip (a loading screen) does not end it; idling for GameIdleSeconds does, though the game still runs.
+            Assert.Null(w.Scan(s, procs, 10, T0.AddSeconds(100)));
+            Assert.Null(w.Scan(s, procs, 90, T0.AddSeconds(130)));
+            Assert.Null(w.Scan(s, procs, 10, T0.AddSeconds(140)));
+            Assert.Null(w.Scan(s, procs, float.NaN, T0.AddSeconds(170)));
+            var end = w.Scan(s, procs, 10, T0.AddSeconds(200));
+            Assert.NotNull(end);
+            Assert.False(end.Started);
+            Assert.Null(w.Running);
+            // Played again later: found again, though its process started long before.
+            BenchmarkChange again = null;
+            for (t = 0; t <= 30 && again == null; t += 2) again = w.Scan(s, procs, 90, T0.AddHours(2).AddSeconds(t));
+            Assert.NotNull(again);
+            Assert.True(again.Started);
+            // A game named in the settings keeps its capture while it runs, idle or not.
+            s.Games.Add(new BenchmarkRule("Elden Ring", "eldenring"));
+            var w2 = new GameWatcher();
+            Assert.True(w2.Scan(s, procs, 90, T0).Started);
+            for (int i = 1; i < 100; i++) Assert.Null(w2.Scan(s, procs, 0, T0.AddSeconds(i * 10)));
+            Assert.Equal("Elden Ring", w2.Running);
         }
 
         [Fact]

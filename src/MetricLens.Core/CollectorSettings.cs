@@ -63,10 +63,13 @@ namespace MetricLens
 
         // ---------- game captures (GameWatcher) ----------
         // Games get captures like benchmarks: a process matching Games at once, or a process from one of GameFolders while
-        // the GPU load stays at or above GameGpuLoad % for GameSeconds. GameIgnore: launchers and helpers in those folders.
+        // the GPU load stays at or above GameGpuLoad % for GameSeconds (until it stays below for GameIdleSeconds). GameIgnore:
+        // launchers and helpers in those folders.
         public bool CaptureGames { get; set; } = true;
         public int GameGpuLoad { get; set; } = 60;
         public int GameSeconds { get; set; } = 60;
+        // A game found by its folder (not a named one) ends when the GPU load stays below GameGpuLoad this long.
+        public int GameIdleSeconds { get; set; } = 60;
         public List<string> GameFolders { get; set; } = DefaultGameFolders();
         public List<BenchmarkRule> Games { get; set; } = new List<BenchmarkRule>();
         public List<string> GameIgnore { get; set; } = DefaultGameIgnore();
@@ -124,8 +127,10 @@ namespace MetricLens
         {
             return new List<string>
             {
+                // Not \WindowsApps\: every Store app (Photos, Teams, Store helpers) lives there. Xbox app games go to
+                // \XboxGames\ by default.
                 @"\steamapps\common\", @"\Epic Games\", @"\GOG Galaxy\Games\", @"\GOG Games\", @"\XboxGames\",
-                @"\WindowsApps\", @"\ModifiableWindowsApps\", @"\Riot Games\", @"\Ubisoft Game Launcher\games\",
+                @"\Riot Games\", @"\Ubisoft Game Launcher\games\",
                 @"\EA Games\", @"\Electronic Arts\", @"\Battle.net\", @"\Rockstar Games\"
             };
         }
@@ -138,7 +143,12 @@ namespace MetricLens
                 "*launcher*", "*crash*", "*report*", "*setup*", "*install*", "*redist*", "vc_redist*", "dxsetup", "*updater*",
                 "EasyAntiCheat*", "BEService*", "*anticheat*", "steamwebhelper", "EpicWebHelper", "*helper", "UnityCrashHandler*",
                 "CefSharp*", "QtWebEngineProcess", "*overlay*", "GalaxyClient*", "Battle.net*", "Agent", "RiotClient*", "EADesktop*",
-                "Origin*", "upc", "UbisoftConnect*", "GameBar*", "XboxPcApp*", "gamingservices*"
+                "Origin*", "upc", "UbisoftConnect*", "GameBar*", "XboxPcApp*", "gamingservices*",
+                // Background services of launchers that run all day from their folders.
+                "EABackground*", "EAConnect*", "Link2EA*", "EACefSubProcess*", "EALocalHost*", "EAAntiCheat*", "EOSOverlay*",
+                "EpicOnlineServices*", "*Service", "*Svc", "SocialClub*", "Rockstar*Launcher*", "RockstarErrorHandler*",
+                "Uplay*", "UbisoftExtension*", "GalaxyCommunication*", "GalaxyPeer*", "vgc", "vgtray", "*WebHelper*", "steam",
+                "BlizzardBrowser*"
             };
         }
 
@@ -209,6 +219,7 @@ namespace MetricLens
             foreach (var a in Alerts) a.Normalize();
             GameGpuLoad = Clamp(GameGpuLoad, 1, 100);
             GameSeconds = Clamp(GameSeconds, 0, 3600);
+            GameIdleSeconds = Clamp(GameIdleSeconds, 5, 3600);
             IntervalMs = Clamp(IntervalMs, 250, 60000);
             FlushToDiskSeconds = Clamp(FlushToDiskSeconds, 0, 300);
             PreRollSeconds = Clamp(PreRollSeconds, 0, 1800);
