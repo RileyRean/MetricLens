@@ -16,8 +16,9 @@ namespace MetricLens.Tools
         public const long MaxUnpacked = 400L * 1024 * 1024;
         public const int MaxEntries = 2000;
 
-        // Creates tools\ and tools\download\ admin-only, or checks existing ones (real folders owned by Administrators or
-        // SYSTEM, which then get the admin-only access list). Throws with the reason when they cannot be used.
+        // Creates tools\ and tools\download\ admin-only, or checks existing ones: real folders owned by Administrators or
+        // SYSTEM that nobody else may change. An existing folder's access list is never rewritten (Windows would push an
+        // inheritable list onto everything below, AI_README rule 4): one that fails the check is refused.
         public static void Prepare()
         {
             SecureDir(ToolPaths.Root);
@@ -28,12 +29,14 @@ namespace MetricLens.Tools
         {
             if (!OperatingSystem.IsWindows()) { Directory.CreateDirectory(path); if (Paths.HasLink(path)) throw new IOException(path + " is a link."); return; }
             if (!Directory.Exists(path)) new DirectoryInfo(path).Create(WinAcl.Locked(false));
-            using (var h = WinAcl.Open(path, true))
+            using (var h = WinAcl.Open(path, false))
             {
                 if (h == null) throw new IOException(path + " could not be created.");
                 if (WinAcl.IsLink(h)) throw new IOException(path + " is a link, not a folder. Delete it and try again.");
-                if (!WinAcl.Trusted(WinAcl.Read(h).Owner)) throw new IOException(path + " is not owned by Administrators. Delete it and try again.");
-                WinAcl.Write(h, WinAcl.Locked(false));
+                var sd = WinAcl.Read(h);
+                if (!WinAcl.Trusted(sd.Owner)) throw new IOException(path + " is not owned by Administrators. Delete it and try again.");
+                string who = WinAcl.Untrusted(sd.DiscretionaryAcl, WinAcl.Changing, false);
+                if (who != null) throw new IOException(path + " may be changed by " + who + ". Delete it and try again.");
             }
         }
 

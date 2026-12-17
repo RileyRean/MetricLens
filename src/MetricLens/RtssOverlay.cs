@@ -77,7 +77,7 @@ namespace MetricLens.Viewer
                     if (_map == null) return "RivaTuner Statistics Server is not running (its shared memory is not there). Start RTSS; MetricLens writes to it once it is.";
                 }
                 string why;
-                try { why = RtssOsd.Update(_map, text.Length > 0 ? text : "MetricLens"); }
+                try { why = RtssOsd.Update(_map, text); }
                 catch (Exception ex) { why = ex.Message; }
                 if (why != null)
                 {
