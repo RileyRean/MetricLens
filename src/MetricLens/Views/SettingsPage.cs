@@ -466,7 +466,8 @@ namespace MetricLens.Viewer
             int cols = _cat != null && _cat.Sensors.Count > 0 ? _cat.Sensors.Count(x => _s.IsRecorded(x) && HardwareTicked(x)) : 100;
             double perDay = CollectorSettings.EstimateBytesPerDay(cols, ms);
             string size = perDay >= 1024 * 1024 * 1024 ? (perDay / 1024 / 1024 / 1024).ToString("0.0") + " GB" : (perDay / 1024 / 1024).ToString("0") + " MB";
-            _estimate.Text = "About " + size + " a day of recordings for " + cols + " sensors" + (_cat == null ? " (estimate; the sensor list is not known yet)" : "") + ".";
+            _estimate.Text = "About " + size + " a day of recordings for " + cols + " sensors" + (_cat == null ? " (estimate; the sensor list is not known yet)" : "") + "."
+                + (_s.RecordFrames ? " Frame times add about " + (CollectorSettings.EstimateFrameBytesPerHour(144) / 1024 / 1024) + " MB per hour of a game at 144 FPS (counted with the captures)." : "");
         }
 
         bool CheckFolder()

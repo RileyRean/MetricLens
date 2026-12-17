@@ -51,16 +51,19 @@ namespace MetricLens.Collector
         }
 
         // Deletes the recordings in dir older than keepDays (0: no age limit), then the oldest while they all take more than
-        // maxMB. Files in skip (being written) are never deleted, but their size counts.
+        // maxMB. A recording's size includes its plain side files (notes, frame times: Library.SideFiles), which go with
+        // it. Files in skip (being written) are never deleted, but their size counts.
         static void Trim(string dir, string baseDir, bool chosen, HashSet<string> skip, DateTime now, int keepDays, int maxMB, string what)
         {
             var all = Recordings(dir);
-            long total = all.Sum(f => f.Length);
+            var size = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+            foreach (var f in all) size[f.FullName] = f.Length + Library.SideBytes(f.FullName);
+            long total = size.Values.Sum();
             var files = all.Where(f => !skip.Contains(f.FullName)).OrderBy(f => f.LastWriteTime).ToList();
             if (keepDays > 0)
                 foreach (var f in files.Where(f => (now - f.LastWriteTime).TotalDays > keepDays).ToList())
                 {
-                    long len = f.Length;
+                    long len = size[f.FullName];
                     if (Delete(f, baseDir, chosen, "older than " + keepDays + " days")) { files.Remove(f); total -= len; }
                 }
             if (maxMB <= 0) return; // no size limit
@@ -68,7 +71,7 @@ namespace MetricLens.Collector
             foreach (var f in files)
             {
                 if (total <= max) break;
-                long len = f.Length;
+                long len = size[f.FullName];
                 if (Delete(f, baseDir, chosen, what + " take more than " + maxMB + " MB")) total -= len;
             }
         }

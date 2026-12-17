@@ -273,6 +273,14 @@ namespace MetricLens
             return samples * (24 + 6L * columns);
         }
 
+        // Bytes of a frames side file per hour of a capture with frame times (RecordFrames): one line of about 20 bytes
+        // ("12.345,16.67,24.1") per frame. These count toward MaxCapturesMB like the captures themselves.
+        public static long EstimateFrameBytesPerHour(double fps)
+        {
+            if (double.IsNaN(fps) || fps < 0) fps = 0;
+            return (long)(fps * 3600 * 20);
+        }
+
         // ---------- recordings folder ----------
 
         // Whether a folder may hold the recordings. "" (the data folder) is always fine. Anything else must be a full local
