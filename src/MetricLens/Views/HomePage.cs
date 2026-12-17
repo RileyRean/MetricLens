@@ -44,7 +44,8 @@ namespace MetricLens.Viewer
         // The collector's session file, read as it grows (only new lines at each tick).
         RecordingReader _reader;
         string _readerPath = "";
-        bool _reading, _ticking;
+        // A tick is running (one at a time), and another was asked for meanwhile (it runs right after).
+        bool _ticking, _again;
         List<Headline> _live;
         // The live tiles shown now, kept while the same sensors are shown: each tick only changes their numbers.
         string _tilesKey;
@@ -107,11 +108,21 @@ namespace MetricLens.Viewer
 
         async void Tick()
         {
-            // One tick at a time: state.json and the session file are read on workers.
-            if (_ticking) return;
+            // One tick at a time: state.json and the session file are read on workers, and the reader must not be used by
+            // two reads at once. A tick asked for while one runs (the page shown again, the setup closed) runs after it, so
+            // it is not lost.
+            if (_ticking) { _again = true; return; }
             _ticking = true;
-            try { await TickCore(); }
-            finally { _ticking = false; }
+            try
+            {
+                do
+                {
+                    _again = false;
+                    await TickCore();
+                }
+                while (_again && IsVisible);
+            }
+            finally { _ticking = false; _again = false; }
         }
 
         async Task TickCore()
@@ -134,15 +145,11 @@ namespace MetricLens.Viewer
                 _live = null;
             }
             var r = _reader;
-            // The last read is still running (a slow disk): its samples are being added and trimmed on the worker, so
-            // they are not shown until it is done.
-            if (_reading) return;
+            // No other read of the reader runs now (Tick runs one TickCore at a time).
             if (r != null)
             {
-                _reading = true;
                 try { await Task.Run(() => r.ReadMore()); }
                 catch (Exception) { }  // gone or locked for a moment: the next tick tries again
-                finally { _reading = false; }
                 if (r != _reader) return;
             }
             ShowLive(alive, st);

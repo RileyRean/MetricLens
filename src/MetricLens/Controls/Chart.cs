@@ -168,8 +168,11 @@ namespace MetricLens.Viewer
         bool Scale()
         {
             _keyNow.Clear();
-            _keyNow.Add(_ws.XMin); _keyNow.Add(_ws.XMax); _keyNow.Add(ActualWidth); _keyNow.Add(ActualHeight); _keyNow.Add(_ws.HiddenVersion);
+            _keyNow.Add(_ws.XMin); _keyNow.Add(_ws.XMax); _keyNow.Add(_ws.HiddenVersion);
             foreach (var r in _ws.Runs) { _keyNow.Add(r.Slot); _keyNow.Add(r.Rec.Count); _keyNow.Add(r.Anchor); _keyNow.Add(r.Offset); }
+            // The group's part of the key ends here; the chart's own size comes last (the shared y scale leaves it out).
+            int groupKey = _keyNow.Count;
+            _keyNow.Add(ActualWidth); _keyNow.Add(ActualHeight);
             if (_scaled && SameKey()) return _hasData;
             _key.Clear();
             _key.AddRange(_keyNow);
@@ -180,12 +183,8 @@ namespace MetricLens.Viewer
             // The lanes of a graph (side by side) share one y scale over all runs: worked out by the first lane that
             // needs it, the others take it (it does not depend on the chart's size, so the key leaves that out).
             var shared = Ranges.GetValue(_g, g => new YRange());
-            bool same = shared.Key.Count == _key.Count - 2;
-            for (int i = 0, j = 0; same && i < _key.Count; i++)
-            {
-                if (i == 2 || i == 3) continue;
-                same = shared.Key[j++].Equals(_key[i]);
-            }
+            bool same = shared.Key.Count == groupKey;
+            for (int i = 0; same && i < groupKey; i++) same = shared.Key[i].Equals(_key[i]);
             if (same)
             {
                 _hasData = shared.HasData;
@@ -193,7 +192,7 @@ namespace MetricLens.Viewer
                 return _hasData;
             }
             shared.Key.Clear();
-            for (int i = 0; i < _key.Count; i++) if (i != 2 && i != 3) shared.Key.Add(_key[i]);
+            for (int i = 0; i < groupKey; i++) shared.Key.Add(_key[i]);
             _hasData = YScale(out _ymin, out _ymax, out _ystep);
             shared.HasData = _hasData;
             shared.Min = _ymin; shared.Max = _ymax; shared.Step = _ystep;
