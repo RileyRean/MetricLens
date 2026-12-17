@@ -9,6 +9,8 @@ namespace MetricLens
     // administrator), at normal priority (a task runs at 7, below normal, without Priority 4), never twice, never stopped, never on demand.
     public static class StartupTaskXml
     {
+        public static string Sddl(string userSid) { return "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FR;;;" + userSid + ")"; }
+
         public static string Build(string exe, string userSid, string args)
         {
             if (string.IsNullOrWhiteSpace(exe)) throw new ArgumentException("No program", nameof(exe));
@@ -19,7 +21,7 @@ namespace MetricLens
                 + "<RegistrationInfo><Description>Starts the MetricLens viewer when you sign in (MetricLens, Settings, Startup).</Description>"
                 // Only SYSTEM and Administrators may change or run it; the user may read it. The user's own programs
                 // cannot start it, nor can anyone on demand: it only starts at the sign-in.
-                + "<SecurityDescriptor>D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FR;;;" + user + ")</SecurityDescriptor></RegistrationInfo>"
+                + "<SecurityDescriptor>" + SecurityElement.Escape(Sddl(userSid)) + "</SecurityDescriptor></RegistrationInfo>"
                 + "<Triggers><LogonTrigger><Enabled>true</Enabled><UserId>" + user + "</UserId></LogonTrigger></Triggers>"
                 + "<Principals><Principal id='Author'><UserId>" + user + "</UserId><LogonType>InteractiveToken</LogonType><RunLevel>HighestAvailable</RunLevel></Principal></Principals>"
                 + "<Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>"

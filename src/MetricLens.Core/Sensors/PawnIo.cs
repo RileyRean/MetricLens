@@ -103,7 +103,7 @@ namespace MetricLens
                     {
                         var so = p.StandardOutput.ReadToEndAsync();
                         var se = p.StandardError.ReadToEndAsync();
-                        if (!p.WaitForExit(timeoutMs)) { try { p.Kill(); } catch { } output = "timeout"; return -1; }
+                        if (!p.WaitForExit(timeoutMs)) { try { p.Kill(true); } catch { } output = "timeout"; return -1; }
                         p.WaitForExit();
                         output = Clean(so.Result + " " + se.Result);
                         return p.ExitCode;

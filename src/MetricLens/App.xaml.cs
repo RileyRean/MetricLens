@@ -55,7 +55,11 @@ namespace MetricLens.Viewer
                 LimitEnvironment();
                 // Before anything is written: the viewer's own settings and log are in the data folder too (users\<SID>),
                 // and a missing folder created by the first write would get ProgramData's permissions (anybody may add files).
-                try { DataFolder.EnsureCreated(); }
+                try
+                {
+                    _dataNote = DataFolder.EnsureCreated();
+                    using (var id = System.Security.Principal.WindowsIdentity.GetCurrent()) DataFolder.EnsureUserDir(Paths.UserDir, id.User);
+                }
                 catch (Exception ex)
                 {
                     MessageBox.Show("MetricLens cannot start: its data folder " + Paths.Root + " is not safe and could not be made safe.\n\n" + ex.Message, "MetricLens", MessageBoxButton.OK, MessageBoxImage.Error);
@@ -64,6 +68,7 @@ namespace MetricLens.Viewer
                 }
             }
             Log.Init(Paths.ViewerLog);
+            if (_dataNote != null) Log.Warn(_dataNote);
             if (shots < 0) WarnRuntimeVariables();
             if (shots >= 0 && shots + 1 < e.Args.Length)
             {
@@ -158,7 +163,7 @@ namespace MetricLens.Viewer
             _ignoredData = mine;
         }
 
-        static string _ignoredData;
+        static string _ignoredData, _dataNote;
 
         // .NET acts on some variables before MetricLens's own code runs (startup hooks are switched off in the build, but
         // diagnostics and dumps are not). Noted in the log so a changed environment can be found.

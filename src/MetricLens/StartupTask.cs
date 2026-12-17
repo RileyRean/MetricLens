@@ -66,7 +66,8 @@ namespace MetricLens.Viewer
                        AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar) + " is not (" + problem + "). Copy the MetricLens folder to " + ServiceControl.SafePlace + " and start it from there.";
             try
             {
-                Root().RegisterTask(TaskName, StartupTaskXml.Build(Exe, Sid, AutostartArg), CreateOrUpdate, null, null, InteractiveToken, null);
+                // The access list goes in both ways (the XML's and the argument), so it holds whichever Windows applies.
+                Root().RegisterTask(TaskName, StartupTaskXml.Build(Exe, Sid, AutostartArg), CreateOrUpdate, null, null, InteractiveToken, StartupTaskXml.Sddl(Sid));
                 Log.Info("Startup task created for " + Exe);
                 return null;
             }
