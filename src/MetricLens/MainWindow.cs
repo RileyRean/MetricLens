@@ -30,6 +30,7 @@ namespace MetricLens.Viewer
         readonly HomePage _home;
         readonly RecordingsPage _recordings;
         readonly SensorsPage _sensors;
+        readonly HistoryPage _history;
         readonly Border _settingsHost = new Border();
         SettingsPage _settings;
         readonly FrameworkElement _compare;
@@ -48,7 +49,7 @@ namespace MetricLens.Viewer
         // Menu: group heading, then its items. The Collector and App items are sections of the settings page.
         static readonly string[][] Menu =
         {
-            new[] { "Analyze", "Home", "Compare", "Recordings", "Sensors" },
+            new[] { "Analyze", "Home", "Compare", "Recordings", "History", "Sensors" },
             new[] { "Collector", "Collector", "Measuring", "Recorded sensors", "Benchmarks", "Storage" },
             new[] { "App", "Startup", "Updates" }
         };
@@ -72,7 +73,11 @@ namespace MetricLens.Viewer
             _home = new HomePage(this);
             _recordings = new RecordingsPage(Workspace, () => ShowPage("Compare"));
             _sensors = new SensorsPage(Workspace);
-
+            _history = new HistoryPage(this);
+            // The last comparison is remembered for "Reopen last comparison" (Home, empty Compare page).
+            LastCompare.Attach(Workspace);
+            _charts.ReopenLast = () => Workspace.Say(LastCompare.Reopen(Workspace));
+            LastCompare.Changed += () => { if (Workspace.Runs.Count == 0) Workspace.FireRebuild(); };
             // ---------- Compare page: toolbar, run results, graphs | values ----------
             var open = Ui.Tool(Ui.GlyphOpen, "Open", "Open log files (Ctrl+O): MetricLens, RogControl, HWiNFO or CSV. You can also drop files on the window.");
             var live = Ui.Tool(Ui.GlyphLive, "Live", "Follow what the collector records right now.");
@@ -132,7 +137,7 @@ namespace MetricLens.Viewer
 
             // ---------- pages ----------
             var pages = new Grid();
-            foreach (var p in new FrameworkElement[] { _home, _compare, _recordings, _sensors, _settingsHost }) pages.Children.Add(p);
+            foreach (var p in new FrameworkElement[] { _home, _compare, _recordings, _history, _sensors, _settingsHost }) pages.Children.Add(p);
 
             // ---------- status bar ----------
             var hint = new TextBlock
@@ -185,6 +190,7 @@ namespace MetricLens.Viewer
             {
                 if (a.Key == Key.Escape && Workspace.Pinned) { Workspace.Unpin(); a.Handled = true; }
                 else if (a.Key == Key.O && Keyboard.Modifiers == ModifierKeys.Control) { a.Handled = true; OpenDialog(); }
+                else OnShortcut(a);
             };
             Updater.Changed += ShowUpdate;
             string failed = Updater.LastFailure();
@@ -322,6 +328,7 @@ namespace MetricLens.Viewer
                 _compare.Visibility = name == "Compare" ? Visibility.Visible : Visibility.Collapsed;
                 _recordings.Visibility = name == "Recordings" ? Visibility.Visible : Visibility.Collapsed;
                 _sensors.Visibility = name == "Sensors" ? Visibility.Visible : Visibility.Collapsed;
+                _history.Visibility = name == "History" ? Visibility.Visible : Visibility.Collapsed;
                 _settingsHost.Visibility = settings ? Visibility.Visible : Visibility.Collapsed;
                 if (settings)
                 {
@@ -440,6 +447,30 @@ namespace MetricLens.Viewer
             _collectorDot.Fill = _state.Message.Length > 0 || capturing ? Ui.Warn : Ui.Good;
             _capture.IsEnabled = true;
             Ui.SetTool(_capture, capturing ? Ui.GlyphStop : Ui.GlyphRecord, capturing ? "Stop capture" : "Capture");
+        }
+
+        // Keyboard shortcuts (Views/Shortcuts.cs): pages, capture, marker, search, the list. Keys without Ctrl are left to
+        // text boxes and lists while one has the focus.
+        void OnShortcut(KeyEventArgs a)
+        {
+            var mods = Keyboard.Modifiers;
+            var key = a.Key == Key.System ? a.SystemKey : a.Key;
+            if (mods == ModifierKeys.Control)
+            {
+                string page = Shortcuts.PageFor(key);
+                if (page != null) { a.Handled = true; ShowPage(page); return; }
+                if (key == Key.M) { a.Handled = true; AddMarker(); return; }
+                if (key == Key.F)
+                {
+                    if (_page == "Recordings") { a.Handled = true; _recordings.FocusSearch(); }
+                    else if (_page == "Settings" && _settings != null) { a.Handled = true; _settings.FocusSearch(); }
+                    return;
+                }
+            }
+            if (mods != ModifierKeys.None) return;
+            if (key == Key.F1) { a.Handled = true; Shortcuts.ShowHelp(this); }
+            else if (key == Key.F9) { a.Handled = true; if (_capture.IsEnabled) ToggleCapture(); else Workspace.Say("The collector is not running: nothing can be captured."); }
+            else if (key == Key.M && !Shortcuts.Typing()) { a.Handled = true; AddMarker(); }
         }
 
         void ToggleCapture()

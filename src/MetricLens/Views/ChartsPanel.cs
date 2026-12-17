@@ -47,6 +47,9 @@ namespace MetricLens.Viewer
 
         ScrollViewer _scroll;
 
+        // "Reopen last comparison" on the empty page (set by the main window; LastCompare decides whether it shows).
+        public Action ReopenLast;
+
         void Build()
         {
             Children.Clear();
@@ -56,8 +59,16 @@ namespace MetricLens.Viewer
             {
                 var go = Ui.Button("Choose recordings", "The Recordings page lists everything the collector saved.");
                 go.Click += (s, a) => { if (_toRecordings != null) _toRecordings(); };
+                var head = new List<UIElement>();
+                if (ReopenLast != null && LastCompare.Available(_ws))
+                {
+                    var re = Ui.Primary(Ui.Button("Reopen last comparison", "Open the runs of the last comparison again, lined up as they were:\n" + LastCompare.Describe(_ws)));
+                    re.Click += (s, a) => ReopenLast();
+                    head.Add(re);
+                }
+                head.Add(go);
                 Children.Add(Ui.Card(Ui.Stack(
-                    Ui.Title("Nothing open yet", go),
+                    Ui.Title("Nothing open yet", head.ToArray()),
                     Ui.Note("Pick recordings on the Recordings page: double-click one, or select several (Ctrl+click) and press Compare. You can also drop log files on this window, press Open, or Live for what the collector records now."),
                     Ui.Note("MetricLens reads its own recordings, RogControl statistics recordings, HWiNFO CSV logs and CSV files whose first column is a time."),
                     Ui.Note("Comparing: each run lines up at its anchor (a capture at the benchmark start), so the same moment of every run sits at the same place. Point at a graph and every run's values show next to the cursor."))));
