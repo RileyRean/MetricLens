@@ -29,13 +29,23 @@ namespace MetricLens.Collector
         public const int MaxColumns = 256;
 
         int _time = -1, _frameTime = -1, _between = -1, _latency = -1, _columns;
+        double _timeScale = 1;
         public bool HasHeader { get; private set; }
         public bool IsV2 { get; private set; }
         public bool HasLatency { get { return _latency >= 0; } }
         public long BadLines;
 
-        static readonly string[] TimeNames = { "CPUStartTime", "TimeInSeconds", "CPUStartQPCTime", "CPUStartTimeInMs" };
+        // Time columns in the order they are preferred, and their unit (1: seconds, 0.001: milliseconds). Names are
+        // compared without case: PresentMon writes "msBetweenPresents" in some versions and "MsBetweenPresents" in others.
+        static readonly string[] TimeNames = { "CPUStartTime", "CPUStartTimeInSeconds", "TimeInSeconds", "CPUStartTimeInMs", "TimeInMs" };
+        static readonly double[] TimeScales = { 1, 1, 1, 0.001, 0.001 };
         static readonly string[] LatencyNames = { "DisplayLatency", "MsUntilDisplayed" };
+
+        static int Find(string[] names, string n)
+        {
+            for (int i = 0; i < names.Length; i++) if (string.Equals(names[i], n, StringComparison.OrdinalIgnoreCase)) return i;
+            return -1;
+        }
 
         // Returns true and fills frame when the line is a frame; the header line (the first line naming the frame time
         // column) sets the columns and returns false.
@@ -54,7 +64,7 @@ namespace MetricLens.Collector
             {
                 if (i < line.Length && line[i] != ',') continue;
                 var cell = line.Slice(start, i - start);
-                if (col == _time) frame.Time = Num(cell);
+                if (col == _time) frame.Time = Num(cell) * _timeScale;
                 else if (col == _frameTime) ft = Num(cell);
                 else if (col == _between) between = Num(cell);
                 if (col == _latency) frame.LatencyMs = Num(cell);
@@ -82,12 +92,12 @@ namespace MetricLens.Collector
             for (int i = 0; i < names.Length; i++)
             {
                 string n = names[i].Trim();
-                int t = Array.IndexOf(TimeNames, n);
+                int t = Find(TimeNames, n);
                 if (t >= 0 && t < timeRank) { timeRank = t; time = i; }
-                int l = Array.IndexOf(LatencyNames, n);
+                int l = Find(LatencyNames, n);
                 if (l >= 0 && l < latRank) { latRank = l; latency = i; }
-                if (n == "FrameTime") frameTime = i;
-                else if (n == "MsBetweenPresents") between = i;
+                if (string.Equals(n, "FrameTime", StringComparison.OrdinalIgnoreCase)) frameTime = i;
+                else if (string.Equals(n, "MsBetweenPresents", StringComparison.OrdinalIgnoreCase)) between = i;
             }
             if (frameTime < 0 && between < 0) return false;
             _time = time;
@@ -95,7 +105,8 @@ namespace MetricLens.Collector
             _between = between;
             _latency = latency;
             _columns = names.Length;
-            IsV2 = frameTime >= 0 || Array.IndexOf(names, "CPUStartTime") >= 0;
+            _timeScale = time >= 0 ? TimeScales[timeRank] : 1;
+            IsV2 = frameTime >= 0 || Find(names, "CPUStartTime") >= 0;
             HasHeader = true;
             return true;
         }

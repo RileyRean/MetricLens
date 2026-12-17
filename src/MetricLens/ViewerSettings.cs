@@ -37,11 +37,20 @@ namespace MetricLens.Viewer
         // No longer used: updates always come from UpdateRelease.DefaultRepo (kept so older viewer.json files still load).
         public string UpdateRepo { get; set; } = "";
 
+        // In-game overlay through RivaTuner Statistics Server (Settings, Overlay): on or off, and which values (RtssText keys).
+        public bool RtssOverlay { get; set; } = false;
+        public List<string> RtssValues { get; set; } = new List<string>(MetricLens.Rtss.RtssText.Default);
+        // Stress test page: the Cinebench program chosen last (checked again before every start), tool and length.
+        public string CinebenchPath { get; set; } = "";
+        public string StressTool { get; set; } = "y-cruncher";
+        public int StressMinutes { get; set; } = 10;
+
         public static ViewerSettings Load()
         {
             var s = Json.Read<ViewerSettings>(Paths.ViewerSettings) ?? Legacy() ?? new ViewerSettings();
             if (s.Selected == null) s.Selected = new List<string>();
             if (s.Collapsed == null) s.Collapsed = new List<string>();
+            if (s.RtssValues == null) s.RtssValues = new List<string>(MetricLens.Rtss.RtssText.Default);
             if (s.Colors == null) s.Colors = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             else s.Colors = new Dictionary<string, int>(s.Colors, StringComparer.OrdinalIgnoreCase);
             return s;

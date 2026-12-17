@@ -30,6 +30,7 @@ namespace MetricLens.Viewer
         readonly HomePage _home;
         readonly RecordingsPage _recordings;
         readonly SensorsPage _sensors;
+        readonly StressPage _stress;
         readonly Border _settingsHost = new Border();
         SettingsPage _settings;
         readonly FrameworkElement _compare;
@@ -48,9 +49,9 @@ namespace MetricLens.Viewer
         // Menu: group heading, then its items. The Collector and App items are sections of the settings page.
         static readonly string[][] Menu =
         {
-            new[] { "Analyze", "Home", "Compare", "Recordings", "Sensors" },
+            new[] { "Analyze", "Home", "Compare", "Recordings", "Sensors", "Stress test" },
             new[] { "Collector", "Collector", "Measuring", "Recorded sensors", "Benchmarks", "Storage" },
-            new[] { "App", "Startup", "Updates" }
+            new[] { "App", "Overlay", "Startup", "Updates" }
         };
 
         public MainWindow()
@@ -72,6 +73,10 @@ namespace MetricLens.Viewer
             _home = new HomePage(this);
             _recordings = new RecordingsPage(Workspace, () => ShowPage("Compare"));
             _sensors = new SensorsPage(Workspace);
+            _stress = new StressPage(Workspace);
+            // The RTSS overlay (Settings, Overlay) runs while MetricLens runs; it releases its slot when MetricLens closes.
+            RtssOverlay.Current = new RtssOverlay(Workspace.S);
+            Closed += (s, a) => { if (RtssOverlay.Current != null) { RtssOverlay.Current.Dispose(); RtssOverlay.Current = null; } };
 
             // ---------- Compare page: toolbar, run results, graphs | values ----------
             var open = Ui.Tool(Ui.GlyphOpen, "Open", "Open log files (Ctrl+O): MetricLens, RogControl, HWiNFO or CSV. You can also drop files on the window.");
@@ -113,7 +118,7 @@ namespace MetricLens.Viewer
 
             // The runs' results on top, then the graphs; both scroll, so the graphs get the whole height once scrolled to.
             var runsBar = new RunsBar(Workspace);
-            var chartsCol = new ScrollViewer { Content = Ui.Stack(runsBar, _charts), VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+            var chartsCol = new ScrollViewer { Content = Ui.Stack(runsBar, new FramesPanel(Workspace), _charts), VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
             var grid = new Grid();
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 420 });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(370), MinWidth = 260 });
@@ -132,7 +137,7 @@ namespace MetricLens.Viewer
 
             // ---------- pages ----------
             var pages = new Grid();
-            foreach (var p in new FrameworkElement[] { _home, _compare, _recordings, _sensors, _settingsHost }) pages.Children.Add(p);
+            foreach (var p in new FrameworkElement[] { _home, _compare, _recordings, _sensors, _stress, _settingsHost }) pages.Children.Add(p);
 
             // ---------- status bar ----------
             var hint = new TextBlock
@@ -322,6 +327,7 @@ namespace MetricLens.Viewer
                 _compare.Visibility = name == "Compare" ? Visibility.Visible : Visibility.Collapsed;
                 _recordings.Visibility = name == "Recordings" ? Visibility.Visible : Visibility.Collapsed;
                 _sensors.Visibility = name == "Sensors" ? Visibility.Visible : Visibility.Collapsed;
+                _stress.Visibility = name == "Stress test" ? Visibility.Visible : Visibility.Collapsed;
                 _settingsHost.Visibility = settings ? Visibility.Visible : Visibility.Collapsed;
                 if (settings)
                 {
@@ -434,6 +440,7 @@ namespace MetricLens.Viewer
             _collectorText.Text = capturing
                 ? "Capturing " + _state.CaptureName
                 : "Recording " + _state.Columns + " sensors every " + (_state.IntervalMs / 1000.0).ToString("0.##") + " s";
+            if (capturing && !string.IsNullOrEmpty(_state.Frames)) _collectorText.Text += "  ·  " + _state.Frames;
             if (_state.Message.Length > 0) _collectorText.Text += "  ·  " + _state.Message;
             _collectorText.ToolTip = _state.Message.Length > 0 ? _state.Message : null;
             _collectorText.Foreground = _state.Message.Length > 0 ? Ui.Warn : Ui.Text;
@@ -455,11 +462,32 @@ namespace MetricLens.Viewer
                 {
                     string name = InputDialog.Ask(this, "Start capture", "Name of this test (for the file name and the start marker):", "Manual test");
                     if (name == null) return;
-                    CollectorCommand.Send(CollectorCommand.CaptureStart, name);
+                    string process = AskFramesProcess();
+                    if (process == null) return;
+                    CollectorCommand.Send(CollectorCommand.CaptureStart, name, process);
                     Workspace.Say("Asked the collector to capture '" + name + "', with the last " + CollectorSettings.Load().PreRollSeconds + " s before now.");
                 }
             }
             catch (Exception ex) { Workspace.Say("The collector could not be asked: " + ex.Message); }
+        }
+
+        // With frame times on and PresentMon downloaded: the game whose frames to record ("" for none, null: cancelled).
+        string AskFramesProcess()
+        {
+            try
+            {
+                if (!CollectorSettings.Load().RecordFrames || !Directory.Exists(MetricLens.Tools.PinnedTool.PresentMon.Dir)) return "";
+            }
+            catch { return ""; }
+            while (true)
+            {
+                string p = InputDialog.Ask(this, "Frame times", "Program whose frame times to record, for example game.exe (leave empty for none):", "");
+                if (p == null) return null;
+                if (p.Length == 0) return "";
+                string safe = FrameCapture.SafeProcessName(p);
+                if (safe != null) return safe;
+                MessageBox.Show(this, "Enter only the program's file name, like game.exe (no folder, no * or quotes).", "Frame times", MessageBoxButton.OK, MessageBoxImage.Information);
+            }
         }
 
         void AddMarker()

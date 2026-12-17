@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
-using System.Runtime.InteropServices;
 using System.Threading;
 using MetricLens.Data;
 using MetricLens.Tools;
@@ -16,14 +15,22 @@ namespace MetricLens.Collector
     //
     // PresentMon runs as SYSTEM (the collector's rights), so only the pinned build is started (PinnedTool.PresentMon,
     // checked through handles that do not follow links right before each start, and held open without write sharing
-    // until it runs), by its full path, without a shell, with a fixed argument list. It starts ETW trace sessions, which
-    // outlive a killed process: every start uses the fixed session name with --stop_existing_session, Stop ends the
-    // session with --terminate_existing_session before it kills what is left of the process tree, the collector's start
-    // ends a session a crash left behind (CleanUp), and the process is in a job object that Windows kills when the
-    // collector goes away.
+    // until it runs), by its full path, without a shell, with a fixed argument list. It starts an ETW trace session, which
+    // outlives a killed process: each capture gets its own session name ("MetricLens_Frames_<collector pid>_<n>", so ending
+    // one never ends the next), Stop ends it with --terminate_existing_session before it kills what is left of the process
+    // tree, the collector's start ends every MetricLens_Frames_ session a crash left behind (EndLeftovers, through
+    // logman's list), and the process is in a job object that Windows kills when the collector goes away.
     public sealed class FrameCapture : IDisposable
     {
-        public const string SessionName = "MetricLens_Frames";
+        public const string SessionPrefix = "MetricLens_Frames_";
+        static int _sessions;
+        public string SessionName { get; private set; } = "";
+
+        // A new session name for this collector process.
+        public static string NewSessionName()
+        {
+            return SessionPrefix + Environment.ProcessId.ToString(CultureInfo.InvariantCulture) + "_" + Interlocked.Increment(ref _sessions).ToString(CultureInfo.InvariantCulture);
+        }
         // Frames kept in memory for the summary (about 4 MB per million frames).
         public const int MaxFrames = FrameLog.MaxFrames;
 
@@ -38,7 +45,7 @@ namespace MetricLens.Collector
         double _cumulative;
         bool _finished;
         Process _proc;
-        IntPtr _job;
+        ProcessJob _job;
         Thread _outThread, _errThread;
         public string FramesPath { get; private set; }
         public string Process { get; private set; }
@@ -68,8 +75,9 @@ namespace MetricLens.Collector
         }
 
         // The arguments for recording one process (by name, or by id when processId > 0) to standard output.
-        public static List<string> Arguments(string processName, int processId)
+        public static List<string> Arguments(string processName, int processId, string sessionName)
         {
+            if (!IsOurSession(sessionName)) throw new ArgumentException("Not a MetricLens session name: " + sessionName);
             var a = new List<string>();
             if (processId > 0) { a.Add("--process_id"); a.Add(processId.ToString(CultureInfo.InvariantCulture)); }
             else
@@ -81,14 +89,38 @@ namespace MetricLens.Collector
             a.Add("--output_stdout");
             a.Add("--no_console_stats");
             a.Add("--stop_existing_session");
-            a.Add("--session_name"); a.Add(SessionName);
+            a.Add("--session_name"); a.Add(sessionName);
             return a;
         }
 
         // Ends a session of ours that is still there (a crash, a killed PresentMon).
-        public static List<string> TerminateArguments()
+        public static List<string> TerminateArguments(string sessionName)
         {
-            return new List<string> { "--terminate_existing_session", "--session_name", SessionName };
+            if (!IsOurSession(sessionName)) throw new ArgumentException("Not a MetricLens session name: " + sessionName);
+            return new List<string> { "--terminate_existing_session", "--session_name", sessionName };
+        }
+
+        // MetricLens_Frames_ followed by digits and underscores only.
+        public static bool IsOurSession(string name)
+        {
+            if (name == null || !name.StartsWith(SessionPrefix, StringComparison.Ordinal) || name.Length == SessionPrefix.Length || name.Length > 64) return false;
+            for (int i = SessionPrefix.Length; i < name.Length; i++) if (!(name[i] >= '0' && name[i] <= '9') && name[i] != '_') return false;
+            return true;
+        }
+
+        // The MetricLens sessions in the output of "logman query -ets" (the session name is the first word of a line).
+        public static List<string> OurSessions(string logmanOutput)
+        {
+            var list = new List<string>();
+            foreach (var raw in (logmanOutput ?? "").Split('\n'))
+            {
+                string line = raw.Trim();
+                int sp = line.IndexOfAny(new[] { ' ', '\t' });
+                string first = sp < 0 ? line : line.Substring(0, sp);
+                if (IsOurSession(first) && !list.Contains(first)) list.Add(first);
+                if (list.Count >= 50) break;
+            }
+            return list;
         }
 
         // ---------- start and stop ----------
@@ -99,7 +131,8 @@ namespace MetricLens.Collector
             why = null;
             if (!OperatingSystem.IsWindows()) { why = "PresentMon runs only on Windows."; return null; }
             List<string> args;
-            try { args = Arguments(processName, 0); }
+            string session = NewSessionName();
+            try { args = Arguments(processName, 0, session); }
             catch (Exception ex) { why = ex.Message; return null; }
             var pin = PinnedTool.PresentMon;
             var held = new List<ToolFile>();
@@ -108,14 +141,14 @@ namespace MetricLens.Collector
             {
                 why = pin.VerifyAndHold(held);
                 if (why != null) return null;
-                fc = new FrameCapture(framesPath, offsetSeconds, flushSeconds) { Process = processName };
+                fc = new FrameCapture(framesPath, offsetSeconds, flushSeconds) { Process = processName, SessionName = session };
                 var psi = StartInfo(pin, args);
                 psi.RedirectStandardOutput = true;
                 psi.RedirectStandardError = true;
-                fc._job = KillOnCloseJob();
+                fc._job = ProcessJob.Create();
                 fc._proc = System.Diagnostics.Process.Start(psi);
                 if (fc._proc == null) { why = "PresentMon did not start."; fc.Dispose(); return null; }
-                if (fc._job != IntPtr.Zero && !AssignProcessToJobObject(fc._job, fc._proc.Handle)) Log.Warn("PresentMon not put in a job object (Windows error " + Marshal.GetLastWin32Error() + ").");
+                if (fc._job != null) fc._job.Add(fc._proc);
                 var proc = fc._proc;
                 fc._outThread = new Thread(() => fc.PumpSafe(proc.StandardOutput.BaseStream)) { IsBackground = true, Name = "PresentMon output" };
                 fc._errThread = new Thread(() => ReadErrors(proc.StandardError.BaseStream)) { IsBackground = true, Name = "PresentMon errors" };
@@ -145,8 +178,38 @@ namespace MetricLens.Collector
             return psi;
         }
 
-        // Ends our ETW session if one is left (at the collector's start and after each capture). Waits at most 5 s.
-        public static void CleanUp()
+        // At the collector's start: ends every MetricLens trace session the last run left (a crash of the collector or of
+        // Windows' service host). logman by its full System32 path.
+        public static void EndLeftovers()
+        {
+            if (!OperatingSystem.IsWindows() || !Directory.Exists(PinnedTool.PresentMon.Dir)) return;
+            try
+            {
+                var psi = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "logman.exe")) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+                psi.ArgumentList.Add("query");
+                psi.ArgumentList.Add("-ets");
+                string text;
+                using (var p = System.Diagnostics.Process.Start(psi))
+                {
+                    if (p == null) return;
+                    p.StandardError.BaseStream.CopyToAsync(Stream.Null);
+                    var buf = new char[256 * 1024];
+                    int n = 0, r;
+                    while (n < buf.Length && (r = p.StandardOutput.Read(buf, n, buf.Length - n)) > 0) n += r;
+                    text = new string(buf, 0, n);
+                    if (!p.WaitForExit(5000)) { try { p.Kill(true); } catch { } }
+                }
+                foreach (var name in OurSessions(text))
+                {
+                    Log.Info("Ending the frame time trace session " + name + " the last run left.");
+                    CleanUp(name);
+                }
+            }
+            catch (Exception ex) { Log.Warn("Left trace sessions not checked: " + ex.Message); }
+        }
+
+        // Ends one of our ETW sessions (after each capture, and leftovers). Waits at most 5 s.
+        public static void CleanUp(string sessionName)
         {
             if (!OperatingSystem.IsWindows()) return;
             var pin = PinnedTool.PresentMon;
@@ -156,7 +219,7 @@ namespace MetricLens.Collector
             {
                 string why = pin.VerifyAndHold(held);
                 if (why != null) { Log.Warn("PresentMon not run: " + why); return; }
-                var psi = StartInfo(pin, TerminateArguments());
+                var psi = StartInfo(pin, TerminateArguments(sessionName));
                 psi.RedirectStandardOutput = true;
                 psi.RedirectStandardError = true;
                 using (var p = System.Diagnostics.Process.Start(psi))
@@ -186,7 +249,7 @@ namespace MetricLens.Collector
                 {
                     if (!p.HasExited)
                     {
-                        CleanUp();
+                        CleanUp(SessionName);
                         if (!p.WaitForExit(3000)) { p.Kill(true); p.WaitForExit(2000); }
                     }
                 }
@@ -200,7 +263,7 @@ namespace MetricLens.Collector
             if (_outThread != null && !_outThread.Join(3000)) Log.Warn("PresentMon output reader did not end.");
             if (_errThread != null) _errThread.Join(1000);
             _outThread = _errThread = null;
-            if (_job != IntPtr.Zero) { CloseHandle(_job); _job = IntPtr.Zero; }
+            if (_job != null) { _job.Dispose(); _job = null; }
             lock (_sync)
             {
                 _finished = true;
@@ -296,65 +359,5 @@ namespace MetricLens.Collector
             m.Add(new KeyValuePair<string, string>("frames.source", "PresentMon " + PinnedTool.PresentMon.Version));
             return m;
         }
-
-        // ---------- job object (Windows) ----------
-
-        static IntPtr KillOnCloseJob()
-        {
-            try
-            {
-                IntPtr job = CreateJobObjectW(IntPtr.Zero, null);
-                if (job == IntPtr.Zero) return IntPtr.Zero;
-                var info = new ExtendedLimit();
-                info.Basic.LimitFlags = 0x2000; // JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
-                int size = Marshal.SizeOf(typeof(ExtendedLimit));
-                IntPtr p = Marshal.AllocHGlobal(size);
-                try
-                {
-                    Marshal.StructureToPtr(info, p, false);
-                    if (!SetInformationJobObject(job, 9, p, (uint)size)) { CloseHandle(job); return IntPtr.Zero; }
-                }
-                finally { Marshal.FreeHGlobal(p); }
-                return job;
-            }
-            catch { return IntPtr.Zero; }
-        }
-
-        [StructLayout(LayoutKind.Sequential)]
-        struct BasicLimit
-        {
-            public long PerProcessUserTimeLimit, PerJobUserTimeLimit;
-            public uint LimitFlags;
-            public UIntPtr MinimumWorkingSetSize, MaximumWorkingSetSize;
-            public uint ActiveProcessLimit;
-            public UIntPtr Affinity;
-            public uint PriorityClass, SchedulingClass;
-        }
-
-        [StructLayout(LayoutKind.Sequential)]
-        struct IoCounters
-        {
-            public ulong ReadOperationCount, WriteOperationCount, OtherOperationCount, ReadTransferCount, WriteTransferCount, OtherTransferCount;
-        }
-
-        [StructLayout(LayoutKind.Sequential)]
-        struct ExtendedLimit
-        {
-            public BasicLimit Basic;
-            public IoCounters Io;
-            public UIntPtr ProcessMemoryLimit, JobMemoryLimit, PeakProcessMemoryUsed, PeakJobMemoryUsed;
-        }
-
-        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-        static extern IntPtr CreateJobObjectW(IntPtr attributes, string name);
-
-        [DllImport("kernel32.dll", SetLastError = true)]
-        static extern bool SetInformationJobObject(IntPtr job, int infoClass, IntPtr info, uint length);
-
-        [DllImport("kernel32.dll", SetLastError = true)]
-        internal static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
-
-        [DllImport("kernel32.dll", SetLastError = true)]
-        internal static extern bool CloseHandle(IntPtr h);
     }
 }

@@ -138,7 +138,7 @@ namespace MetricLens.Collector
             WriteCatalog();
             WriteState(true);
             // A trace session a crash of the last run left behind (PresentMon's ETW session outlives its process).
-            if (OperatingSystem.IsWindows()) _frameStops.Add(System.Threading.Tasks.Task.Run(() => FrameCapture.CleanUp()));
+            if (OperatingSystem.IsWindows()) _frameStops.Add(System.Threading.Tasks.Task.Run(() => FrameCapture.EndLeftovers()));
             _lastScan = _lastCatalog = _lastPawnCheck = _lastState = _lastRotate = _now;
             _lastRetention = _lastCommands = DateTime.MinValue;
             Log.Info("Collector started: " + _cols.Count + " sensors every " + _s.IntervalMs + " ms to " + SessionPath);

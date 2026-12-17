@@ -16,7 +16,7 @@ namespace MetricLens.Viewer
     // and the difference to the first run for the others), and how it is lined up (the event that is time 0, a fine
     // shift in seconds) with a button to remove it. Labels sit once in a column on the left, so the numbers of all runs
     // line up in rows and fit next to each other even in a narrow window.
-    public sealed class RunsBar : StackPanel
+    public sealed partial class RunsBar : StackPanel
     {
         // Rows shown until "more" is opened, so the graphs do not move far down.
         const int ShownRows = 4;
@@ -141,6 +141,9 @@ namespace MetricLens.Viewer
                 more.Click += (s, a) => { _allRows = !_allRows; Fill(); };
                 Put(g, more, y, 0);
             }
+
+            // Frame rate rows (captures with frame times; RunsBar.Frames.cs).
+            AddFrameRows(g, next);
 
             // Lining up: the event that is time 0 and a fine shift.
             int align = next();

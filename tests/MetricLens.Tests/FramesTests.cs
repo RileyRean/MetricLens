@@ -129,6 +129,19 @@ namespace MetricLens.Tests
         }
 
         [Fact]
+        public void ReadsLowerCaseNamesAndTimeInMs()
+        {
+            // PresentMon's older column spelling, and a time column in milliseconds.
+            var csv = new PresentMonCsv();
+            var f = Parse(csv, "Application,ProcessID,SwapChainAddress,Runtime,SyncInterval,PresentFlags,Dropped,TimeInMs,msInPresentAPI,msBetweenPresents,msUntilDisplayed\n"
+                + "g.exe,1,0x0,DXGI,1,0,0,1500,0.1,7.5,9\n");
+            Assert.Single(f);
+            Assert.Equal(1.5, f[0].Time, 6);
+            Assert.Equal(7.5, f[0].FrameTimeMs, 6);
+            Assert.Equal(9, f[0].LatencyMs, 6);
+        }
+
+        [Fact]
         public void SkipsBadAndLongLines()
         {
             var csv = new PresentMonCsv();
@@ -196,12 +209,32 @@ namespace MetricLens.Tests
         [Fact]
         public void PresentMonArguments()
         {
-            Assert.Equal(new[] { "--process_name", "Cyberpunk2077.exe", "--output_stdout", "--no_console_stats", "--stop_existing_session", "--session_name", FrameCapture.SessionName },
-                FrameCapture.Arguments("Cyberpunk2077", 0));
-            Assert.Equal(new[] { "--process_id", "4242", "--output_stdout", "--no_console_stats", "--stop_existing_session", "--session_name", FrameCapture.SessionName },
-                FrameCapture.Arguments("", 4242));
-            Assert.Equal(new[] { "--terminate_existing_session", "--session_name", FrameCapture.SessionName }, FrameCapture.TerminateArguments());
-            Assert.Throws<ArgumentException>(() => FrameCapture.Arguments("a\" --output_file C:\\x", 0));
+            string sn = FrameCapture.NewSessionName();
+            Assert.StartsWith(FrameCapture.SessionPrefix, sn);
+            Assert.NotEqual(sn, FrameCapture.NewSessionName());
+            Assert.Equal(new[] { "--process_name", "Cyberpunk2077.exe", "--output_stdout", "--no_console_stats", "--stop_existing_session", "--session_name", sn },
+                FrameCapture.Arguments("Cyberpunk2077", 0, sn));
+            Assert.Equal(new[] { "--process_id", "4242", "--output_stdout", "--no_console_stats", "--stop_existing_session", "--session_name", sn },
+                FrameCapture.Arguments("", 4242, sn));
+            Assert.Equal(new[] { "--terminate_existing_session", "--session_name", sn }, FrameCapture.TerminateArguments(sn));
+            // Only our own sessions are ever ended.
+            Assert.Throws<ArgumentException>(() => FrameCapture.TerminateArguments("EventLog-System"));
+            Assert.Throws<ArgumentException>(() => FrameCapture.Arguments("game", 0, "MetricLens_Frames_1 --x"));
+            Assert.Throws<ArgumentException>(() => FrameCapture.Arguments("a\" --output_file C:\\x", 0, sn));
+        }
+
+        [Fact]
+        public void LeftSessionsAreFoundInLogmanOutput()
+        {
+            string text = "Data Collector Set                      Type                          Status\r\n"
+                + "-------------------------------------------------------------------------------\r\n"
+                + "Circular Kernel Context Logger          Trace                         Running\r\n"
+                + "MetricLens_Frames_1234_2                Trace                         Running\r\n"
+                + "MetricLens_Frames_x                     Trace                         Running\r\n"
+                + "MetricLens_Frames_99_1\tTrace Running\r\n"
+                + "PresentMon                              Trace                         Running\r\n";
+            Assert.Equal(new[] { "MetricLens_Frames_1234_2", "MetricLens_Frames_99_1" }, FrameCapture.OurSessions(text));
+            Assert.Empty(FrameCapture.OurSessions(null));
         }
 
         [Fact]

@@ -106,6 +106,15 @@ namespace MetricLens.Viewer
                 if (layout != null) layout.IsChecked = true; else { w.Workspace.S.Stacked = false; w.Workspace.FireRebuild(); }
                 await Task.Delay(1200);
                 Shot(w, outDir, "3-compare-overlay");
+                var hist = Layout(w, "Histogram");
+                if (hist != null)
+                {
+                    hist.IsChecked = true;
+                    await Task.Delay(600);
+                    Shot(w, outDir, "3b-compare-frames-histogram");
+                    var pct = Layout(w, "Percentiles");
+                    if (pct != null) pct.IsChecked = true;
+                }
                 var back = Layout(w, "Side by side");
                 if (back != null) back.IsChecked = true;
                 w.Workspace.S.Stacked = true;
@@ -120,6 +129,19 @@ namespace MetricLens.Viewer
                 w.ShowPage("Startup");
                 await Task.Delay(1200);
                 Shot(w, outDir, "5b-settings-startup");
+                w.ShowPage("Benchmarks");
+                await Task.Delay(1200);
+                Shot(w, outDir, "5c-settings-benchmarks-frames");
+                w.ShowPage("Overlay");
+                await Task.Delay(1200);
+                Shot(w, outDir, "5d-settings-overlay");
+
+                w.ShowPage("Stress test");
+                await Task.Delay(1200);
+                var stress = Find<StressPage>(w);
+                if (stress != null) stress.ShowForShot();
+                await Task.Delay(300);
+                Shot(w, outDir, "8-stress-test");
 
                 var setup = new SetupWindow(w) { ShowActivated = false };
                 setup.Show();
@@ -208,8 +230,9 @@ namespace MetricLens.Viewer
             var day = DateTime.Today.AddHours(20);
             string caps = Paths.CapturesIn(Paths.Root), sessions = Paths.SessionsIn(Paths.Root);
             var cols = Sensors.Select(x => x.ToSeries()).ToList();
-            string b = Capture(caps, day.AddMinutes(-1440 * 2), "Cinebench R23", "Cinebench", cols, 0, 0);
-            string a = Capture(caps, day.AddMinutes(-30), "Cinebench R23", "Cinebench", cols, -6, 250);
+            // The two compared runs have frame times (PresentMon): frame series, the side file and the summary lines.
+            string b = Capture(caps, day.AddMinutes(-1440 * 2), "Cinebench R23", "Cinebench", cols, 0, 0, 60);
+            string a = Capture(caps, day.AddMinutes(-30), "Cinebench R23", "Cinebench", cols, -6, 250, 68);
             Capture(caps, day.AddMinutes(-1440 * 3), "3DMark Time Spy", "3DMarkTimeSpy", cols, 2, 0);
             string session = Session(sessions, day.AddHours(-3), cols);
             // The catalog also has the memory's size sensors (not recorded), as LibreHardwareMonitor lists them.
@@ -239,8 +262,13 @@ namespace MetricLens.Viewer
         }
 
         // pre-roll 60 s idle, benchmark 600 s, post-roll 60 s, one sample a second.
-        static string Capture(string dir, DateTime start, string bench, string process, IList<SeriesInfo> cols, double tempShift, double clockShift)
+        static string Capture(string dir, DateTime start, string bench, string process, IList<SeriesInfo> cols, double tempShift, double clockShift, double fps = 0)
         {
+            var sensorCols = cols;
+            if (fps > 0) cols = cols.Concat(FrameSeries.All()).ToList();
+            var frameTimes = new List<float>();
+            var fr = new Random(7 + (int)fps);
+            FrameLogWriter frames = fps > 0 ? new FrameLogWriter(FrameLog.PathFor(Path.Combine(dir, start.ToString("yyyy-MM-dd HH-mm-ss") + " " + bench + ".csv")), 0) : null;
             string path = Path.Combine(dir, start.ToString("yyyy-MM-dd HH-mm-ss") + " " + bench + ".csv");
             var meta = new List<KeyValuePair<string, string>>
             {
@@ -264,7 +292,7 @@ namespace MetricLens.Viewer
                     double cpuTemp = run ? 48 + (inRun < 56 ? 50 * heat : 42 + 6 * Math.Exp(-(inRun - 56) / 20.0)) : (t >= 660 ? 48 + 42 * cool : 47);
                     cpuTemp += tempShift * (run ? 1 : 0.2);
                     double gpuLoad = run ? 18 : 1;
-                    for (int c = 0; c < cols.Count; c++)
+                    for (int c = 0; c < sensorCols.Count; c++)
                     {
                         var s = Sensors[c];
                         double n = r.NextDouble() - 0.5, v;
@@ -287,7 +315,33 @@ namespace MetricLens.Viewer
                         }
                         row[c] = (float)v;
                     }
+                    if (frames != null)
+                    {
+                        // Frames of this second: around the target rate, with a few hitches while the run heats up.
+                        int n = 0;
+                        double sum = 0, max = 0, lat = 0;
+                        for (double ms = 0; ms < 1000;)
+                        {
+                            double ft = 1000.0 / fps * (0.9 + 0.2 * fr.NextDouble());
+                            if (fr.NextDouble() < 0.004) ft *= 3.5;
+                            frames.Add(t + ms / 1000.0, ft, ft * 1.6);
+                            frameTimes.Add((float)ft);
+                            ms += ft; sum += ft; n++; lat += ft * 1.6;
+                            if (ft > max) max = ft;
+                        }
+                        int c0 = sensorCols.Count;
+                        row[c0] = (float)(1000.0 * n / sum);
+                        row[c0 + 1] = (float)(sum / n);
+                        row[c0 + 2] = (float)max;
+                        row[c0 + 3] = (float)(lat / n);
+                    }
                     w.Write(start.AddSeconds(t), row);
+                }
+                if (frames != null)
+                {
+                    frames.Dispose();
+                    var st = FrameStats.Of(frameTimes);
+                    foreach (var kv in FrameCapture.SummaryMeta(st, 1.6 * st.AvgMs)) w.Meta(kv.Key, kv.Value);
                 }
             }
             File.SetLastWriteTime(path, start.AddSeconds(720));
