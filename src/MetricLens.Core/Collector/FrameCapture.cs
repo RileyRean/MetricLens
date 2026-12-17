@@ -43,7 +43,7 @@ namespace MetricLens.Collector
         FrameLogWriter _log;
         readonly double _offset;
         double _cumulative;
-        bool _finished;
+        bool _finished, _sealed;
         Process _proc;
         ProcessJob _job;
         Thread _outThread, _errThread;
@@ -300,8 +300,22 @@ namespace MetricLens.Collector
             if (split.TooLong > 0) Log.Warn("PresentMon: " + split.TooLong + " lines longer than " + PresentMonCsv.MaxLine + " bytes skipped.");
         }
 
+        // Takes no more frames: called when the capture closes, right before its summary is written, so the summary in
+        // the recording and the side file hold the same frames (PresentMon is stopped afterwards on a worker and may still
+        // print a few; they are read and dropped). Commits what the side file has so far.
+        public void Seal()
+        {
+            lock (_sync)
+            {
+                _sealed = true;
+                try { if (_log != null) _log.Commit(); }
+                catch (Exception ex) { Log.Warn("Frame times not written: " + ex.Message); try { _log.Dispose(); } catch { } _log = null; }
+            }
+        }
+
         void OnLine(ReadOnlySpan<byte> line)
         {
+            if (_sealed) return;
             PresentMonFrame f;
             if (!_csv.Line(line, out f)) return;
             Acc.Add(f.FrameTimeMs, f.LatencyMs);

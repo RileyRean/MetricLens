@@ -42,12 +42,28 @@ namespace MetricLens.Viewer
         {
             public string Path, Letter;
             public double[] Dash;
+            // The summary the collector wrote into the recording when the capture closed ("# frames.avg_fps,..."): shown
+            // in place of the numbers worked out from the side file, so this legend and the compare header (RunsBar)
+            // always agree.
+            public Dictionary<string, string> Meta;
+        }
+
+        // A summary value of the recording, else the one from the side file.
+        static double Summary(Item it, string key, double fromFile)
+        {
+            string v;
+            double d;
+            return it.Meta != null && it.Meta.TryGetValue(key, out v) && double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out d) && !double.IsNaN(d) && !double.IsInfinity(d) ? d : fromFile;
         }
 
         async void Load()
         {
             int id = ++_loadId;
-            var items = _ws.Runs.Select(r => new Item { Path = r.Rec.Path ?? "", Letter = r.Letter, Dash = r.Dash }).Where(x => x.Path.Length > 0).ToList();
+            var items = _ws.Runs.Select(r => new Item
+            {
+                Path = r.Rec.Path ?? "", Letter = r.Letter, Dash = r.Dash,
+                Meta = r.Rec.Meta.Where(kv => kv.Key.StartsWith("frames.", StringComparison.OrdinalIgnoreCase)).ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase)
+            }).Where(x => x.Path.Length > 0).ToList();
             if (items.Count == 0) { Visibility = Visibility.Collapsed; return; }
             List<Tuple<Item, FrameStats>> found;
             try { found = await Task.Run(() => Read(items)); }
@@ -96,8 +112,9 @@ namespace MetricLens.Viewer
             row.Children.Add(Fmt.Tabular(new TextBlock
             {
                 Foreground = Ui.Muted, FontSize = 12, VerticalAlignment = VerticalAlignment.Center,
-                Text = st.AvgFps.ToString("0.0", c) + " FPS average  ·  1% low " + st.Low1.ToString("0.0", c) + "  ·  0.1% low " + st.Low01.ToString("0.0", c)
-                    + "  ·  P50 " + st.Percentile(50).ToString("0.0", c) + " ms  ·  P99 " + st.Percentile(99).ToString("0.0", c) + " ms  ·  " + st.Count.ToString("N0", c) + " frames"
+                Text = Summary(it, "frames.avg_fps", st.AvgFps).ToString("0.0", c) + " FPS average  ·  1% low " + Summary(it, "frames.low1", st.Low1).ToString("0.0", c)
+                    + "  ·  0.1% low " + Summary(it, "frames.low01", st.Low01).ToString("0.0", c)
+                    + "  ·  P50 " + st.Percentile(50).ToString("0.0", c) + " ms  ·  P99 " + st.Percentile(99).ToString("0.0", c) + " ms  ·  " + Summary(it, "frames.count", st.Count).ToString("N0", c) + " frames"
             }));
             return row;
         }

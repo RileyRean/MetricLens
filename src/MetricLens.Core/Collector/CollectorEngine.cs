@@ -761,9 +761,11 @@ namespace MetricLens.Collector
             c.RunningSince = null;
             if (c.Frames != null)
             {
-                // The summary of the frames so far; PresentMon is stopped on a worker (it takes a moment).
+                // The summary of the frames so far; PresentMon is stopped on a worker (it takes a moment). Sealed first, so
+                // frames that arrive meanwhile go neither into the side file nor anywhere else.
                 try
                 {
+                    c.Frames.Seal();
                     var st = c.Frames.Stats();
                     foreach (var kv in FrameCapture.SummaryMeta(st, c.Frames.LatencyAvg)) c.W.Meta(kv.Key, kv.Value);
                     if (st.Ok) Log.Info("Frame times of " + c.Frames.Process + ": " + st.Count + " frames, " + st.AvgFps.ToString("0.#") + " FPS average, 1% low " + st.Low1.ToString("0.#") + ", 0.1% low " + st.Low01.ToString("0.#"));

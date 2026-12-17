@@ -9,7 +9,8 @@ namespace MetricLens.Viewer
 {
     // The frame rate rows of the compare header: average FPS, 1% low, 0.1% low and display latency of each run, from the
     // summary lines the collector writes when a capture with frame times ends ("# frames.avg_fps,..."), with the
-    // difference to the first run. Shown only when a run has them. See FrameStats for the definitions.
+    // difference to the first run. Shown only when a run has them. See FrameStats for the definitions. The frame times
+    // panel (FramesPanel) shows these same summary values when a run has them.
     public sealed partial class RunsBar
     {
         static readonly string[][] FrameRows =

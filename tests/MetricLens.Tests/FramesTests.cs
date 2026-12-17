@@ -590,6 +590,24 @@ namespace MetricLens.Tests
         }
 
         [Fact]
+        public void NoFramesAfterTheCaptureClosed()
+        {
+            string rec = Path.Combine(_dir, "sealed.csv");
+            var fc = new FrameCapture(FrameLog.PathFor(rec), 0, 0) { };
+            Func<int, string> csv = n => "Application,ProcessID,CPUStartTime,MsBetweenPresents,FrameTime,DisplayLatency\n"
+                + string.Concat(Enumerable.Range(0, n).Select(k => "game.exe,1," + (k * 0.01).ToString(System.Globalization.CultureInfo.InvariantCulture) + ",10,10,15\n"));
+            fc.Pump(new MemoryStream(Encoding.ASCII.GetBytes(csv(100))));
+            // The capture closes: its summary is made; PresentMon is stopped afterwards and still prints frames meanwhile.
+            fc.Seal();
+            var st = fc.Stats();
+            fc.Pump(new MemoryStream(Encoding.ASCII.GetBytes(csv(50))));
+            fc.Stop();
+            Assert.Equal(100, st.Count);
+            Assert.Equal(100, fc.Stats().Count);
+            Assert.Equal(100, FrameLog.Read(rec).Count);
+        }
+
+        [Fact]
         public void CaptureGetsFrameSeriesSideFileAndSummary()
         {
             var s = new CollectorSettings { PreRollSeconds = 2, PostRollSeconds = 1, MinBenchmarkSeconds = 0, FlushToDiskSeconds = 0 };
