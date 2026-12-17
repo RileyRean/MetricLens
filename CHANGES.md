@@ -57,7 +57,7 @@ What changed in each version, newest first. The text of a version can be copied 
 - **Outliers** are marked (with three runs or more: a benchmark average of CPU or GPU temperature, power or clock, or the score, more than 5 % from the median; the threshold can be changed) and left out of the average until ticked.
 - **Stability**: worst run over best run in percent, as in 3DMark's stress test (97 % passes): of the score, the average FPS, or the average CPU and GPU clock.
 - The average opens on Compare as "Average of N runs" and can be saved into the kept folder as a recording of its own. Saved averages do not count as runs in History, **Compare with previous run** or automatic scores.
-- **Report…** (Compare toolbar): the open runs side by side with the sensors you tick: names, labels, dates, benchmark, score, average and peak, and a small graph of each sensor. Saved as a PNG picture or as one HTML file that opens in any browser (no scripts, nothing loaded from elsewhere).
+- **Report…** (Compare toolbar): the open runs side by side with the sensors you tick: names, labels, dates, benchmark, score, average and peak, and a small graph of each sensor. Saved as a PNG picture, as one HTML file that opens in any browser (no scripts, nothing loaded from elsewhere), or as a CSV file of its numbers (one column per run) for a spreadsheet. These files are how results are shared: MetricLens uploads nothing.
 - **Reopen last comparison** on Home and on the empty Compare page brings back the runs of the last comparison, lined up as they were.
 
 ### Analysis in Compare

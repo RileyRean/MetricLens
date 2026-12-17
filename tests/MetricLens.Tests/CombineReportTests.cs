@@ -214,6 +214,26 @@ namespace MetricLens.Tests
         }
 
         [Fact]
+        public void ReportCsvHasOneColumnPerRunAndNoFormulas()
+        {
+            var a = Run(5, 60, 1, x => 70, name: "a");
+            var b = Run(8, 60, 1, x => 72, name: "b");
+            var m = Report.Build(new[]
+            {
+                new ReportRunInput { Rec = a, Letter = "A", Label = "=HYPERLINK(\"x\")", Score = 1234.5, ScoreUnit = "pts" },
+                new ReportRunInput { Rec = b, Letter = "B" }
+            }, new[] { Temp }, double.NaN, double.NaN, id => null);
+            string csv = Report.Csv(m);
+            var lines = csv.Split(new[] { "\r\n" }, StringSplitOptions.RemoveEmptyEntries);
+            // The label starts after the letter, so it is no formula; a cell that would be one gets a '.
+            Assert.StartsWith(",A · =HYPERLINK", lines[0].Replace("\"", ""));
+            Assert.Contains(lines, l => l.StartsWith("Score,1234.5 pts,"));
+            Assert.Contains(lines, l => l.Contains(" avg,70,72"));
+            Assert.Contains(lines, l => l.Contains(" peak,70,72"));
+            Assert.DoesNotContain(lines, l => l.StartsWith("="));
+        }
+
+        [Fact]
         public void ReportHtmlIsSelfContained()
         {
             var a = Run(5, 60, 1, x => 70 + x / 10, name: "a");

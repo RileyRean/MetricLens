@@ -242,6 +242,30 @@ namespace MetricLens.Data
             return sign + (t.TotalHours >= 1 ? ((int)t.TotalHours) + ":" + t.ToString("mm\\:ss") : ((int)t.TotalMinutes) + ":" + t.ToString("ss"));
         }
 
+        // The report's numbers as a table (one column per run, one row per value) for CSV: plain numbers in the invariant
+        // culture so any spreadsheet reads them, no graphs. Text goes through ResultTable's CSV guard against formulas.
+        public static ResultTable Table(ReportModel m)
+        {
+            var inv = CultureInfo.InvariantCulture;
+            var t = new ResultTable(new[] { "" }.Concat(m.Runs.Select(r => r.Label.Length > 0 ? r.Letter + " · " + r.Label : r.Letter + " · " + r.Name)).ToArray()) { Title = m.Title };
+            Func<Func<ReportRun, string>, string, string[]> row = (f, name) => new[] { name }.Concat(m.Runs.Select(f)).ToArray();
+            Func<double, string> num = v => double.IsNaN(v) || double.IsInfinity(v) ? "" : Math.Round(v, 3).ToString("0.###", inv);
+            t.Rows.Add(row(r => r.Benchmark, "Benchmark"));
+            t.Rows.Add(row(r => r.Date.ToString("yyyy-MM-dd HH:mm", inv), "Date"));
+            t.Rows.Add(row(r => num(r.HasBenchmark ? r.BenchSeconds : r.Seconds), "Length (s)"));
+            if (m.Runs.Any(r => r.Score.HasValue))
+                t.Rows.Add(row(r => r.Score.HasValue ? num(r.Score.Value) + (r.ScoreUnit.Length > 0 ? " " + r.ScoreUnit : "") : "", "Score"));
+            foreach (var mt in m.Metrics)
+            {
+                string name = mt.Label + (mt.Unit.Length > 0 ? " [" + mt.Unit + "]" : "");
+                t.Rows.Add(new[] { name + " avg" }.Concat(m.Runs.Select((r, i) => i < mt.Avg.Length ? num(mt.Avg[i]) : "")).ToArray());
+                t.Rows.Add(new[] { name + " peak" }.Concat(m.Runs.Select((r, i) => i < mt.Peak.Length ? num(mt.Peak[i]) : "")).ToArray());
+            }
+            return t;
+        }
+
+        public static string Csv(ReportModel m) { return Table(m).ToCsv(); }
+
         public static string Html(ReportModel m)
         {
             var h = new StringBuilder(64 * 1024);

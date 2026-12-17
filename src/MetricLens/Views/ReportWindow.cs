@@ -79,12 +79,14 @@ namespace MetricLens.Viewer
 
             var png = Ui.Primary(Ui.Button(Loc.T("Save PNG…"), Loc.T("Save the report below as a picture.")));
             var html = Ui.Button(Loc.T("Save HTML…"), Loc.T("Save the report as one HTML file that opens in any browser: no scripts, nothing loaded from elsewhere."));
+            var csv = Ui.Button(Loc.T("Save CSV…"), Loc.T("Save the report's numbers (one column per run) as a CSV file for a spreadsheet."));
             var close = Ui.Button(Loc.T("Close"));
             png.Click += (s, a) => SavePng();
             html.Click += (s, a) => SaveHtml();
+            csv.Click += (s, a) => SaveCsv();
             close.Click += (s, a) => Close();
             var bar = new DockPanel { Margin = new Thickness(18, 8, 18, 10) };
-            var buttons = Ui.Buttons(png, html, close);
+            var buttons = Ui.Buttons(png, html, csv, close);
             buttons.Margin = new Thickness(0);
             DockPanel.SetDock(buttons, Dock.Right);
             bar.Children.Add(buttons);
@@ -331,6 +333,20 @@ namespace MetricLens.Viewer
             try
             {
                 File.WriteAllText(dlg.FileName, Report.Html(_model), new UTF8Encoding(false));
+                _status.Text = Loc.F("Saved {0}.", System.IO.Path.GetFileName(dlg.FileName));
+            }
+            catch (Exception ex) { _status.Text = Loc.F("Not saved: {0}", ex.Message); }
+        }
+
+        void SaveCsv()
+        {
+            if (_model == null) return;
+            var dlg = new SaveFileDialog { Filter = Loc.T("CSV file (*.csv)|*.csv"), FileName = FileStem() + ".csv" };
+            if (dlg.ShowDialog(this) != true) return;
+            try
+            {
+                // With a BOM, so Excel reads the degree sign and other text as UTF-8.
+                File.WriteAllText(dlg.FileName, Report.Csv(_model), new UTF8Encoding(true));
                 _status.Text = Loc.F("Saved {0}.", System.IO.Path.GetFileName(dlg.FileName));
             }
             catch (Exception ex) { _status.Text = Loc.F("Not saved: {0}", ex.Message); }
