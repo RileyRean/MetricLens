@@ -59,6 +59,9 @@ namespace MetricLens.Viewer
         // Writes the side file (or deletes it when empty) and tells the pages. Throws when it cannot be written.
         public static void Save(Workspace ws, string recordingPath, RunMeta meta)
         {
+            // Only in recordings folders the elevated viewer may write in (Library.SideFilesProblem, rule 10).
+            string why = Library.SideFilesProblem(CollectorSettings.Load(), recordingPath);
+            if (why != null) throw new InvalidOperationException(why);
             RunMeta.Save(recordingPath, meta);
             Forget(recordingPath);
             Load(recordingPath);
@@ -82,6 +85,8 @@ namespace MetricLens.Viewer
             lock (Tried) if (!Tried.Add(key)) return null;
             try
             {
+                // Written only where the viewer may write side files; elsewhere the notes are shown as they are.
+                if (!Writable(it.Folder)) return null;
                 var m = Load(it.Path);
                 if (m.Score.HasValue) return null;
                 var s = ScoreImport.Auto(it, m, ScoreImport.ThreeDMarkFolders());
@@ -94,6 +99,23 @@ namespace MetricLens.Viewer
                 return Load(it.Path);
             }
             catch (Exception ex) { Log.Warn("Automatic score for " + it.Path + ": " + ex.Message); return null; }
+        }
+
+        // Library.WritableBase per recordings folder, looked up again after 30 s (AutoImport runs for every card, and the
+        // check opens the folders on Windows). Worker thread.
+        static readonly Dictionary<string, Tuple<bool, DateTime>> Bases = new Dictionary<string, Tuple<bool, DateTime>>(StringComparer.OrdinalIgnoreCase);
+
+        static bool Writable(string baseDir)
+        {
+            if (string.IsNullOrEmpty(baseDir)) return false;
+            lock (Bases)
+            {
+                Tuple<bool, DateTime> t;
+                if (Bases.TryGetValue(baseDir, out t) && (DateTime.UtcNow - t.Item2).TotalSeconds < 30) return t.Item1;
+            }
+            bool ok = Library.WritableBase(baseDir);
+            lock (Bases) Bases[baseDir] = Tuple.Create(ok, DateTime.UtcNow);
+            return ok;
         }
 
         // Tells the pages about notes changed on a worker (AutoImport); call on the UI thread.

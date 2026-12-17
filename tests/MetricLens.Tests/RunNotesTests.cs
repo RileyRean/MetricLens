@@ -166,6 +166,85 @@ namespace MetricLens.Tests
             Assert.False(Library.InRecordingsFolder(s, ""));
         }
 
+        [Fact]
+        public void NewKeptPathIsUniqueAndSafe()
+        {
+            Directory.CreateDirectory(_rec);
+            string p1 = Library.NewKeptPath(_rec, "Average of 3 runs: Cinebench?", out string e1);
+            Assert.NotNull(p1);
+            Assert.Equal(Paths.KeptIn(_rec), Path.GetDirectoryName(p1));
+            File.WriteAllText(p1, "x");
+            string p2 = Library.NewKeptPath(_rec, "Average of 3 runs: Cinebench?", out string e2);
+            Assert.NotEqual(p1, p2);
+            Assert.EndsWith(" (2).csv", p2);
+        }
+
+        // ---------- side files only where the viewer may write ----------
+
+        [Fact]
+        public void SideFilesOnlyInWritableRecordingsFolders()
+        {
+            var s = new CollectorSettings();
+            Assert.True(Library.WritableBase(Paths.Root));
+            Assert.Null(Library.SideFilesProblem(s, Path.Combine(Paths.CapturesIn(Paths.Root), "x.csv")));
+            // A folder that does not exist, or whose captures\ is a link, is not one the viewer writes in.
+            Assert.False(Library.WritableBase(Path.Combine(_rec, "missing")));
+            Assert.Null(Library.NewKeptPath(Path.Combine(_rec, "missing"), "x", out string e0));
+            Assert.NotEmpty(e0);
+            if (OperatingSystem.IsWindows()) return; // links need rights on Windows
+            string elsewhere = Path.Combine(_rec, "elsewhere");
+            string chosen = Path.Combine(_rec, "chosen");
+            Directory.CreateDirectory(elsewhere);
+            Directory.CreateDirectory(chosen);
+            Directory.CreateSymbolicLink(Paths.CapturesIn(chosen), elsewhere);
+            Assert.False(Library.WritableBase(chosen));
+            Assert.Null(Library.NewKeptPath(chosen, "x", out string e1));
+            Assert.Contains("link", e1);
+            string cap = Write(elsewhere, "2026-12-14 12-00-00 Time Spy", "capture", "Time Spy");
+            string viaLink = Path.Combine(Paths.CapturesIn(chosen), Path.GetFileName(cap));
+            File.WriteAllText(RunMeta.PathFor(cap), "{\"Label\":\"x\"}");
+            Assert.Equal(0, Library.DeleteSideFiles(viaLink));
+            Assert.True(File.Exists(RunMeta.PathFor(cap)));
+            Assert.Equal(0, Library.MoveSideFiles(viaLink, Path.Combine(Paths.KeptIn(Paths.Root), "y.csv")));
+            Assert.True(File.Exists(RunMeta.PathFor(cap)));
+            // Listed folders: the chosen one with a link is not even listed (Library.Add skips a linked subfolder).
+            s.RecordingsFolder = chosen;
+            Assert.False(Library.InRecordingsFolder(s, viaLink));
+            Assert.DoesNotContain(Library.List(s, ""), x => x.Path.StartsWith(chosen, StringComparison.Ordinal));
+        }
+
+        [Fact]
+        public void RunMetaSaveRefusesLinksAndReplacesAStaleTempFile()
+        {
+            string cap = Write(Paths.CapturesIn(Paths.Root), "2026-12-14 12-00-00 Time Spy", "capture", "Time Spy");
+            string p = RunMeta.PathFor(cap);
+            // A plain temporary file left by a crash is replaced.
+            File.WriteAllText(p + ".tmp", "stale");
+            RunMeta.Save(cap, new RunMeta { Label = "A" });
+            Assert.Equal("A", RunMeta.Load(cap).Label);
+            Assert.False(File.Exists(p + ".tmp"));
+            // Empty: the side file is deleted.
+            RunMeta.Save(cap, new RunMeta());
+            Assert.False(File.Exists(p));
+            if (OperatingSystem.IsWindows()) return; // links need rights on Windows
+            string victim = Path.Combine(_dir, "victim.txt");
+            File.WriteAllText(victim, "keep me");
+            File.CreateSymbolicLink(p, victim);
+            Assert.ThrowsAny<IOException>(() => RunMeta.Save(cap, new RunMeta { Label = "B" }));
+            Assert.ThrowsAny<IOException>(() => RunMeta.Save(cap, new RunMeta()));
+            File.Delete(p);
+            File.CreateSymbolicLink(p + ".tmp", victim);
+            Assert.ThrowsAny<IOException>(() => RunMeta.Save(cap, new RunMeta { Label = "B" }));
+            Assert.Equal("keep me", File.ReadAllText(victim));
+            // A side file that is a link is neither deleted nor moved by Library's helpers.
+            File.Delete(p + ".tmp");
+            File.CreateSymbolicLink(p, victim);
+            Assert.Equal(0, Library.DeleteSideFiles(cap));
+            Assert.Equal(0, Library.MoveSideFiles(cap, Path.Combine(Paths.KeptIn(Paths.Root), "z.csv")));
+            Assert.Equal("keep me", File.ReadAllText(victim));
+            Assert.True(File.Exists(victim));
+        }
+
         // ---------- 3DMark ----------
 
         const string ResultXml = @"<?xml version=""1.0"" encoding=""UTF-8"" standalone=""no""?>
@@ -308,18 +387,26 @@ namespace MetricLens.Tests
             Assert.Null(ScoreImport.ParseCinebenchText("no score here CB x"));
             Assert.Null(ScoreImport.ParseCinebenchText(""));
 
-            string cap = Write(Paths.CapturesIn(Paths.Root), "2026-12-14 12-00-00 Game", "capture", "Game");
+            Directory.CreateDirectory(Paths.CapturesIn(Paths.Root));
+            string cap = Path.Combine(Paths.CapturesIn(Paths.Root), "2026-12-14 12-00-00 Game.csv");
+            var cols = new List<SeriesInfo> { new SeriesInfo { Id = "/cpu/0/temperature/0", Name = "Package", Hardware = "CPU", Type = "Temperature", Unit = "°C" } };
+            var w = new RecordingWriter(cap, "capture", cols, new List<KeyValuePair<string, string>> { new KeyValuePair<string, string>("benchmark", "Game") }, 0);
+            w.Write(new DateTime(2026, 12, 14, 12, 0, 0), new[] { 50f });
             Assert.True(double.IsNaN(ScoreImport.FramesAvgFps(cap)));
-            File.WriteAllText(cap + Library.FramesSuffix, "sep=,\n# frames.avg_fps,143.5\nt,ms\n0,7\n");
-            Assert.Equal(143.5, ScoreImport.FramesAvgFps(cap));
+            // A real frames side file (FrameLog's format) holds no summary: it does not count.
+            using (var fw = new FrameLogWriter(FrameLog.PathFor(cap), 0)) { fw.Add(0, 7, double.NaN); fw.Commit(); }
+            Assert.True(double.IsNaN(ScoreImport.FramesAvgFps(cap)));
+            // The summary is written at the end of the recording when the capture closes (FrameCapture.SummaryMeta).
+            var frames = Enumerable.Repeat(1000f / 143.5f, 200).ToArray();
+            foreach (var kv in FrameCapture.SummaryMeta(FrameStats.Of(frames), double.NaN)) w.Meta(kv.Key, kv.Value);
+            w.Close("");
+            w.Dispose();
+            Assert.Equal(143.5, ScoreImport.FramesAvgFps(cap), 1);
             var it = new LibraryItem { Path = cap, Kind = "capture", Benchmark = "Game" };
             var auto = ScoreImport.Auto(it, null, new string[0]);
             Assert.Equal("presentmon", auto.Source);
             Assert.Equal("FPS", auto.Unit);
-            // Or written at the end of the recording itself.
-            File.Delete(cap + Library.FramesSuffix);
-            File.AppendAllText(cap, "# frames.avg_fps,60\n");
-            Assert.Equal(60, ScoreImport.FramesAvgFps(cap));
+            Assert.Equal(143.5, auto.Score, 1);
         }
 
         // ---------- score per watt and history ----------

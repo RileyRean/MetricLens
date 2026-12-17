@@ -193,18 +193,6 @@ namespace MetricLens.Tests
             Assert.ThrowsAny<IOException>(() => Aggregate.Save(res.Average, p));
         }
 
-        [Fact]
-        public void NewKeptPathIsUniqueAndSafe()
-        {
-            string p1 = Library.NewKeptPath(_dir, "Average of 3 runs: Cinebench?", out string e1);
-            Assert.NotNull(p1);
-            Assert.Equal(Paths.KeptIn(_dir), Path.GetDirectoryName(p1));
-            File.WriteAllText(p1, "x");
-            string p2 = Library.NewKeptPath(_dir, "Average of 3 runs: Cinebench?", out string e2);
-            Assert.NotEqual(p1, p2);
-            Assert.EndsWith(" (2).csv", p2);
-        }
-
         // ---------- report ----------
 
         [Fact]

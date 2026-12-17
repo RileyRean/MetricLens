@@ -840,7 +840,7 @@ namespace MetricLens.Collector
             _frameStops.Add(System.Threading.Tasks.Task.Run(() =>
             {
                 fc.Stop();
-                if (deleteFor != null) FrameLog.Delete(deleteFor);
+                if (deleteFor != null) Library.DeleteSideFiles(deleteFor);
             }));
         }
 

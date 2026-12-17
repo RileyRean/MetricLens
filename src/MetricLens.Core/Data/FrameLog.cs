@@ -14,7 +14,8 @@ namespace MetricLens.Data
     // The collector writes it while the capture runs (append only, handed to Windows after every batch, forced to the
     // disk every few seconds; a line without its line break at the end was cut by a crash and is not read). Recordings are
     // never rewritten, so this lives beside the capture like RunMeta's notes; Library's Keep, Unkeep, Rename and MoveAll
-    // move it with its recording, and Retention and the viewer's Delete delete it with its recording (Follow, Delete).
+    // move it with its recording, and Retention and the viewer's Delete delete it with its recording (Library.MoveSideFiles,
+    // Library.DeleteSideFiles: the only way side files are moved or deleted).
     public static class FrameLog
     {
         public const string Suffix = ".frames.csv";
@@ -27,38 +28,9 @@ namespace MetricLens.Data
 
         public static string PathFor(string recordingPath) { return recordingPath + Suffix; }
 
-        // Whether a file name is a frames side file (never listed, moved or cleaned up as a recording of its own).
-        public static bool IsSideFile(string fileName)
-        {
-            return fileName != null && fileName.EndsWith(".csv" + Suffix, StringComparison.OrdinalIgnoreCase);
-        }
-
         public static bool Exists(string recordingPath)
         {
             try { return !string.IsNullOrEmpty(recordingPath) && File.Exists(PathFor(recordingPath)); } catch { return false; }
-        }
-
-        // Moves the side file along when its recording moved (Keep, Unkeep, Rename, MoveAll). Never throws.
-        public static void Follow(string oldRecordingPath, string newRecordingPath)
-        {
-            try
-            {
-                string from = PathFor(oldRecordingPath), to = PathFor(newRecordingPath);
-                if (string.Equals(from, to, StringComparison.OrdinalIgnoreCase)) return;
-                if (File.Exists(from) && Paths.IsPlainFile(from)) File.Move(from, to, true);
-            }
-            catch (Exception ex) { Log.Warn("Frame times not moved with " + oldRecordingPath + ": " + ex.Message); }
-        }
-
-        // Deletes the side file of a deleted recording. Never throws.
-        public static void Delete(string recordingPath)
-        {
-            try
-            {
-                string p = PathFor(recordingPath);
-                if (File.Exists(p) && Paths.IsPlainFile(p)) File.Delete(p);
-            }
-            catch (Exception ex) { Log.Warn("Frame times not deleted for " + recordingPath + ": " + ex.Message); }
         }
 
         // Reads a side file (off the UI thread). Never throws; an empty FrameData when there is none or it cannot be used.

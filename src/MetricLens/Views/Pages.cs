@@ -889,7 +889,7 @@ namespace MetricLens.Viewer
             string error = "";
             foreach (var path in doomed)
             {
-                try { File.Delete(path); MetricLens.Data.FrameLog.Delete(path); done++; }
+                try { File.Delete(path); done++; }
                 catch (Exception ex) { error = ex.Message; continue; }
                 // Its notes and frame times go with it.
                 Library.DeleteSideFiles(path);

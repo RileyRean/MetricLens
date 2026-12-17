@@ -27,13 +27,15 @@ namespace MetricLens.Viewer
         readonly RunSummary _sum;
         readonly Workspace _ws;
         string _scoreSource;
+        readonly bool _readOnly;
 
-        NotesWindow(Window owner, Workspace ws, string path, string title, RunSummary sum)
+        NotesWindow(Window owner, Workspace ws, string path, string title, RunSummary sum, string readOnly = null)
         {
             Owner = owner;
             _ws = ws;
             _path = path;
             _sum = sum;
+            _readOnly = readOnly != null;
             Title = "Notes and score";
             Width = 520;
             SizeToContent = SizeToContent.Height;
@@ -94,6 +96,15 @@ namespace MetricLens.Viewer
             body.Children.Add(_source);
             body.Children.Add(_perWatt);
             body.Children.Add(_error);
+            if (readOnly != null)
+            {
+                // Shown, not changed: the folder could let the user's own programs redirect what the elevated viewer writes.
+                foreach (var tb in new[] { _label, _tags, _note, _score }) tb.IsReadOnly = true;
+                _unit.IsEnabled = false;
+                import.IsEnabled = clear.IsEnabled = save.IsEnabled = false;
+                _error.Text = readOnly;
+                cancel.Content = "Close";
+            }
             body.Children.Add(Ui.Buttons(save, cancel));
             Content = Chrome.Frame(this, "Notes and score", null, false, body);
             Loaded += (s, a) => { _label.Focus(); _label.SelectAll(); };
@@ -154,6 +165,7 @@ namespace MetricLens.Viewer
 
         void Save()
         {
+            if (_readOnly) return;
             double? score;
             if (!TryScore(out score)) { _error.Text = "The score must be a number."; return; }
             var m = new RunMeta
@@ -181,12 +193,15 @@ namespace MetricLens.Viewer
                 if (ws != null) ws.Say("Notes can be added to recordings on this PC only (the file was not found).");
                 return false;
             }
-            if (!Library.InRecordingsFolder(CollectorSettings.Load(), recordingPath))
+            var settings = CollectorSettings.Load();
+            if (!Library.InListedFolder(settings, recordingPath))
             {
                 if (ws != null) ws.Say("Notes and scores can be added to MetricLens's own recordings only (in its recordings folders), not to logs opened from elsewhere.");
                 return false;
             }
-            return new NotesWindow(owner, ws, recordingPath, title, sum).ShowDialog() == true;
+            // In a recordings folder the viewer may not write in (not made by MetricLens, or a link): shown read-only.
+            string readOnly = Library.SideFilesProblem(settings, recordingPath);
+            return new NotesWindow(owner, ws, recordingPath, title, sum, readOnly).ShowDialog() == true;
         }
 
         // For the UI pictures: the editor shown without waiting for it.

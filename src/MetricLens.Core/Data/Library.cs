@@ -127,8 +127,15 @@ namespace MetricLens.Data
         {
             try
             {
-                if (!Directory.Exists(dir)) return;
-                foreach (var f in new DirectoryInfo(dir).GetFiles("*.csv"))
+                var di = new DirectoryInfo(dir);
+                if (!di.Exists) return;
+                // A sessions\, captures\ or kept\ that is a link leads somewhere else: not listed (nor written to).
+                if (di.LinkTarget != null || (di.Attributes & FileAttributes.ReparsePoint) != 0)
+                {
+                    Log.Warn("Recordings in " + dir + " not listed: the folder is a link to another place.");
+                    return;
+                }
+                foreach (var f in di.GetFiles("*.csv"))
                 {
                     // "<recording>.csv.frames.csv" and other side files end in .csv too: they belong to a recording.
                     if (IsSideFile(f.Name)) continue;
@@ -283,7 +290,8 @@ namespace MetricLens.Data
                 if (string.IsNullOrWhiteSpace(baseDir)) { error = "No recordings folder given."; return null; }
                 // A chosen folder that is not there is made (locked) by the collector or the settings, never here.
                 if (!Directory.Exists(baseDir)) { error = "The recordings folder " + baseDir + " does not exist yet."; return null; }
-                if (Paths.HasLinkInChain(baseDir)) { error = "The recordings folder or a folder above it is a link."; return null; }
+                string why = WritableProblem(baseDir);
+                if (why != null) { error = why; return null; }
                 string dir = Paths.KeptIn(baseDir);
                 Directory.CreateDirectory(dir);
                 return Unique(dir, FileName(name, "recording"), null);
@@ -368,6 +376,8 @@ namespace MetricLens.Data
                     try { if (!string.IsNullOrEmpty(p)) keep.Add(System.IO.Path.GetFullPath(p)); } catch { }
             int moved = 0, failed = 0, busy = 0;
             string first = "";
+            // Side files move only between folders the viewer may write side files in (checked once for the whole move).
+            bool sides = WritableBase(fromBase) && WritableBase(toBase);
             foreach (var sub in new[] { "sessions", "captures", "kept" })
             {
                 string from = System.IO.Path.Combine(fromBase, sub), to = System.IO.Path.Combine(toBase, sub);
@@ -385,7 +395,7 @@ namespace MetricLens.Data
                         Directory.CreateDirectory(to);
                         string target = Unique(to, System.IO.Path.GetFileNameWithoutExtension(f.Name), f.FullName);
                         File.Move(f.FullName, target);
-                        MoveSideFiles(f.FullName, target);
+                        if (sides) MoveSides(f.FullName, target);
                         moved++;
                         if (movedFiles != null) movedFiles.Add(new KeyValuePair<string, string>(f.FullName, target));
                     }
@@ -403,9 +413,10 @@ namespace MetricLens.Data
         // ---------- side files ----------
 
         // A recording's companions, named "<recording>.csv" + suffix: the user's notes and score (RunMeta, written by the
-        // viewer) and PresentMon's frame times ("<capture>.csv.frames.csv"). They move with their recording (Keep, Unkeep,
-        // Rename, MoveAll) and are deleted with it (Retention, the Recordings page); they are never listed as recordings.
-        public const string FramesSuffix = ".frames.csv";
+        // viewer) and PresentMon's frame times ("<capture>.csv.frames.csv", FrameLog). They move with their recording
+        // (Keep, Unkeep, Rename, MoveAll) and are deleted with it (Retention, the Recordings page); they are never listed as
+        // recordings. These helpers are the only way side files are moved or deleted.
+        public const string FramesSuffix = FrameLog.Suffix;
         public static readonly string[] SideSuffixes = { RunMeta.Suffix, FramesSuffix };
 
         // The side file paths a recording can have (whether they exist or not).
@@ -417,23 +428,77 @@ namespace MetricLens.Data
             return list;
         }
 
-        // Whether a file lies directly in sessions\, captures\ or kept\ of a recordings folder MetricLens uses (the folder in
-        // use, the data folder, the earlier folders). Only there does the elevated viewer write side files: those folders
-        // are admin-only, while a log opened from anywhere else may sit in a folder the user's programs can change (a link
-        // planted at the side file's name would make the viewer write elsewhere).
-        public static bool InRecordingsFolder(CollectorSettings s, string path)
+        // The bytes of a recording's plain side files (links and other items do not count). Never throws.
+        public static long SideBytes(string recordingPath)
+        {
+            long n = 0;
+            foreach (var p in SideFiles(recordingPath))
+                try { var fi = new FileInfo(p); if (fi.Exists && Paths.IsPlainFile(p)) n += fi.Length; } catch { }
+            return n;
+        }
+
+        // Null when the elevated viewer may write, move and delete side files in sessions\, captures\ and kept\ of a
+        // recordings folder (base); otherwise why not, for the user. Only the data folder (admin-only), or a folder that
+        // passes RecordingsFolder.Check (made and locked by MetricLens), qualify, and neither the folder, its
+        // subfolders nor a folder above it may be a link: in any other folder the user's own programs could plant a
+        // link where the viewer writes.
+        public static string WritableProblem(string baseDir)
         {
             try
             {
-                if (string.IsNullOrEmpty(path)) return false;
+                if (string.IsNullOrWhiteSpace(baseDir)) return "No recordings folder given.";
+                const string move = " Notes and scores are shown but not changed there: move the recordings to a folder MetricLens made (Settings, Storage).";
+                if (!Paths.SameFolder(baseDir, Paths.Root))
+                {
+                    string why = RecordingsFolder.Check(baseDir);
+                    if (why != null) return "The folder " + baseDir + " is not one MetricLens can protect (" + why.TrimEnd('.') + ")." + move;
+                }
+                if (Paths.HasLinkInChain(baseDir)) return "The folder " + baseDir + ", a folder in it or above it is a link to another place." + move;
+                return null;
+            }
+            catch (Exception ex) { return "The folder " + baseDir + " could not be checked (" + ex.Message + ")."; }
+        }
+
+        public static bool WritableBase(string baseDir) { return WritableProblem(baseDir) == null; }
+
+        // The recordings folder (base) of a file directly in its sessions\, captures\ or kept\, else null.
+        public static string BaseOf(string path)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(path)) return null;
                 string dir = System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(path));
                 string sub = System.IO.Path.GetFileName(dir);
-                if (!(string.Equals(sub, "sessions", StringComparison.OrdinalIgnoreCase) || string.Equals(sub, "captures", StringComparison.OrdinalIgnoreCase) || string.Equals(sub, "kept", StringComparison.OrdinalIgnoreCase))) return false;
-                string parent = System.IO.Path.GetDirectoryName(dir);
-                var bases = new List<string> { Paths.Root };
-                if (s != null) { bases.Add(Paths.RecordingsBase(s)); bases.AddRange(Paths.OldRecordingsBases(s)); }
-                return bases.Any(b => Paths.SameFolder(b, parent));
+                if (!(string.Equals(sub, "sessions", StringComparison.OrdinalIgnoreCase) || string.Equals(sub, "captures", StringComparison.OrdinalIgnoreCase) || string.Equals(sub, "kept", StringComparison.OrdinalIgnoreCase))) return null;
+                return System.IO.Path.GetDirectoryName(dir);
             }
+            catch { return null; }
+        }
+
+        // Whether a file lies directly in sessions\, captures\ or kept\ of a recordings folder MetricLens lists (the folder
+        // in use, the data folder, the earlier folders), whether or not side files may be written there.
+        public static bool InListedFolder(CollectorSettings s, string path)
+        {
+            string parent = BaseOf(path);
+            if (parent == null) return false;
+            var bases = new List<string> { Paths.Root };
+            if (s != null) { bases.Add(Paths.RecordingsBase(s)); bases.AddRange(Paths.OldRecordingsBases(s)); }
+            return bases.Any(b => Paths.SameFolder(b, parent));
+        }
+
+        // Null when the elevated viewer may write side files (notes, scores) next to this recording: it is in a listed
+        // recordings folder and that folder passes WritableProblem. Otherwise why not, for the user.
+        public static string SideFilesProblem(CollectorSettings s, string path)
+        {
+            if (!InListedFolder(s, path))
+                return "Notes and scores can be added to MetricLens's own recordings only (in its recordings folders), not to logs opened from elsewhere.";
+            return WritableProblem(BaseOf(path));
+        }
+
+        // Whether the viewer may write side files next to this recording (see SideFilesProblem).
+        public static bool InRecordingsFolder(CollectorSettings s, string path)
+        {
+            try { return SideFilesProblem(s, path) == null; }
             catch { return false; }
         }
 
@@ -446,38 +511,51 @@ namespace MetricLens.Data
             return false;
         }
 
-        // Moves the side files of a recording that was moved (plain files only; one already at the target is replaced: it
-        // belonged to no recording). Never throws; returns how many moved.
+        // Moves the side files of a recording that was moved (plain files with one name only, see SideFile; one already at
+        // the target is replaced: it belonged to no recording). Only between recordings folders that pass WritableBase.
+        // Never throws; returns how many moved.
         public static int MoveSideFiles(string oldRecordingPath, string newRecordingPath)
         {
-            int n = 0;
             if (string.IsNullOrEmpty(oldRecordingPath) || string.IsNullOrEmpty(newRecordingPath)) return 0;
+            string from = BaseOf(oldRecordingPath), to = BaseOf(newRecordingPath);
+            if (from == null || to == null || !WritableBase(from) || (!Paths.SameFolder(from, to) && !WritableBase(to)))
+            {
+                if (SideFiles(oldRecordingPath).Any(File.Exists)) Log.Warn("Side files of " + oldRecordingPath + " not moved: not in a recordings folder MetricLens may write in.");
+                return 0;
+            }
+            return MoveSides(oldRecordingPath, newRecordingPath);
+        }
+
+        static int MoveSides(string oldRecordingPath, string newRecordingPath)
+        {
+            int n = 0;
             foreach (var s in SideSuffixes)
             {
                 string from = oldRecordingPath + s, to = newRecordingPath + s;
                 try
                 {
-                    if (string.Equals(from, to, StringComparison.Ordinal) || !File.Exists(from) || !Paths.IsPlainFile(from)) continue;
-                    File.Move(from, to, true);
-                    n++;
+                    if (string.Equals(from, to, StringComparison.Ordinal)) continue;
+                    if (SideFile.Move(from, to)) n++;
                 }
                 catch (Exception ex) { Log.Warn("Side file " + from + " not moved: " + ex.Message); }
             }
             return n;
         }
 
-        // Deletes the side files of a deleted recording (plain files only). Never throws; returns how many were deleted.
+        // Deletes the side files of a deleted recording (plain files with one name only, see SideFile), in a recordings
+        // folder that passes WritableBase. Never throws; returns how many were deleted.
         public static int DeleteSideFiles(string recordingPath)
         {
+            string b = BaseOf(recordingPath);
+            if (b == null || !WritableBase(b))
+            {
+                if (SideFiles(recordingPath).Any(File.Exists)) Log.Warn("Side files of " + recordingPath + " not deleted: not in a recordings folder MetricLens may write in.");
+                return 0;
+            }
             int n = 0;
             foreach (var p in SideFiles(recordingPath))
             {
-                try
-                {
-                    if (!File.Exists(p) || !Paths.IsPlainFile(p)) continue;
-                    File.Delete(p);
-                    n++;
-                }
+                try { if (SideFile.Delete(p)) n++; }
                 catch (Exception ex) { Log.Warn("Side file " + p + " not deleted: " + ex.Message); }
             }
             return n;

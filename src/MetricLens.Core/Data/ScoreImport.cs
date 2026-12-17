@@ -309,16 +309,14 @@ namespace MetricLens.Data
 
         // ---------- PresentMon ----------
 
-        // "# frames.avg_fps,<value>" from the head of the frame times side file, or from the end of the recording (written
-        // when the capture closes). NaN when there is none.
+        // "# frames.avg_fps,<value>" from the end of the recording (written when the capture closes; the frames side file
+        // holds only frame lines). NaN when there is none.
         public static double FramesAvgFps(string recordingPath)
         {
             double v = double.NaN;
             try
             {
-                string side = recordingPath + Library.FramesSuffix;
-                if (File.Exists(side) && Paths.IsPlainFile(side)) v = AvgFps(Library.ReadHead(side));
-                if (double.IsNaN(v) && Paths.IsPlainFile(recordingPath)) v = AvgFps(TailMeta(recordingPath, 8192));
+                if (Paths.IsPlainFile(recordingPath)) v = AvgFps(TailMeta(recordingPath, 8192));
             }
             catch { }
             return v;

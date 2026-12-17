@@ -564,14 +564,20 @@ namespace MetricLens.Tests
             Assert.Equal(16.67f, d.FrameTimes[0], 3);
             Assert.Equal(20.25f, d.Latency[0], 3);
             Assert.True(float.IsNaN(d.Latency[1]));
-            Assert.True(FrameLog.IsSideFile(Path.GetFileName(FrameLog.PathFor(rec))));
-            Assert.False(FrameLog.IsSideFile("run.csv"));
+            Assert.True(Library.IsSideFile(Path.GetFileName(FrameLog.PathFor(rec))));
+            Assert.False(Library.IsSideFile("run.csv"));
+            Assert.Equal(Library.FramesSuffix, FrameLog.Suffix);
 
-            string moved = Path.Combine(_dir, "kept.csv");
-            FrameLog.Follow(rec, moved);
+            // Library's helpers move and delete it with its recording (in a recordings folder only).
+            string cap = Path.Combine(Paths.CapturesIn(_dir), "run.csv");
+            Directory.CreateDirectory(Paths.CapturesIn(_dir));
+            File.Move(FrameLog.PathFor(rec), FrameLog.PathFor(cap));
+            string moved = Path.Combine(Paths.KeptIn(_dir), "kept.csv");
+            Directory.CreateDirectory(Paths.KeptIn(_dir));
+            Assert.Equal(1, Library.MoveSideFiles(cap, moved));
             Assert.True(FrameLog.Exists(moved));
-            Assert.False(FrameLog.Exists(rec));
-            FrameLog.Delete(moved);
+            Assert.False(FrameLog.Exists(cap));
+            Assert.Equal(1, Library.DeleteSideFiles(moved));
             Assert.False(FrameLog.Exists(moved));
         }
 
@@ -629,7 +635,7 @@ namespace MetricLens.Tests
             Assert.Equal(100, d.Count);
             Assert.True(d.T[0] >= 0);
             // The side file is not a recording of its own.
-            Assert.DoesNotContain(Library.List(s, "").Select(x => x.Path), p => FrameLog.IsSideFile(Path.GetFileName(p)));
+            Assert.DoesNotContain(Library.List(s, "").Select(x => x.Path), p => Library.IsSideFile(Path.GetFileName(p)));
         }
     }
 }
