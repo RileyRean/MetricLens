@@ -28,7 +28,18 @@ namespace MetricLens.Viewer
         // Whether the tray icon is there: without it the window never hides (it could not be brought back).
         public static bool HasTray { get { return _tray != null; } }
 
+        // Quit on the tray menu: through the window's normal close, so a move or copy of recordings that is still running
+        // finishes first (Application.Shutdown would ignore the window's cancel and cut it short).
         public static void Quit()
+        {
+            Quitting = true;
+            var w = Current.MainWindow;
+            if (w != null) w.Close();
+            else Current.Shutdown();
+        }
+
+        // For an update, which has already checked that nothing is busy: ends at once.
+        public static void QuitNow()
         {
             Quitting = true;
             Current.Shutdown();
@@ -37,9 +48,23 @@ namespace MetricLens.Viewer
         protected override void OnStartup(StartupEventArgs e)
         {
             base.OnStartup(e);
-            Log.Init(Paths.ViewerLog);
             // Pictures of every page with demo data, for checking the look on a machine nobody sits at (see UiShots).
             int shots = Array.IndexOf(e.Args, UiShots.Arg);
+            if (shots < 0)
+            {
+                LimitEnvironment();
+                // Before anything is written: the viewer's own settings and log are in the data folder too (users\<SID>),
+                // and a missing folder created by the first write would get ProgramData's permissions (anybody may add files).
+                try { DataFolder.EnsureCreated(); }
+                catch (Exception ex)
+                {
+                    MessageBox.Show("MetricLens cannot start: its data folder " + Paths.Root + " is not safe and could not be made safe.\n\n" + ex.Message, "MetricLens", MessageBoxButton.OK, MessageBoxImage.Error);
+                    Shutdown(1);
+                    return;
+                }
+            }
+            Log.Init(Paths.ViewerLog);
+            if (shots < 0) WarnRuntimeVariables();
             if (shots >= 0 && shots + 1 < e.Args.Length)
             {
                 // Only into a data folder of its own: the demo writes recordings, the collector state and the sensor list,
@@ -84,8 +109,6 @@ namespace MetricLens.Viewer
                 Shutdown();
                 return;
             }
-            // The data folder is admin-only from the start (the service makes sure again at its start).
-            try { DataFolder.EnsureCreated(); } catch (Exception ex) { Log.Warn("The data folder could not be created: " + ex.Message); }
             DispatcherUnhandledException += OnUiError;
             AppDomain.CurrentDomain.UnhandledException += (s, a) => Log.Error("Unhandled: " + a.ExceptionObject);
             // Signing out or shutting down Windows must not be held up by a window that hides to the tray on close.
@@ -118,6 +141,40 @@ namespace MetricLens.Viewer
                     w.Workspace.S.StartWithWindows = false;
                     w.Workspace.S.Save();
                 }, System.Threading.Tasks.TaskScheduler.FromCurrentSynchronizationContext());
+        }
+
+        // MetricLens runs as administrator (and, with Start with Windows, without a prompt), but its environment comes from
+        // the user's own HKCU\Environment, which any of the user's programs can change. METRICLENS_DATA moves the folder
+        // the elevated viewer writes to, so here only its machine-wide value counts (the one the service sees too).
+        static void LimitEnvironment()
+        {
+            const string name = "METRICLENS_DATA";
+            string mine = Environment.GetEnvironmentVariable(name);
+            if (string.IsNullOrEmpty(mine)) return;
+            string machine = null;
+            try { machine = Environment.GetEnvironmentVariable(name, EnvironmentVariableTarget.Machine); } catch { }
+            if (string.Equals(mine, machine, StringComparison.Ordinal)) return;
+            Environment.SetEnvironmentVariable(name, string.IsNullOrEmpty(machine) ? null : machine);
+            _ignoredData = mine;
+        }
+
+        static string _ignoredData;
+
+        // .NET acts on some variables before MetricLens's own code runs (startup hooks are switched off in the build, but
+        // diagnostics and dumps are not). Noted in the log so a changed environment can be found.
+        static void WarnRuntimeVariables()
+        {
+            if (_ignoredData != null) Log.Warn("METRICLENS_DATA=" + _ignoredData + " is not used: only a machine-wide value counts.");
+            try
+            {
+                foreach (System.Collections.DictionaryEntry v in Environment.GetEnvironmentVariables())
+                {
+                    string k = v.Key as string ?? "";
+                    if (k.StartsWith("DOTNET_", StringComparison.OrdinalIgnoreCase) || k.StartsWith("COMPlus_", StringComparison.OrdinalIgnoreCase) || k.StartsWith("CORECLR_", StringComparison.OrdinalIgnoreCase))
+                        Log.Warn("The .NET setting " + k + " is set in MetricLens's environment. If you did not set it, remove it (System, Advanced system settings, Environment Variables).");
+                }
+            }
+            catch { }
         }
 
         // Waits on a worker for a second start's signal, then shows the window.

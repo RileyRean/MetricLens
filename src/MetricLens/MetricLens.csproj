@@ -3,6 +3,8 @@
        and sets up the collector service. -->
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
+    <!-- No DOTNET_STARTUP_HOOKS: the program runs with administrator or system rights, the variable is the user's. -->
+    <StartupHookSupport>false</StartupHookSupport>
     <TargetFramework>net10.0-windows</TargetFramework>
     <UseWPF>true</UseWPF>
     <!-- Only for the tray icon (NotifyIcon); WPF has none. -->

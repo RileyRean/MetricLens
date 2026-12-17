@@ -2,6 +2,8 @@
   <!-- The background collector: a Windows service (starts with Windows, before anyone signs in), or a console program when started by hand. -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
+    <!-- No DOTNET_STARTUP_HOOKS: the program runs with administrator or system rights, the variable is the user's. -->
+    <StartupHookSupport>false</StartupHookSupport>
     <TargetFramework>net10.0-windows</TargetFramework>
     <RootNamespace>MetricLens.CollectorHost</RootNamespace>
     <AssemblyName>MetricLens.Collector</AssemblyName>

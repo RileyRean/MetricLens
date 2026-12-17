@@ -21,6 +21,9 @@ namespace MetricLens.Tests
             Assert.Equal("HighestAvailable", x.Descendants(T + "RunLevel").Single().Value);
             Assert.Equal("4", x.Descendants(T + "Priority").Single().Value);
             Assert.Equal("IgnoreNew", x.Descendants(T + "MultipleInstancesPolicy").Single().Value);
+            // Nobody starts it by hand (the user's own programs would get administrator rights without a prompt).
+            Assert.Equal("false", x.Descendants(T + "AllowStartOnDemand").Single().Value);
+            Assert.Equal("D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FR;;;" + Sid + ")", x.Descendants(T + "SecurityDescriptor").Single().Value);
         }
 
         [Fact]

@@ -6,12 +6,13 @@ using WinForms = System.Windows.Forms;
 
 namespace MetricLens.Viewer
 {
-    // The icon in the notification area, as in RogControl: double-click or Open shows the window; the menu also pauses or
+    // The icon in the notification area, as in RogControl: a click or Open shows the window; the menu also pauses or
     // resumes recording (stops or starts the collector service, which closes its files properly) and quits MetricLens.
     // Shown while the viewer runs, so a window hidden to the tray can always be brought back.
     public sealed class Tray : IDisposable
     {
         readonly WinForms.NotifyIcon _icon;
+        readonly WinForms.ContextMenuStrip _menu;
         readonly WinForms.ToolStripMenuItem _pause;
         readonly MainWindow _win;
         bool _busy;
@@ -19,7 +20,7 @@ namespace MetricLens.Viewer
         public Tray(MainWindow win)
         {
             _win = win;
-            var menu = new WinForms.ContextMenuStrip();
+            var menu = _menu = new WinForms.ContextMenuStrip();
             var open = new WinForms.ToolStripMenuItem("Open MetricLens", null, (s, e) => UI(() => _win.ShowFromTray()));
             open.Font = new Font(open.Font, FontStyle.Bold);
             menu.Items.Add(open);
@@ -62,6 +63,8 @@ namespace MetricLens.Viewer
                 if (running && !msg.StartsWith("Not")) msg = "Recording paused: " + msg + " Resume it from the tray icon or the Collector settings.";
                 Log.Info("Tray: " + msg);
                 UI(() => _win.Workspace.Say(msg));
+                // Hidden in the tray, the status bar is not seen: a note from the icon instead.
+                if (!_win.IsVisible) _icon.ShowBalloonTip(8000, "MetricLens", msg.Length > 250 ? msg.Substring(0, 247) + "..." : msg, WinForms.ToolTipIcon.Info);
                 _icon.Text = running && !msg.StartsWith("Not") ? "MetricLens (recording paused)" : "MetricLens";
             }
             catch (Exception ex) { Log.Warn("Tray: " + ex.Message); }
@@ -90,6 +93,7 @@ namespace MetricLens.Viewer
         {
             _icon.Visible = false;
             _icon.Dispose();
+            _menu.Dispose();
         }
     }
 }

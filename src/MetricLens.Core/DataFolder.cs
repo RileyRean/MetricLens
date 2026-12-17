@@ -14,12 +14,45 @@ namespace MetricLens
     {
         // Creates the folder locked when it is missing (the elevated viewer calls this before it writes there). Does not
         // change an existing folder: the service checks that at its start (Secure).
+        //
+        // An existing folder is checked by its handle (not a link, owner Administrators or SYSTEM, nothing inherited, only
+        // they may change it). One that fails is made safe as the service does (Secure moves it aside whole and makes a
+        // new one): ProgramData lets every user create a MetricLens folder before the service ever ran, and the elevated
+        // viewer must not write its settings, commands or files there. Only the root is checked here, so this never
+        // touches the files the running service is writing. Throws when the folder cannot be made safe.
         public static void EnsureCreated()
         {
             string root = Paths.Root;
-            if (Directory.Exists(root)) return;
-            if (OperatingSystem.IsWindows()) new DirectoryInfo(root).Create(WinAcl.Locked(true));
-            else Directory.CreateDirectory(root);
+            if (!OperatingSystem.IsWindows()) { Directory.CreateDirectory(root); return; }
+            if (!Directory.Exists(root) && !File.Exists(root))
+            {
+                new DirectoryInfo(root).Create(WinAcl.Locked(true));
+                return;
+            }
+            string why = RootProblem(Path.GetFullPath(root).TrimEnd('\\'));
+            if (why == null) return;
+            Log.Warn("The data folder " + root + " is not safe (" + why + "): making it safe.");
+            string failed = Secure();
+            if (failed != null) throw new IOException(failed);
+        }
+
+        // Why the data folder itself is not locked as it must be, or null when it is.
+        static string RootProblem(string root)
+        {
+            SafeFileHandle h;
+            try { h = WinAcl.Open(root, false); }
+            catch (IOException ex) when (ex.HResult == 5) { return "it shuts the collector out"; }
+            if (h == null) return "it is missing";
+            using (h)
+            {
+                var attr = WinAcl.Attributes(h);
+                var sd = WinAcl.Read(h);
+                if ((attr & FileAttributes.ReparsePoint) != 0) return "it is a link";
+                if ((attr & FileAttributes.Directory) == 0) return "it is a file";
+                if (!WinAcl.Trusted(sd.Owner)) return "it belongs to " + WinAcl.Name(sd.Owner);
+                if (!WinAcl.Protected(sd) || WinAcl.Untrusted(sd.DiscretionaryAcl, WinAcl.Changing, false) != null) return "other users could change it";
+            }
+            return null;
         }
 
         // At the service start: makes sure the folder is locked (owner Administrators or SYSTEM, nothing inherited from
@@ -37,22 +70,8 @@ namespace MetricLens
                 }
                 string root = Path.GetFullPath(Paths.Root).TrimEnd('\\');
                 // Logged once the folder is locked: the log lives in it and would create it with ProgramData's permissions.
-                string moved = null, why = null;
-                SafeFileHandle h = null;
-                try { h = WinAcl.Open(root, false); }
-                catch (IOException ex) when (ex.HResult == 5) { why = "it shuts the collector out"; }
-                if (h != null)
-                {
-                    using (h)
-                    {
-                        var attr = WinAcl.Attributes(h);
-                        var sd = WinAcl.Read(h);
-                        if ((attr & FileAttributes.ReparsePoint) != 0) why = "it is a link";
-                        else if ((attr & FileAttributes.Directory) == 0) why = "it is a file";
-                        else if (!WinAcl.Trusted(sd.Owner)) why = "it belongs to " + WinAcl.Name(sd.Owner);
-                        else if (!WinAcl.Protected(sd) || WinAcl.Untrusted(sd.DiscretionaryAcl, WinAcl.Changing, false) != null) why = "other users could change it";
-                    }
-                }
+                string moved = null, why = RootProblem(root);
+                if (why == "it is missing") why = null;
                 if (why != null) moved = MoveAside(root);
                 if (!Directory.Exists(root))
                 {

@@ -63,6 +63,7 @@ namespace MetricLens.Viewer
             MinWidth = 1080;
             MinHeight = 620;
             if (Workspace.S.Maximized) WindowState = WindowState.Maximized;
+            _restoreState = WindowState;
             AllowDrop = true;
 
             Updater = new Updater(Workspace.S);
@@ -198,7 +199,7 @@ namespace MetricLens.Viewer
                 finally { _stateLoading = false; }
                 ShowCollector(st);
             };
-            _timer.Start();
+            // Started once the window is shown (IsVisibleChanged): started in the tray, nothing needs it.
             ShowCollector();
             ShowPage("Home");
             // A run opened from anywhere (drop, Open, Live, command line) shows the graphs.
@@ -217,10 +218,15 @@ namespace MetricLens.Viewer
                 else if (WindowState != WindowState.Minimized) _restoreState = WindowState;
             };
             // Nothing to show while hidden: the title bar's 2 s state read stops too (the pages stop their own timers).
-            IsVisibleChanged += (s, a) => { if (IsVisible) _timer.Start(); else _timer.Stop(); };
+            // A live run on Compare is not read while hidden either; it catches up when the window comes back.
+            IsVisibleChanged += (s, a) =>
+            {
+                if (IsVisible) _timer.Start(); else _timer.Stop();
+                Workspace.SetWindowHidden(!IsVisible);
+            };
             Closing += (s, a) =>
             {
-                if (!App.Quitting && Workspace.S.CloseToTray && App.HasTray && !Dispatcher.HasShutdownStarted)
+                if (!App.Quitting && Workspace.S.CloseToTray && App.HasTray)
                 {
                     a.Cancel = true;
                     HideToTray();
@@ -231,10 +237,12 @@ namespace MetricLens.Viewer
                 {
                     a.Cancel = true;
                     closeWhenIdle = true;
+                    // Quit from the tray while hidden: the window shows why MetricLens is still there.
+                    if (!IsVisible) ShowFromTray();
                     Workspace.Say("MetricLens closes once it has finished " + Workspace.Busy + ". Please wait.");
                     return;
                 }
-                Workspace.S.Maximized = WindowState == WindowState.Maximized;
+                Workspace.S.Maximized = (WindowState == WindowState.Minimized ? _restoreState : WindowState) == WindowState.Maximized;
                 if (WindowState == WindowState.Normal) { Workspace.S.Width = Width; Workspace.S.Height = Height; }
                 Workspace.S.Save();
             };
@@ -269,7 +277,7 @@ namespace MetricLens.Viewer
             Focus();
         }
 
-                // RogControl's left menu: see-through panel, uppercase group headings, one item per page or settings section.
+        // RogControl's left menu: see-through panel, uppercase group headings, one item per page or settings section.
         FrameworkElement BuildNav()
         {
             var list = new StackPanel { Margin = new Thickness(10) };
@@ -390,7 +398,7 @@ namespace MetricLens.Viewer
             Workspace.Say("Downloading the update…");
             // Checked again right before MetricLens closes for the update: a move may have started during the download.
             Updater.Busy = () => Workspace.Busy;
-            if (await Updater.InstallAsync()) App.Quit();
+            if (await Updater.InstallAsync()) App.QuitNow();
             else Workspace.Say(Updater.Status);
         }
 

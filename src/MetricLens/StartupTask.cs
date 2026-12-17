@@ -1,9 +1,7 @@
 using System;
-using System.Diagnostics;
 using System.IO;
-using System.Security;
+using System.Runtime.InteropServices;
 using System.Security.Principal;
-using System.Text;
 
 namespace MetricLens.Viewer
 {
@@ -29,15 +27,34 @@ namespace MetricLens.Viewer
 
         public static string Exe { get { return Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "MetricLens.exe"); } }
 
-        // Whether this user's task exists and starts this copy of MetricLens. Null when it could not be asked.
-        public static bool? IsSetFor(out bool otherProgram)
+        // Task Scheduler's own COM interface (the one schtasks uses): no XML file anybody could swap on its way, and no
+        // console text to read (which is in the language of Windows). Error 0x80070002 is "no such task".
+        const int CreateOrUpdate = 6, InteractiveToken = 3;
+        const int NotFound = unchecked((int)0x80070002);
+
+        static dynamic Root()
         {
-            otherProgram = false;
-            string o;
-            int code = Run("/Query /TN \"" + TaskName + "\" /XML", out o);
-            if (code != 0) return o.IndexOf("cannot find", StringComparison.OrdinalIgnoreCase) >= 0 ? (bool?)false : null;
-            otherProgram = o.IndexOf("<Command>" + SecurityElement.Escape(Exe) + "</Command>", StringComparison.OrdinalIgnoreCase) < 0;
-            return true;
+            var type = Type.GetTypeFromProgID("Schedule.Service", true);
+            dynamic svc = Activator.CreateInstance(type);
+            svc.Connect();
+            return svc.GetFolder("\\");
+        }
+
+        // The program the task starts, "" when there is no task.
+        static string TaskProgram()
+        {
+            dynamic task;
+            try { task = Root().GetTask(TaskName); }
+            catch (COMException ex) when (ex.HResult == NotFound) { return ""; }
+            foreach (dynamic action in task.Definition.Actions)
+                if ((int)action.Type == 0) return (string)action.Path ?? "?";
+            return "?";
+        }
+
+        static bool IsThis(string program)
+        {
+            try { return string.Equals(Path.GetFullPath(program.Trim('"')), Path.GetFullPath(Exe), StringComparison.OrdinalIgnoreCase); }
+            catch { return false; }
         }
 
         // Creates (or replaces) the task. Null when done, else why not, in words for the user.
@@ -47,82 +64,53 @@ namespace MetricLens.Viewer
             if (problem != null)
                 return "MetricLens starts with Windows with administrator rights, so this only works from a folder that only administrators can change. " +
                        AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar) + " is not (" + problem + "). Copy the MetricLens folder to " + ServiceControl.SafePlace + " and start it from there.";
-            // schtasks runs as administrator and reads exactly this file, so it goes into the admin-only data folder, never
-            // into %TEMP% (the user's own programs could change it between the write and the read). A new name each time.
-            string tmp = Path.Combine(Paths.Root, "startup-" + Guid.NewGuid().ToString("N") + ".xml");
             try
             {
-                DataFolder.EnsureCreated();
-                using (var f = new FileStream(tmp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-                using (var w = new StreamWriter(f, Encoding.Unicode))
-                    w.Write(StartupTaskXml.Build(Exe, Sid, AutostartArg));
-                string o;
-                int code = Run("/Create /TN \"" + TaskName + "\" /XML \"" + tmp + "\" /F", out o);
-                if (code != 0) { Log.Warn("Startup task not created: " + o.Trim()); return "Windows did not create the startup task: " + o.Trim(); }
+                Root().RegisterTask(TaskName, StartupTaskXml.Build(Exe, Sid, AutostartArg), CreateOrUpdate, null, null, InteractiveToken, null);
                 Log.Info("Startup task created for " + Exe);
                 return null;
             }
-            catch (Exception ex) { Log.Warn("Startup task not created: " + ex.Message); return "The startup task could not be created: " + ex.Message; }
-            finally { try { File.Delete(tmp); } catch { } }
+            catch (Exception ex) { Log.Warn("Startup task not created: " + ex.Message); return "Windows did not create the startup task: " + ex.Message; }
         }
 
         // Removes the task. Null when done (or there was none), else why not.
         public static string Disable()
         {
-            string o;
-            int code = Run("/Delete /TN \"" + TaskName + "\" /F", out o);
-            bool none = IsSetFor(out _) == false;
-            if (code == 0 || none) { Log.Info("Startup task removed"); return null; }
-            Log.Warn("Startup task not removed: " + o.Trim());
-            return "Windows did not remove the startup task: " + o.Trim();
+            try
+            {
+                Root().DeleteTask(TaskName, 0);
+                Log.Info("Startup task removed");
+                return null;
+            }
+            catch (COMException ex) when (ex.HResult == NotFound) { return null; }
+            catch (Exception ex) { Log.Warn("Startup task not removed: " + ex.Message); return "Windows did not remove the startup task: " + ex.Message; }
         }
 
-        // At start, when the user chose "Start with Windows": a task that starts another copy (the folder was moved or
-        // copied) is made again for this one; one that was deleted in Task Scheduler is left deleted and the choice cleared.
-        // Returns the choice to keep.
+        // At start, when the user chose "Start with Windows". Returns the choice to keep:
+        //   - the task was deleted in Task Scheduler: the choice is cleared;
+        //   - the program folder is no longer admin-only: the task is removed (it would start a program anybody may swap
+        //     with administrator rights and no prompt), and the choice cleared;
+        //   - the task starts another copy (the folder was moved): made again for this one, if this folder is safe; if not,
+        //     the other copy's task is left as it is, and so is the choice.
         public static bool Check()
         {
             try
             {
-                bool other;
-                var set = IsSetFor(out other);
-                if (set == false) { Log.Info("The startup task is gone: Start with Windows is off now."); return false; }
-                if (set == true && other)
+                string program = TaskProgram();
+                if (program.Length == 0) { Log.Info("The startup task is gone: Start with Windows is off now."); return false; }
+                string problem = ServiceControl.FolderProblem();
+                if (IsThis(program))
                 {
-                    Log.Info("The startup task starts another copy of MetricLens; making it again for " + Exe);
-                    return Enable() == null;
+                    if (problem == null) return true;
+                    Log.Warn("Removing the startup task: other users could change " + AppContext.BaseDirectory + " (" + problem + ").");
+                    return Disable() != null;
                 }
+                if (problem != null) { Log.Info("The startup task starts " + program + "; this copy is not in a safe folder, so it is left as it is."); return true; }
+                Log.Info("The startup task starts " + program + "; making it again for " + Exe);
+                Enable();
+                return true;
             }
-            catch (Exception ex) { Log.Warn("Startup task check failed: " + ex.Message); }
-            return true;
-        }
-
-        static int Run(string args, out string output)
-        {
-            output = "";
-            try
-            {
-                // By its full path: never a schtasks.exe found first on the PATH or in the current folder.
-                var psi = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "schtasks.exe"), args)
-                {
-                    UseShellExecute = false,
-                    CreateNoWindow = true,
-                    RedirectStandardOutput = true,
-                    RedirectStandardError = true
-                };
-                using (var p = Process.Start(psi))
-                {
-                    var err = p.StandardError.ReadToEndAsync();
-                    output = p.StandardOutput.ReadToEnd() + err.Result;
-                    if (!p.WaitForExit(15000)) { try { p.Kill(); } catch { } return -1; }
-                    return p.ExitCode;
-                }
-            }
-            catch (Exception ex)
-            {
-                output = ex.Message;
-                return -1;
-            }
+            catch (Exception ex) { Log.Warn("Startup task check failed: " + ex.Message); return true; }
         }
     }
 }

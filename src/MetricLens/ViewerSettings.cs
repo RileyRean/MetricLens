@@ -39,12 +39,29 @@ namespace MetricLens.Viewer
 
         public static ViewerSettings Load()
         {
-            var s = Json.Read<ViewerSettings>(Paths.ViewerSettings) ?? new ViewerSettings();
+            var s = Json.Read<ViewerSettings>(Paths.ViewerSettings) ?? Legacy() ?? new ViewerSettings();
             if (s.Selected == null) s.Selected = new List<string>();
             if (s.Collapsed == null) s.Collapsed = new List<string>();
             if (s.Colors == null) s.Colors = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             else s.Colors = new Dictionary<string, int>(s.Colors, StringComparer.OrdinalIgnoreCase);
             return s;
+        }
+
+        // viewer.json of 0.1.0 and earlier, from %APPDATA% (read only, and only a plain file: never through a link the
+        // user's programs may have put there). Saved to the new place by the next Save.
+        static ViewerSettings Legacy()
+        {
+            try
+            {
+                string dir = Paths.LegacyUserDir, file = System.IO.Path.Combine(dir, "viewer.json");
+                if (ReadOnly || Paths.HasLink(dir)) return null;
+                var fi = new System.IO.FileInfo(file);
+                if (!fi.Exists || fi.LinkTarget != null || (fi.Attributes & System.IO.FileAttributes.ReparsePoint) != 0 || fi.Length > 1024 * 1024) return null;
+                var s = Json.Read<ViewerSettings>(file);
+                if (s != null) Log.Info("Viewer settings taken over from " + file);
+                return s;
+            }
+            catch { return null; }
         }
 
         // Set by the picture mode (UiShots): nothing it changes is saved over the user's own settings.

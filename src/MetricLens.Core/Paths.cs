@@ -127,8 +127,22 @@ namespace MetricLens
             return p.TrimEnd('\\', '/');
         }
 
-        // The viewer's own choices (selected sensors, colours, layout) are per user.
+        // The viewer's own choices (selected sensors, colours, layout) and its log are per user, in users\<SID> of the
+        // admin-only data folder. The viewer always runs as administrator, and it must never create, rename or delete
+        // files where the user's own (not elevated) programs can put links: %APPDATA% was such a place (0.1.0 and
+        // earlier: see LegacyUserDir). The folder takes the data folder's permissions.
         public static string UserDir
+        {
+            get
+            {
+                if (!OperatingSystem.IsWindows()) return LegacyUserDir;
+                using (var id = System.Security.Principal.WindowsIdentity.GetCurrent())
+                    return Path.Combine(Root, "users", id.User.Value);
+            }
+        }
+
+        // Where 0.1.0 and earlier kept viewer.json and viewer.log. Only read once, to take viewer.json over.
+        public static string LegacyUserDir
         {
             get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "MetricLens"); }
         }
