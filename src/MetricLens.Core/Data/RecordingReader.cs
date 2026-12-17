@@ -40,18 +40,33 @@ namespace MetricLens.Data
         char[] _chars;
         // Room for the rest of the file was made once (no list growing by doubling while a large file loads).
         bool _sized;
+        // A line longer than MaxLineBytes is being dropped (up to its line break, also over later calls).
+        bool _skipLine;
         // Generic logs with only a time of day: the day of the first row, a day more each time the time goes back past midnight.
         DateTime _day;
         TimeSpan _lastTimeOfDay;
         bool _timeOnly;
         // Generic logs with a seconds column instead of a time.
         static readonly DateTime SecondsBase = new DateTime(2000, 1, 1);
+        // The seconds a time of SecondsBase plus seconds can go back and ahead (with a day to spare for later arithmetic).
+        static readonly double MaxSecondsBack = (SecondsBase - DateTime.MinValue).TotalSeconds - 86400;
+        static readonly double MaxSecondsAhead = (DateTime.MaxValue - SecondsBase).TotalSeconds - 86400;
         bool _secondsTime;
 
         // Tail mode (live tiles that need only the latest values): the first read takes the head of the file and then only
         // its last TailBytes, and only the last KeepLast samples are kept in memory. 0: everything (the default).
         public long TailBytes;
         public int KeepLast;
+
+        // Limits on what the contents of a file can make the reader allocate: the longest line it keeps in memory (a longer
+        // one is dropped as a bad row), the most columns of a header, and the most memory the first guess at the size of
+        // the value lists may take (they still grow as usual when the file really has more samples).
+        internal const int MaxLineBytes = 4 << 20;
+        internal const int MaxColumns = 4096;
+        internal const long ReserveBudgetBytes = 512L << 20;
+
+        // The size of the read buffer (tests: it never grows past MaxLineBytes).
+        internal int BufferBytes { get { return _buf == null ? 0 : _buf.Length; } }
 
         public RecordingReader(string path)
         {
@@ -101,10 +116,34 @@ namespace MetricLens.Data
                 int carry = 0;
                 while (true)
                 {
-                    if (carry == buf.Length) { Array.Resize(ref buf, buf.Length * 2); _buf = buf; }
+                    if (carry == buf.Length)
+                    {
+                        if (buf.Length < MaxLineBytes) { Array.Resize(ref buf, Math.Min(buf.Length * 2, MaxLineBytes)); _buf = buf; }
+                        else
+                        {
+                            // No line break in MaxLineBytes: not a line of any log this reader knows. Drop it up to its
+                            // line break (a bad row) instead of growing the buffer without end.
+                            _pos += carry;
+                            carry = 0;
+                            _skipLine = true;
+                            _lastWasSample = false;
+                            _badRows++;
+                        }
+                    }
                     int n = fs.Read(buf, carry, buf.Length - carry);
                     if (n <= 0) break;
                     int total = carry + n;
+                    if (_skipLine)
+                    {
+                        // carry is 0 here: everything before was dropped.
+                        int nl = Array.IndexOf(buf, (byte)'\n', 0, total);
+                        if (nl < 0) { _pos += total; continue; }
+                        _skipLine = false;
+                        _pos += nl + 1;
+                        total -= nl + 1;
+                        Buffer.BlockCopy(buf, nl + 1, buf, 0, total);
+                        if (total == 0) continue;
+                    }
                     if (_enc == null) _enc = DetectEncoding(buf, 0, total);
                     int last = Array.LastIndexOf(buf, (byte)'\n', total - 1, total);
                     if (last < 0) { carry = total; continue; }
@@ -115,7 +154,7 @@ namespace MetricLens.Data
                     carry = total - (last + 1);
                     Buffer.BlockCopy(buf, last + 1, buf, 0, carry);
                 }
-                if (final && carry > 0)
+                if (final && carry > 0 && !_skipLine)
                 {
                     if (_enc == null) _enc = DetectEncoding(buf, 0, carry);
                     // A MetricLens line always ends with a line break: a last data row without one was cut off by a crash.
@@ -143,12 +182,24 @@ namespace MetricLens.Data
         {
             if (Rec.Count < 100 || _pos <= 0) return;
             _sized = true;
-            double perRow = (double)_pos / Rec.Count;
-            long more = (long)(bytesLeft / perRow * 1.02) + 16;
-            if (more <= 0 || Rec.Count + more > int.MaxValue / 2) return;
-            int cap = Rec.Count + (int)more;
+            int cap = ReserveCapacity(Rec.Count, _pos, bytesLeft, Rec.Series.Count);
+            if (cap <= Rec.Count) return;
             Rec.T.EnsureCapacity(cap);
             foreach (var s in Rec.Series) s.Values.EnsureCapacity(cap);
+        }
+
+        // How many samples to make room for: the estimate from the bytes per sample so far, but never more than eight times
+        // the samples read (the rest of the file may be anything) and never more than ReserveBudgetBytes for the time list
+        // and every value list together. The lists grow as usual past it.
+        internal static int ReserveCapacity(int count, long bytesRead, long bytesLeft, int series)
+        {
+            if (count <= 0 || bytesRead <= 0 || bytesLeft <= 0) return count;
+            double perRow = (double)bytesRead / count;
+            double estimate = count + bytesLeft / perRow * 1.02 + 16;
+            double cap = Math.Min(estimate, (double)count * 8 + 4096);
+            cap = Math.Min(cap, ReserveBudgetBytes / (8.0 + 4.0 * Math.Max(series, 0)));
+            cap = Math.Min(cap, int.MaxValue / 2);
+            return cap > count ? (int)cap : count;
         }
 
         // Reads the head (up to the header row) from the start, then moves on to the first whole line of the last
@@ -291,7 +342,13 @@ namespace MetricLens.Data
         {
             // No sep= line: a header with semicolons and no commas is a semicolon file (Excel in many European locales).
             if (!_sepLine && line.IndexOf(';') >= 0 && line.IndexOf(',') < 0) _sep = ';';
+            // Refuse a header with too many columns before splitting it (each column becomes a list of values). Separators in
+            // quotes are counted too, so this first check leaves room; the exact one follows the split.
+            int seps = 0;
+            foreach (char ch in line) if (ch == _sep) seps++;
+            if (seps > MaxColumns * 4) throw TooManyColumns(seps + 1);
             var h = Csv.Split(line, _sep);
+            if (h.Count > MaxColumns) throw TooManyColumns(h.Count);
             for (int i = 0; i < h.Count; i++) h[i] = h[i].Trim();
             _cols = new SeriesData[h.Count];
             _vals = new float[h.Count];
@@ -339,6 +396,12 @@ namespace MetricLens.Data
                 }
             }
             _headerDone = true;
+        }
+
+        static InvalidDataException TooManyColumns(int n)
+        {
+            return new InvalidDataException("The header line has " + (n > MaxColumns * 4 ? "more than " + MaxColumns * 4 : n.ToString(CultureInfo.InvariantCulture))
+                + " columns; this program reads files with at most " + MaxColumns + ".");
         }
 
         static bool Eq(string a, string b) { return string.Equals(a, b, StringComparison.OrdinalIgnoreCase); }
@@ -566,6 +629,8 @@ namespace MetricLens.Data
             double sec;
             if ((_secondsTime || Rec.Count == 0) && double.TryParse(_sep != ',' ? s.ToString().Replace(',', '.') : s, NumberStyles.Float, inv, out sec))
             {
+                // A number of seconds that does not fit a date (or is not a number) is a bad row, not an exception.
+                if (!(sec > -MaxSecondsBack && sec < MaxSecondsAhead)) return false;
                 _secondsTime = true;
                 t = SecondsBase.AddSeconds(sec);
                 return true;
@@ -577,7 +642,11 @@ namespace MetricLens.Data
             if ((_timeOnly || Rec.Count == 0) && TimeSpan.TryParseExact(s, TimeOnlyFormats, inv, out tod) && tod < TimeSpan.FromDays(1))
             {
                 if (!_timeOnly) { _timeOnly = true; _day = DateTime.Today; }
-                else if (tod < _lastTimeOfDay - TimeSpan.FromHours(12)) _day = _day.AddDays(1);
+                else if (tod < _lastTimeOfDay - TimeSpan.FromHours(12))
+                {
+                    if (_day >= DateTime.MaxValue.Date.AddDays(-1)) return false;
+                    _day = _day.AddDays(1);
+                }
                 _lastTimeOfDay = tod;
                 t = _day + tod;
                 return true;
