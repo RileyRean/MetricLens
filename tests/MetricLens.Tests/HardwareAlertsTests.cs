@@ -59,11 +59,14 @@ namespace MetricLens.Tests
             Environment.SetEnvironmentVariable("METRICLENS_DATA", _dir);
             Directory.CreateDirectory(_dir);
             _rog = Path.Combine(_dir, "rogcontrol", "state.json");
+            // The temporary folder is open to the test user; the who-may-change check is Windows' own and not tested here.
+            RogControlState.AclProblem = _ => null;
         }
 
         public void Dispose()
         {
             Environment.SetEnvironmentVariable("METRICLENS_DATA", null);
+            RogControlState.AclProblem = null;
             try { Directory.Delete(_dir, true); } catch { }
         }
 

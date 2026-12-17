@@ -78,13 +78,17 @@ namespace MetricLens
         // On Windows: the open file must be the file itself (no link) with one name (a second name could be any file the
         // writer could read but other users cannot), and nobody but Administrators, SYSTEM and TrustedInstaller may change it
         // or its folder (a user could otherwise write values that show up in every capture).
+        // Tests replace who-may-change checks (their temporary folders are open to the test user); null means WinAcl.ItemProblem.
+        internal static Func<string, string> AclProblem;
+
         static string WindowsCheck(FileStream fs, string path, string dir)
         {
+            Func<string, string> problem = AclProblem ?? (x => WinAcl.ItemProblem(x));
             if (WinAcl.IsLink(fs.SafeFileHandle)) return "it is a link to another place";
             if (WinAcl.NameCount(fs.SafeFileHandle) != 1) return "it has more than one name (a hard link)";
-            string p = WinAcl.ItemProblem(dir);
+            string p = problem(dir);
             if (p != null) return "its folder may be changed by others (" + p + ")";
-            p = WinAcl.ItemProblem(path);
+            p = problem(path);
             if (p != null) return "it may be changed by others (" + p + ")";
             return null;
         }
