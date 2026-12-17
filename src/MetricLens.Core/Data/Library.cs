@@ -130,8 +130,8 @@ namespace MetricLens.Data
                 if (!Directory.Exists(dir)) return;
                 foreach (var f in new DirectoryInfo(dir).GetFiles("*.csv"))
                 {
-                    // "<recording>.csv.frames.csv" belongs to its recording (FrameLog).
-                    if (FrameLog.IsSideFile(f.Name)) continue;
+                    // "<recording>.csv.frames.csv" and other side files end in .csv too: they belong to a recording.
+                    if (IsSideFile(f.Name)) continue;
                     var it = new LibraryItem
                     {
                         Path = f.FullName,
@@ -261,7 +261,7 @@ namespace MetricLens.Data
                 string dir = Paths.KeptIn(baseDir);
                 Directory.CreateDirectory(dir);
                 string target = Unique(dir, FileName(name, System.IO.Path.GetFileNameWithoutExtension(full)), full);
-                if (!IsSame(full, target)) { File.Move(full, target); FrameLog.Follow(full, target); }
+                if (!IsSame(full, target)) { File.Move(full, target); MoveSideFiles(full, target); }
                 newPath = target;
                 Log.Info("Kept " + full + " as " + target);
                 return true;
@@ -289,7 +289,7 @@ namespace MetricLens.Data
                 string dir = string.Equals(kind, "session", StringComparison.OrdinalIgnoreCase) ? Paths.SessionsIn(baseDir) : Paths.CapturesIn(baseDir);
                 Directory.CreateDirectory(dir);
                 string target = Unique(dir, System.IO.Path.GetFileNameWithoutExtension(full), full);
-                if (!IsSame(full, target)) { File.Move(full, target); FrameLog.Follow(full, target); }
+                if (!IsSame(full, target)) { File.Move(full, target); MoveSideFiles(full, target); }
                 newPath = target;
                 Log.Info("No longer kept: " + full + " moved to " + target);
                 return true;
@@ -320,7 +320,7 @@ namespace MetricLens.Data
                 string target = Unique(dir, FileName(name, ""), full);
                 if (string.Equals(full, target, StringComparison.Ordinal)) { newPath = full; return true; }
                 File.Move(full, target);
-                FrameLog.Follow(full, target);
+                MoveSideFiles(full, target);
                 newPath = target;
                 return true;
             }
@@ -354,14 +354,16 @@ namespace MetricLens.Data
                 catch (Exception ex) { failed++; if (first.Length == 0) first = ex.Message; continue; }
                 foreach (var f in files)
                 {
-                    if (keep.Contains(f.FullName) || FrameLog.IsSideFile(f.Name)) continue;
+                    // Side files move with their recording below, never on their own.
+                    if (IsSideFile(f.Name)) continue;
+                    if (keep.Contains(f.FullName)) continue;
                     if (InUse(f.FullName)) { busy++; continue; }
                     try
                     {
                         Directory.CreateDirectory(to);
                         string target = Unique(to, System.IO.Path.GetFileNameWithoutExtension(f.Name), f.FullName);
                         File.Move(f.FullName, target);
-                        FrameLog.Follow(f.FullName, target);
+                        MoveSideFiles(f.FullName, target);
                         moved++;
                         if (movedFiles != null) movedFiles.Add(new KeyValuePair<string, string>(f.FullName, target));
                     }
@@ -374,6 +376,89 @@ namespace MetricLens.Data
             error = string.Join(" ", errors);
             Log.Info("Moved " + moved + " recordings from " + fromBase + " to " + toBase + (error.Length > 0 ? "; " + error : "."));
             return moved;
+        }
+
+        // ---------- side files ----------
+
+        // A recording's companions, named "<recording>.csv" + suffix: the user's notes and score (RunMeta, written by the
+        // viewer) and PresentMon's frame times ("<capture>.csv.frames.csv"). They move with their recording (Keep, Unkeep,
+        // Rename, MoveAll) and are deleted with it (Retention, the Recordings page); they are never listed as recordings.
+        public const string FramesSuffix = ".frames.csv";
+        public static readonly string[] SideSuffixes = { RunMeta.Suffix, FramesSuffix };
+
+        // The side file paths a recording can have (whether they exist or not).
+        public static List<string> SideFiles(string recordingPath)
+        {
+            var list = new List<string>();
+            if (string.IsNullOrEmpty(recordingPath)) return list;
+            foreach (var s in SideSuffixes) list.Add(recordingPath + s);
+            return list;
+        }
+
+        // Whether a file lies directly in sessions\, captures\ or kept\ of a recordings folder MetricLens uses (the folder in
+        // use, the data folder, the earlier folders). Only there does the elevated viewer write side files: those folders
+        // are admin-only, while a log opened from anywhere else may sit in a folder the user's programs can change (a link
+        // planted at the side file's name would make the viewer write elsewhere).
+        public static bool InRecordingsFolder(CollectorSettings s, string path)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(path)) return false;
+                string dir = System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(path));
+                string sub = System.IO.Path.GetFileName(dir);
+                if (!(string.Equals(sub, "sessions", StringComparison.OrdinalIgnoreCase) || string.Equals(sub, "captures", StringComparison.OrdinalIgnoreCase) || string.Equals(sub, "kept", StringComparison.OrdinalIgnoreCase))) return false;
+                string parent = System.IO.Path.GetDirectoryName(dir);
+                var bases = new List<string> { Paths.Root };
+                if (s != null) { bases.Add(Paths.RecordingsBase(s)); bases.AddRange(Paths.OldRecordingsBases(s)); }
+                return bases.Any(b => Paths.SameFolder(b, parent));
+            }
+            catch { return false; }
+        }
+
+        // Whether a file name is a side file of a recording ("x.csv.meta.json", "x.csv.frames.csv").
+        public static bool IsSideFile(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return false;
+            foreach (var s in SideSuffixes)
+                if (name.EndsWith(".csv" + s, StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
+        }
+
+        // Moves the side files of a recording that was moved (plain files only; one already at the target is replaced: it
+        // belonged to no recording). Never throws; returns how many moved.
+        public static int MoveSideFiles(string oldRecordingPath, string newRecordingPath)
+        {
+            int n = 0;
+            if (string.IsNullOrEmpty(oldRecordingPath) || string.IsNullOrEmpty(newRecordingPath)) return 0;
+            foreach (var s in SideSuffixes)
+            {
+                string from = oldRecordingPath + s, to = newRecordingPath + s;
+                try
+                {
+                    if (string.Equals(from, to, StringComparison.Ordinal) || !File.Exists(from) || !Paths.IsPlainFile(from)) continue;
+                    File.Move(from, to, true);
+                    n++;
+                }
+                catch (Exception ex) { Log.Warn("Side file " + from + " not moved: " + ex.Message); }
+            }
+            return n;
+        }
+
+        // Deletes the side files of a deleted recording (plain files only). Never throws; returns how many were deleted.
+        public static int DeleteSideFiles(string recordingPath)
+        {
+            int n = 0;
+            foreach (var p in SideFiles(recordingPath))
+            {
+                try
+                {
+                    if (!File.Exists(p) || !Paths.IsPlainFile(p)) continue;
+                    File.Delete(p);
+                    n++;
+                }
+                catch (Exception ex) { Log.Warn("Side file " + p + " not deleted: " + ex.Message); }
+            }
+            return n;
         }
 
         // Whether another program (the collector) has the file open: it cannot be opened with FileShare.None then.

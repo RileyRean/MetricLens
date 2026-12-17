@@ -58,6 +58,10 @@ namespace MetricLens.Viewer
         readonly DispatcherTimer _watch = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
         List<LibraryItem> _items = new List<LibraryItem>();
         Dictionary<string, LibraryItem> _previous = new Dictionary<string, LibraryItem>(StringComparer.OrdinalIgnoreCase);
+        // Notes, tags and scores by path (RunMetaCache, read with the list), and the search words.
+        Dictionary<string, RunMeta> _metas = new Dictionary<string, RunMeta>(StringComparer.OrdinalIgnoreCase);
+        readonly SearchBox _search = new SearchBox("Search name, label, note, #tag", 240);
+        List<string> _words = new List<string>();
         CollectorState _state;
         CollectorSettings _settings = new CollectorSettings();
         int _filter = Benchmarks, _limit = Batch, _fillGen, _showGen;
@@ -86,6 +90,20 @@ namespace MetricLens.Viewer
             seg.Margin = new Thickness(20, 0, 0, 0);
             DockPanel.SetDock(seg, Dock.Left);
             TitleRow.Children.Add(seg);
+            // Search by name, benchmark, label, note and tags (every word must be found; #word only in tags). Ctrl+F.
+            _search.Margin = new Thickness(12, 0, 0, 0);
+            _search.Box.ToolTip = "Find runs by name, benchmark, label, note or tag (#tag). Every word must match. Ctrl+F; Esc clears.";
+            _search.Search += q => { _words = RunSearch.Words(q); _limit = Batch; _anchor = null; Show(); };
+            DockPanel.SetDock(_search, Dock.Left);
+            TitleRow.Children.Add(_search);
+            // Notes saved anywhere (this page, Compare, Home) show on the cards at once.
+            RunMetaCache.Changed += path =>
+            {
+                var m = RunMetaCache.Get(path);
+                if (m == null) return;
+                _metas[path] = m;
+                foreach (var e in _shown.Where(x => string.Equals(x.Item.Path, path, StringComparison.OrdinalIgnoreCase))) e.SetMeta(m);
+            };
 
             _compare = Ui.Primary(Ui.Button("Compare", "Open the chosen runs side by side on the Compare page (click 2 to 4 runs to choose them)."));
             var folder = Ui.Button("Open folder", "Show the recordings folder in Explorer.");
@@ -140,10 +158,19 @@ namespace MetricLens.Viewer
             var settings = CollectorSettings.Load();
             List<LibraryItem> list;
             string folders;
+            Dictionary<string, RunMeta> metas;
             try
             {
                 list = await System.Threading.Tasks.Task.Run(() => Library.List(settings, active));
                 folders = await System.Threading.Tasks.Task.Run(() => FolderStamp(settings, st));
+                // The notes of every recording (small side files, read again only when they changed).
+                var l = list;
+                metas = await System.Threading.Tasks.Task.Run(() =>
+                {
+                    var d = new Dictionary<string, RunMeta>(StringComparer.OrdinalIgnoreCase);
+                    foreach (var i in l) d[i.Path] = RunMetaCache.Load(i.Path);
+                    return d;
+                });
             }
             catch (Exception ex) { if (gen == _fillGen) _libStatus.Text = "The recordings could not be listed: " + ex.Message; return; }
             if (gen != _fillGen) return;
@@ -151,6 +178,7 @@ namespace MetricLens.Viewer
             _state = st;
             _settings = settings;
             _folders = folders;
+            _metas = metas;
             _previous = Library.PreviousOfEach(list);
             _listed = true;
             // Numbers of files that are gone are forgotten.
@@ -186,7 +214,19 @@ namespace MetricLens.Viewer
             if (IsVisible && _folders != null && now != _folders) FillLibrary();
         }
 
+        RunMeta MetaOf(LibraryItem it)
+        {
+            RunMeta m;
+            return _metas.TryGetValue(it.Path, out m) ? m : null;
+        }
+
         List<LibraryItem> Filtered()
+        {
+            if (_words.Count == 0) return ByFilter();
+            return ByFilter().Where(i => RunSearch.Matches(_words, i, MetaOf(i))).ToList();
+        }
+
+        List<LibraryItem> ByFilter()
         {
             switch (_filter)
             {
@@ -238,10 +278,13 @@ namespace MetricLens.Viewer
                     if (prev != null) { var p = prev; c.ComparePrevious.Click += (s, a) => ComparePair(p, it); }
                     RunSummary hit;
                     if (SummaryCache.TryGet(it, out hit)) c.SetSummary(hit);
-                    else cards.Add(c);
+                    // Every card goes through LoadSummaries: cached numbers come back at once, and it looks for a score.
+                    cards.Add(c);
                     e = c;
                 }
                 e.Open.Click += (s, a) => OpenOne(it);
+                var meta = MetaOf(it);
+                if (meta != null) e.SetMeta(meta);
                 e.MouseLeftButtonDown += (s, a) => OnEntryClick((Entry)s, a);
                 e.SetSelected(_selected.Contains(it.Path));
                 _shown.Add(e);
@@ -262,10 +305,13 @@ namespace MetricLens.Viewer
                 // Stops when a new list is shown or the page is left (opening runs on Compare should not wait for this).
                 if (gen != _showGen || !IsVisible) return;
                 var it = c.Item;
-                if (c.Live || it.Bytes > SummaryCache.MaxBytes) continue;
-                var sum = await System.Threading.Tasks.Task.Run(() => SummaryCache.Load(it));
+                if (c.Live) continue;
+                // The numbers, and a score from the benchmark's own files when the run has none yet (3DMark's result,
+                // PresentMon's average FPS): read only, on the worker.
+                var r = await System.Threading.Tasks.Task.Run(() => Tuple.Create(it.Bytes > SummaryCache.MaxBytes ? null : SummaryCache.Load(it), RunMetaCache.AutoImport(it)));
+                if (r.Item2 != null) { _metas[it.Path] = r.Item2; RunMetaCache.RaiseChanged(_ws, it.Path); }
                 if (gen != _showGen) return;
-                c.SetSummary(sum);
+                if (r.Item1 != null) c.SetSummary(r.Item1);
             }
         }
 
@@ -285,6 +331,11 @@ namespace MetricLens.Viewer
             int sessions = _items.Count(i => i.Kind == "session"), runs = _items.Count(i => i.Kind != "session");
             bool setUp = Directory.Exists(Paths.RecordingsBase(_settings));
             if (!_listed) { title = "Reading the recordings…"; text = ""; }
+            else if (_words.Count > 0 && ByFilter().Count > 0)
+            {
+                title = "Nothing matches '" + _search.Text.Trim() + "'";
+                text = "The search looks at names, benchmarks, labels, notes and tags (#tag looks at tags only). Esc in the search box shows everything again.";
+            }
             else if (_items.Count == 0)
             {
                 title = "No recordings yet";
@@ -404,6 +455,9 @@ namespace MetricLens.Viewer
 
             public bool Selected { get { return _sel; } }
 
+            // The label, tags and note line (and the score on result cards).
+            public virtual void SetMeta(RunMeta m) { }
+
             public void SetSelected(bool on)
             {
                 _sel = on;
@@ -430,6 +484,13 @@ namespace MetricLens.Viewer
             readonly TextBlock _extra = new TextBlock { FontSize = 12, Margin = new Thickness(0, 3, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis, Visibility = Visibility.Collapsed };
             readonly bool _withDate;
             public readonly Button ComparePrevious;
+            // The user's label, tags and note under the name; the score (big) and score per watt before the numbers.
+            readonly TextBlock _notes = new TextBlock { Foreground = Ui.Muted, FontSize = 12, Margin = new Thickness(0, 3, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis, Visibility = Visibility.Collapsed };
+            readonly TextBlock _score = Fmt.Tabular(new TextBlock { Text = "", FontSize = 20, FontWeight = FontWeights.SemiBold, Foreground = Ui.Text });
+            readonly TextBlock _perWatt = Fmt.Tabular(new TextBlock { Foreground = Ui.Muted, FontSize = 11 });
+            readonly StackPanel _scoreCell = new StackPanel { Width = 118, Visibility = Visibility.Hidden, Margin = new Thickness(0, 0, 8, 0) };
+            RunMeta _metaShown;
+            RunSummary _sumShown;
 
             public ResultCard(LibraryItem it, bool withDate, bool live, LibraryItem previous) : base(it, live, new Thickness(12, 10, 10, 10))
             {
@@ -453,10 +514,15 @@ namespace MetricLens.Viewer
                 left.Children.Add(name);
                 left.Children.Add(line);
                 left.Children.Add(_extra);
+                left.Children.Add(_notes);
                 Grid.SetColumn(left, 1);
                 grid.Children.Add(left);
 
                 var nums = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+                _scoreCell.Children.Add(new TextBlock { Text = "Score", Foreground = Ui.Muted, FontSize = 11 });
+                _scoreCell.Children.Add(_score);
+                _scoreCell.Children.Add(_perWatt);
+                nums.Children.Add(_scoreCell);
                 for (int i = 0; i < Keys.Length; i++)
                 {
                     var v = Fmt.Tabular(new TextBlock { Text = "–", FontSize = 18, FontWeight = FontWeights.SemiBold, Foreground = Ui.Text });
@@ -517,9 +583,35 @@ namespace MetricLens.Viewer
                 _meta.Text = string.Join("  ·  ", parts);
             }
 
+            public override void SetMeta(RunMeta m)
+            {
+                _metaShown = m;
+                string line = RunSearch.Summary(m);
+                _notes.Text = line;
+                _notes.ToolTip = m != null && m.Note.Length > 0 ? m.Note : null;
+                _notes.Visibility = line.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+                ShowScore();
+            }
+
+            void ShowScore()
+            {
+                var m = _metaShown;
+                if (m == null || !m.Score.HasValue) { _scoreCell.Visibility = Visibility.Hidden; return; }
+                _scoreCell.Visibility = Visibility.Visible;
+                _score.Inlines.Clear();
+                _score.Inlines.Add(new System.Windows.Documents.Run(Scores.Format(m.Score.Value)));
+                if (m.ScoreUnit.Length > 0) _score.Inlines.Add(new System.Windows.Documents.Run(" " + m.ScoreUnit) { FontSize = 11, FontWeight = FontWeights.Normal, Foreground = Ui.Muted });
+                double pw = Scores.PerWatt(m.Score, _sumShown);
+                _perWatt.Text = double.IsNaN(pw) ? "" : Scores.Format(pw) + " " + Scores.PerWattUnit(m.ScoreUnit);
+                _scoreCell.ToolTip = "The benchmark's score" + (m.ScoreSource.Length > 0 && m.ScoreSource != "manual" ? " (imported: " + m.ScoreSource + ")" : "")
+                    + (double.IsNaN(pw) ? "" : "\nPer watt: the score over the average CPU + GPU power during the benchmark (" + Ui.Num(Scores.AveragePower(_sumShown)) + " W).");
+            }
+
             public void SetSummary(RunSummary sum)
             {
                 if (sum == null) return;
+                _sumShown = sum;
+                ShowScore();
                 if (sum.HasBenchmark && sum.Seconds > 0) SetMeta(sum.Seconds);
                 SetExtra(sum);
                 for (int i = 0; i < Keys.Length; i++)
@@ -538,6 +630,14 @@ namespace MetricLens.Viewer
         // An everyday recording: one slim row (start to end, length, size); never read for numbers (it can be large).
         sealed class SessionRow : Entry
         {
+            readonly TextBlock _notes = new TextBlock { Foreground = Ui.Muted, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 360, Margin = new Thickness(4, 0, 0, 0) };
+
+            public override void SetMeta(RunMeta m)
+            {
+                _notes.Text = RunSearch.Summary(m, 50);
+                _notes.ToolTip = m != null && m.Note.Length > 0 ? m.Note : null;
+            }
+
             public SessionRow(LibraryItem it, bool withDate, bool live) : base(it, live, new Thickness(12, 6, 10, 6))
             {
                 var grid = new Grid();
@@ -553,6 +653,7 @@ namespace MetricLens.Viewer
                 row.Children.Add(Fmt.Tabular(new TextBlock { Text = LengthText((it.Modified - it.Started).TotalSeconds), Foreground = Ui.Muted, Width = 100, VerticalAlignment = VerticalAlignment.Center }));
                 row.Children.Add(Fmt.Tabular(new TextBlock { Text = Size(it.Bytes), Foreground = Ui.Muted, Width = 80, VerticalAlignment = VerticalAlignment.Center }));
                 AddTags(row, it, live);
+                row.Children.Add(_notes);
                 Grid.SetColumn(row, 1);
                 grid.Children.Add(row);
                 Grid.SetColumn(Open, 2);
@@ -606,6 +707,7 @@ namespace MetricLens.Viewer
 
         void OnKey(object sender, KeyEventArgs a)
         {
+            if (a.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control) { FocusSearch(); a.Handled = true; return; }
             if (a.OriginalSource is TextBox) return;
             if (a.Key == Key.Enter && _selected.Count > 0) { AddSelected(); a.Handled = true; }
             else if (a.Key == Key.Delete && _selected.Count > 0) { DeleteSelected(); a.Handled = true; }
@@ -636,6 +738,7 @@ namespace MetricLens.Viewer
             if (other != null)
                 add("Compare with the " + (previous.Count > 0 ? "previous " : "latest other ") + it.Benchmark + " run (" + other.Started.ToString("d MMM, HH:mm", CultureInfo.CurrentCulture) + ")", () => ComparePair(other, it));
             m.Items.Add(new Separator());
+            add("Notes and score…", () => EditNotes(it));
             if (!it.Kept) add("Keep…  (never delete it)", () => KeepItem(it));
             else
             {
@@ -744,6 +847,20 @@ namespace MetricLens.Viewer
 
         void DeleteSelected() { Delete(_selected.ToList()); }
 
+        // Label, tags, note and score of a recording (a small window; saved next to the recording).
+        void EditNotes(LibraryItem it)
+        {
+            RunSummary sum;
+            SummaryCache.TryGet(it, out sum);
+            NotesWindow.Edit(Window.GetWindow(this), _ws, it.Path, it.Title + "  ·  " + it.Started.ToString("d MMM yyyy, HH:mm", CultureInfo.CurrentCulture), sum);
+        }
+
+        // Ctrl+F on this page.
+        public void FocusSearch() { _search.FocusBox(); }
+
+        // For the UI pictures: a search typed in (shown after the search box's short delay).
+        public void SearchForShot(string q) { _search.Text = q; }
+
         // Deletes the recordings after one question; files the collector is writing are left alone.
         void Delete(List<string> paths)
         {
@@ -760,6 +877,9 @@ namespace MetricLens.Viewer
             {
                 try { File.Delete(path); MetricLens.Data.FrameLog.Delete(path); done++; }
                 catch (Exception ex) { error = ex.Message; continue; }
+                // Its notes and frame times go with it.
+                Library.DeleteSideFiles(path);
+                RunMetaCache.Forget(path);
                 _selected.Remove(path);
                 // Its run goes too (found by full path, also after it was kept or renamed).
                 var open = _ws.RunOf(path);

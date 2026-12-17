@@ -48,6 +48,8 @@ namespace MetricLens.Viewer
             Margin = new Thickness(14, 12, 14, 0);
             ws.Rebuild += Fill;
             ws.Redraw += Refresh;
+            // Notes saved here or on another page: the header shows them at once.
+            RunMetaCache.Changed += path => { if (_ws.Runs.Any(r => string.Equals(r.Rec.Path, path, StringComparison.OrdinalIgnoreCase))) Fill(); };
             SizeChanged += (s, a) => { if (a.WidthChanged && _ws.Runs.Count > 0 && (Narrow() != _narrow || (Column() < TightColumn) != _tight)) Fill(); };
             Fill();
         }
@@ -93,8 +95,9 @@ namespace MetricLens.Viewer
             int row = 0;
             Func<int> next = () => { g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); return row++; };
 
-            // Who: letter, line style (overlay), name, date and length.
-            int who = next(), when = next();
+            // Who: letter, line style (overlay), name, date and length; then the user's label, tags and note.
+            int who = next(), when = next(), notes = next();
+            LoadMetas();
             bool bench = _ws.Runs.Any(r => r.Summary.HasBenchmark);
             var cards = new List<FrameworkElement>();
             Put(g, new TextBlock
@@ -110,6 +113,15 @@ namespace MetricLens.Viewer
                 cards.Add(Put(g, RunCard(), 0, i + 1));
                 Put(g, Identity(r), who, i + 1).Margin = new Thickness(16, 6, 2, 0);
                 Put(g, Meta(r), when, i + 1).Margin = Pad(0, 4);
+                Put(g, NotesLine(r), notes, i + 1).Margin = Pad(0, 4);
+            }
+
+            // The benchmark's score (when a run has one) with score per watt; the others' difference to the first run.
+            if (_ws.Runs.Any(r => ScoreOf(r) != null))
+            {
+                int y = next();
+                Put(g, RowLabel("Score", "The benchmark's own result (typed in Notes and score, or imported from 3DMark's result file or PresentMon). The small line: score per watt (over the average CPU + GPU power during the benchmark), or the difference to run " + _ws.Runs[0].Letter + "."), y, 0);
+                for (int i = 0; i < _ws.Runs.Count; i++) Put(g, ScoreCell(_ws.Runs[i]), y, i + 1).Margin = Pad(1, 3);
             }
             AddExtras(g, next);
 
@@ -221,6 +233,77 @@ namespace MetricLens.Viewer
                     Put(g, t, y, i + 1).Margin = Pad(2, 2);
                 }
             }
+        }
+
+        // The notes of the open runs come from RunMetaCache: read on a worker the first time, then the header is built again.
+        bool _metaLoading;
+
+        async void LoadMetas()
+        {
+            var missing = _ws.Runs.Where(r => RunMetaCache.Get(r.Rec.Path) == null && !string.IsNullOrEmpty(r.Rec.Path)).Select(r => r.Rec.Path).ToList();
+            if (missing.Count == 0 || _metaLoading) return;
+            _metaLoading = true;
+            try { await System.Threading.Tasks.Task.Run(() => { foreach (var p in missing) RunMetaCache.Load(p); }); }
+            catch { }
+            finally { _metaLoading = false; }
+            Fill();
+        }
+
+        static RunMeta MetaOf(Run r) { return RunMetaCache.Get(r.Rec.Path); }
+
+        static RunMeta ScoreOf(Run r)
+        {
+            var m = MetaOf(r);
+            return m != null && m.Score.HasValue ? m : null;
+        }
+
+        // Label, tags and note of a run, or a hint: a click opens the notes editor.
+        FrameworkElement NotesLine(Run r)
+        {
+            var m = MetaOf(r);
+            string text = RunSearch.Summary(m, 60);
+            var t = new TextBlock
+            {
+                Text = text.Length > 0 ? text : "+ Notes and score",
+                Foreground = text.Length > 0 ? Ui.Text : Ui.Muted, FontSize = 11.5, TextTrimming = TextTrimming.CharacterEllipsis,
+                Cursor = Cursors.Hand, Background = Brushes.Transparent,
+                ToolTip = (m != null && m.Note.Length > 0 ? m.Note + "\n\n" : "") + "Click to edit run " + r.Letter + "'s label, tags, note and score."
+            };
+            t.MouseLeftButtonUp += (s, a) => EditNotes(r);
+            return t;
+        }
+
+        void EditNotes(Run r)
+        {
+            if (r.Live) { _ws.Say("Add notes once the recording has ended."); return; }
+            NotesWindow.Edit(Window.GetWindow(this), _ws, r.Rec.Path, "Run " + r.Letter + "  ·  " + RunName(r), r.Summary);
+        }
+
+        FrameworkElement ScoreCell(Run r)
+        {
+            var m = ScoreOf(r);
+            var box = new WrapPanel { Background = Brushes.Transparent, Cursor = Cursors.Hand };
+            box.MouseLeftButtonUp += (s, a) => EditNotes(r);
+            if (m == null)
+            {
+                box.Children.Add(new TextBlock { Text = "–", Foreground = Ui.Muted, FontSize = 15 });
+                box.ToolTip = "No score for run " + r.Letter + ". Click to add one.";
+                return box;
+            }
+            var value = new TextBlock { Foreground = Ui.Text, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 8, 0) };
+            value.Inlines.Add(new System.Windows.Documents.Run(Scores.Format(m.Score.Value)) { FontSize = 20, FontWeight = FontWeights.SemiBold });
+            if (m.ScoreUnit.Length > 0) value.Inlines.Add(new System.Windows.Documents.Run(" " + m.ScoreUnit) { FontSize = 11.5, Foreground = Ui.Muted });
+            box.Children.Add(Fmt.Tabular(value));
+            double pw = Scores.PerWatt(m.Score, r.Summary);
+            var first = _ws.Runs[0];
+            var fm = first != r ? ScoreOf(first) : null;
+            string sub = !double.IsNaN(pw) ? Scores.Format(pw) + " " + Scores.PerWattUnit(m.ScoreUnit) : "";
+            if (fm != null && fm.Score.Value != 0 && string.Equals(fm.ScoreUnit, m.ScoreUnit, StringComparison.OrdinalIgnoreCase))
+                sub += (sub.Length > 0 ? "  ·  " : "") + Fmt.Percent(m.Score.Value - fm.Score.Value, fm.Score.Value);
+            if (sub.Length > 0) box.Children.Add(Fmt.Tabular(new TextBlock { Text = sub, Foreground = Ui.Muted, FontSize = 11.5, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 3) }));
+            box.ToolTip = "Score of run " + r.Letter + (m.ScoreSource.Length > 0 && m.ScoreSource != "manual" ? " (imported: " + m.ScoreSource + ")" : "")
+                + (double.IsNaN(pw) ? "" : "\nPer watt: over " + Ui.Num(Scores.AveragePower(r.Summary)) + " W average CPU + GPU power during the benchmark.") + "\nClick to edit.";
+            return box;
         }
 
         static Thickness Pad(double top, double bottom) { return new Thickness(16, top, 8, bottom); }

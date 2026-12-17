@@ -142,6 +142,14 @@ namespace MetricLens.Viewer
             if (current != null && h != null) h(current);
         }
 
+        SettingsSearch _finder;
+
+        // Ctrl+F on the settings page.
+        public void FocusSearch() { if (_finder != null) _finder.FocusBox(); }
+
+        // For the UI pictures.
+        public void SearchForShot(string q) { if (_finder != null) _finder.SearchForShot(q); }
+
         public SettingsPage(MainWindow owner)
         {
             _up = owner.Updater;
@@ -157,6 +165,8 @@ namespace MetricLens.Viewer
             setup.Click += (s, a) => { new SetupWindow(_owner).ShowDialog(); _owner.ReopenSettings("Collector"); };
             var folder = Ui.Button("Open data folder");
             var log = Ui.Button("Open log");
+            var diag = Ui.Button("Copy diagnostics", "Copy versions, the service and PawnIO state, folders, free space and the end of both logs to the clipboard, for a bug report.");
+            diag.Click += (s, a) => DiagnosticsReport.Copy(m => _status.Text = m);
             _install.Click += (s, a) => Install();
             _remove.Click += (s, a) =>
             {
@@ -177,7 +187,7 @@ namespace MetricLens.Viewer
                 Ui.Title("Service"),
                 Ui.Note("The collector is a Windows service: it starts with Windows, before anyone signs in, and writes every poll to a session file at once, so a crash or power loss loses at most the last couple of seconds. The next start marks such a file as ended unexpectedly."),
                 _state, _stateMore,
-                Ui.Buttons(setup, _install, _remove, _start, _stop, folder, log),
+                Ui.Buttons(setup, _install, _remove, _start, _stop, folder, log, diag),
                 Ui.Section("PawnIO driver"),
                 Ui.Note("LibreHardwareMonitor reads the CPU's registers and the motherboard's sensor chip through PawnIO, the driver RogControl uses too. CPU temperatures, core clocks, CPU power and motherboard fans and voltages need it; GPU, load, battery and drive sensors do not. Both programs can run at the same time."),
                 _pawn,
@@ -362,6 +372,10 @@ namespace MetricLens.Viewer
             var barBox = new Border { Child = bar, Background = Ui.Br("#C0141416"), BorderBrush = Ui.Br("#2E2F36"), BorderThickness = new Thickness(0, 1, 0, 0) };
             SetDock(barBox, Dock.Bottom);
             Children.Add(barBox);
+            // Ctrl+F: find any setting by its text.
+            _finder = new SettingsSearch(_scroll, _page);
+            SetDock(_finder, Dock.Top);
+            Children.Add(_finder);
             Children.Add(_scroll);
             ShowEstimate();
 

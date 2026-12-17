@@ -40,6 +40,8 @@ namespace MetricLens.Viewer
         readonly StackPanel _latest = new StackPanel();
         readonly StackPanel _recent = new StackPanel();
         readonly Border _recentCard;
+        // First-run checklist (what is still missing), on top until everything is done or it is hidden.
+        readonly ChecklistCard _checklist;
 
         // The collector's session file, read as it grows (only new lines at each tick).
         RecordingReader _reader;
@@ -56,7 +58,7 @@ namespace MetricLens.Viewer
 
         // Run summaries by file, so showing the page again does not read the files again.
 
-        sealed class Result { public LibraryItem Item; public RunSummary Sum; }
+        sealed class Result { public LibraryItem Item; public RunSummary Sum; public RunMeta Meta; }
         sealed class Results { public Result Latest, Previous; public List<Result> Recent = new List<Result>(); }
 
         public HomePage(MainWindow main)
@@ -87,7 +89,10 @@ namespace MetricLens.Viewer
             // ---------- Latest benchmark, Recent results ----------
             _recentCard = Ui.Card(_recent, 0);
             _recentCard.Visibility = Visibility.Collapsed;
-            var content = Ui.Stack(top, Ui.Card(_latest), _recentCard);
+            _checklist = new ChecklistCard(main, RunSetup);
+            var content = Ui.Stack(_checklist, top, Ui.Card(_latest), _recentCard);
+            // Notes or a score saved anywhere: the latest benchmark card shows them.
+            RunMetaCache.Changed += p => { if (IsVisible) LoadResults(); };
             Children.Add(new ScrollViewer { Content = content, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false });
 
             _latest.Children.Add(Ui.Title("Latest benchmark"));
@@ -98,7 +103,7 @@ namespace MetricLens.Viewer
             // Only while the page is shown: no reading or timers behind other pages.
             IsVisibleChanged += (s, a) =>
             {
-                if (IsVisible) { _timer.Start(); Tick(); LoadResults(); LoadPc(); }
+                if (IsVisible) { _timer.Start(); Tick(); LoadResults(); LoadPc(); _checklist.Refresh(); }
                 else _timer.Stop();
             };
             Unloaded += (s, a) => _timer.Stop();
@@ -249,6 +254,7 @@ namespace MetricLens.Viewer
             // The setup may have changed the saved settings: the settings page is built again when it is opened next.
             _main.ReopenSettings("Home");
             Tick();
+            _checklist.Refresh();
         }
 
         // ---------- This PC ----------
@@ -348,8 +354,10 @@ namespace MetricLens.Viewer
             var r = new Results();
             if (caps.Count == 0) return r;
             r.Latest = new Result { Item = caps[0], Sum = SummaryOf(caps[0]) };
+            // Its notes, and its score from the benchmark's own files when it has none yet (3DMark, PresentMon).
+            r.Latest.Meta = RunMetaCache.AutoImport(caps[0]) ?? RunMetaCache.Load(caps[0].Path);
             var prev = Library.Previous(caps[0], all).FirstOrDefault(p => !string.Equals(p.Path, capturing, StringComparison.OrdinalIgnoreCase));
-            if (prev != null) r.Previous = new Result { Item = prev, Sum = SummaryOf(prev) };
+            if (prev != null) r.Previous = new Result { Item = prev, Sum = SummaryOf(prev), Meta = RunMetaCache.Load(prev.Path) };
             foreach (var it in caps.Take(RecentCount)) r.Recent.Add(it == caps[0] ? r.Latest : new Result { Item = it, Sum = SummaryOf(it) });
             return r;
         }
@@ -371,7 +379,8 @@ namespace MetricLens.Viewer
                 _latest.Children.Add(Ui.Title("Latest benchmark"));
                 _latest.Children.Add(new TextBlock { Text = "No benchmark results yet", FontSize = 18, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 10, 0, 2) });
                 _latest.Children.Add(Ui.Note("When a benchmark from the Benchmarks list starts (3DMark, Cinebench, Geekbench, FurMark and more), the collector saves a capture of it with the minute before and after. When it ends, its temperatures, power and clocks show here, next to the run before it. A test no rule catches can be captured by hand with Capture on the Compare page."));
-                _latest.Children.Add(Ui.Buttons(rules));
+                var reopenEmpty = ReopenButton();
+                _latest.Children.Add(reopenEmpty != null ? Ui.Buttons(rules, reopenEmpty) : Ui.Buttons(rules));
                 return;
             }
             var it = r.Latest.Item;
@@ -387,6 +396,12 @@ namespace MetricLens.Viewer
             var open = Ui.Button("Open", "Show this run's graphs on the Compare page.");
             open.Click += (s, a) => Open(it.Path);
             buttons.Add(open);
+            var notesBtn = Ui.Button("Notes and score…", "Give this run a label, tags, a note and its benchmark score.");
+            var latestSum = sum;
+            notesBtn.Click += (s, a) => NotesWindow.Edit(_main, _ws, it.Path, it.Title + "  ·  " + When(it.Started), latestSum);
+            buttons.Add(notesBtn);
+            var reopen = ReopenButton();
+            if (reopen != null) buttons.Add(reopen);
             _latest.Children.Add(Ui.Title("Latest benchmark", buttons.ToArray()));
 
             var name = new TextBlock { Margin = new Thickness(0, 8, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis };
@@ -399,6 +414,24 @@ namespace MetricLens.Viewer
             if (it.Crashed) facts.Add("the recording ended unexpectedly");
             facts.Add(prev != null ? "▲▼ average against the previous run of " + InText(When(prev.Item.Started)) : "no earlier run of this benchmark to compare with");
             _latest.Children.Add(Fmt.Tabular(new TextBlock { Text = string.Join("  ·  ", facts), Foreground = Ui.Muted, Margin = new Thickness(0, 0, 0, 12), TextWrapping = TextWrapping.Wrap }));
+            var meta = r.Latest.Meta;
+            string notes = RunSearch.Summary(meta, 140);
+            if (notes.Length > 0) _latest.Children.Add(new TextBlock { Text = notes, Foreground = Ui.Text, Margin = new Thickness(0, -6, 0, 12), TextWrapping = TextWrapping.Wrap });
+            // The score big, with score per watt and the difference to the previous run's score.
+            if (meta != null && meta.Score.HasValue)
+            {
+                double pw = Scores.PerWatt(meta.Score, sum);
+                string sub = double.IsNaN(pw) ? "" : Scores.Format(pw) + " " + Scores.PerWattUnit(meta.ScoreUnit);
+                var pm = prev != null ? prev.Meta : null;
+                if (pm != null && pm.Score.HasValue && pm.Score.Value != 0 && string.Equals(pm.ScoreUnit, meta.ScoreUnit, StringComparison.OrdinalIgnoreCase))
+                    sub += (sub.Length > 0 ? "  ·  " : "") + Fmt.Percent(meta.Score.Value - pm.Score.Value, pm.Score.Value) + " vs previous";
+                var tile = Ui.StatTile("Score", Scores.Format(meta.Score.Value), meta.ScoreUnit, sub.Length > 0 ? sub : null);
+                tile.HorizontalAlignment = HorizontalAlignment.Left;
+                tile.MinWidth = 220;
+                tile.ToolTip = "The benchmark's own result" + (meta.ScoreSource.Length > 0 && meta.ScoreSource != "manual" ? " (imported: " + meta.ScoreSource + ")" : "")
+                    + (double.IsNaN(pw) ? "" : ". Per watt: over the average CPU + GPU power during the benchmark (" + Ui.Num(Scores.AveragePower(sum)) + " W).");
+                _latest.Children.Add(tile);
+            }
 
             if (sum == null || sum.Items.Count == 0)
             {
@@ -484,6 +517,15 @@ namespace MetricLens.Viewer
         }
 
         // ---------- shared ----------
+
+        // "Reopen last comparison" when there is one (null otherwise).
+        Button ReopenButton()
+        {
+            if (!LastCompare.Available(_ws)) return null;
+            var b = Ui.Button("Reopen last comparison", "Open the runs of the last comparison again, lined up as they were:\n" + LastCompare.Describe(_ws));
+            b.Click += (s, a) => { _ws.Say(LastCompare.Reopen(_ws)); _main.ShowPage("Compare"); };
+            return b;
+        }
 
         // Opens the recordings on the Compare page (which shows itself when a run is added); a file the collector is
         // writing opens live.
