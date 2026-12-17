@@ -56,7 +56,30 @@ namespace MetricLens
         public int PostRollSeconds { get; set; } = 60;
         // A benchmark that ran for less than this (a launcher opened and closed) does not keep its capture.
         public int MinBenchmarkSeconds { get; set; } = 10;
+        // Frame times of the game or benchmark during a capture whose process is known, through PresentMon (only once the
+        // viewer downloaded the pinned build into tools\; see FrameCapture). Without PresentMon this does nothing.
+        public bool RecordFrames { get; set; } = true;
         public List<BenchmarkRule> Benchmarks { get; set; } = DefaultBenchmarks();
+
+        // ---------- game captures (GameWatcher) ----------
+        // Games get captures like benchmarks: a process matching Games at once, or a process from one of GameFolders while
+        // the GPU load stays at or above GameGpuLoad % for GameSeconds (until it stays below for GameIdleSeconds). GameIgnore:
+        // launchers and helpers in those folders.
+        public bool CaptureGames { get; set; } = true;
+        public int GameGpuLoad { get; set; } = 60;
+        public int GameSeconds { get; set; } = 60;
+        // A game found by its folder (not a named one) ends when the GPU load stays below GameGpuLoad this long.
+        public int GameIdleSeconds { get; set; } = 60;
+        public List<string> GameFolders { get; set; } = DefaultGameFolders();
+        public List<BenchmarkRule> Games { get; set; } = new List<BenchmarkRule>();
+        public List<string> GameIgnore { get; set; } = DefaultGameIgnore();
+        // Write RogControl's settings (%ProgramData%\RogControl\state.json, see RogControlState) into each capture.
+        public bool ReadRogControl { get; set; } = true;
+
+        // ---------- hardware errors and alerts ----------
+        // Watch the System event log for WHEA-Logger events (hardware errors) and mark them in the recordings.
+        public bool WatchWhea { get; set; } = true;
+        public List<AlertRule> Alerts { get; set; } = DefaultAlerts();
 
         // ---------- storage ----------
         // Where sessions, captures and kept recordings go; "" = the data folder (%ProgramData%\MetricLens, Paths.Root).
@@ -99,6 +122,48 @@ namespace MetricLens
             };
         }
 
+        // Folders games are installed in, as path fragments (anywhere in a program's path) or full folders ("D:\Games\").
+        public static List<string> DefaultGameFolders()
+        {
+            return new List<string>
+            {
+                // Not \WindowsApps\: every Store app (Photos, Teams, Store helpers) lives there. Xbox app games go to
+                // \XboxGames\ by default.
+                @"\steamapps\common\", @"\Epic Games\", @"\GOG Galaxy\Games\", @"\GOG Games\", @"\XboxGames\",
+                @"\Riot Games\", @"\Ubisoft Game Launcher\games\",
+                @"\EA Games\", @"\Electronic Arts\", @"\Battle.net\", @"\Rockstar Games\"
+            };
+        }
+
+        // Processes in game folders that are not the game (patterns as in BenchmarkRule).
+        public static List<string> DefaultGameIgnore()
+        {
+            return new List<string>
+            {
+                "*launcher*", "*crash*", "*report*", "*setup*", "*install*", "*redist*", "vc_redist*", "dxsetup", "*updater*",
+                "EasyAntiCheat*", "BEService*", "*anticheat*", "steamwebhelper", "EpicWebHelper", "*helper", "UnityCrashHandler*",
+                "CefSharp*", "QtWebEngineProcess", "*overlay*", "GalaxyClient*", "Battle.net*", "Agent", "RiotClient*", "EADesktop*",
+                "Origin*", "upc", "UbisoftConnect*", "GameBar*", "XboxPcApp*", "gamingservices*",
+                // Background services of launchers that run all day from their folders.
+                "EABackground*", "EAConnect*", "Link2EA*", "EACefSubProcess*", "EALocalHost*", "EAAntiCheat*", "EOSOverlay*",
+                "EpicOnlineServices*", "*Service", "*Svc", "SocialClub*", "Rockstar*Launcher*", "RockstarErrorHandler*",
+                "Uplay*", "UbisoftExtension*", "GalaxyCommunication*", "GalaxyPeer*", "vgc", "vgtray", "*WebHelper*", "steam",
+                "BlizzardBrowser*"
+            };
+        }
+
+        // Alert rules a new installation starts with (all can be changed or removed in Settings, Alerts).
+        public static List<AlertRule> DefaultAlerts()
+        {
+            return new List<AlertRule>
+            {
+                new AlertRule(AlertTargets.CpuTemp, false, 95, 10),
+                new AlertRule(AlertTargets.GpuHotSpot, false, 105, 10),
+                new AlertRule(AlertTargets.GpuTemp, false, 87, 30, false),
+                new AlertRule(AlertTargets.Whea, false, 0, 0) { CooldownSeconds = 60 }
+            };
+        }
+
         public bool IsRecorded(SensorInfo s)
         {
             if (s == null) return false;
@@ -136,6 +201,25 @@ namespace MetricLens
                 if (b.Processes == null) b.Processes = new List<string>();
                 b.Processes.RemoveAll(string.IsNullOrWhiteSpace);
             }
+            if (GameFolders == null) GameFolders = DefaultGameFolders();
+            if (GameIgnore == null) GameIgnore = DefaultGameIgnore();
+            if (Games == null) Games = new List<BenchmarkRule>();
+            if (Alerts == null) Alerts = DefaultAlerts();
+            GameFolders = GameFolders.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x.Trim()).Take(100).ToList();
+            GameIgnore = GameIgnore.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x.Trim()).Take(200).ToList();
+            Games.RemoveAll(b => b == null);
+            foreach (var b in Games)
+            {
+                if (b.Name == null) b.Name = "";
+                if (b.Processes == null) b.Processes = new List<string>();
+                b.Processes.RemoveAll(string.IsNullOrWhiteSpace);
+            }
+            Alerts.RemoveAll(a => a == null);
+            if (Alerts.Count > 50) Alerts.RemoveRange(50, Alerts.Count - 50);
+            foreach (var a in Alerts) a.Normalize();
+            GameGpuLoad = Clamp(GameGpuLoad, 1, 100);
+            GameSeconds = Clamp(GameSeconds, 0, 3600);
+            GameIdleSeconds = Clamp(GameIdleSeconds, 5, 3600);
             IntervalMs = Clamp(IntervalMs, 250, 60000);
             FlushToDiskSeconds = Clamp(FlushToDiskSeconds, 0, 300);
             PreRollSeconds = Clamp(PreRollSeconds, 0, 1800);
@@ -187,6 +271,14 @@ namespace MetricLens
             if (columns < 0) columns = 0;
             long samples = 24L * 3600 * 1000 / intervalMs;
             return samples * (24 + 6L * columns);
+        }
+
+        // Bytes of a frames side file per hour of a capture with frame times (RecordFrames): one line of about 20 bytes
+        // ("12.345,16.67,24.1") per frame. These count toward MaxCapturesMB like the captures themselves.
+        public static long EstimateFrameBytesPerHour(double fps)
+        {
+            if (double.IsNaN(fps) || fps < 0) fps = 0;
+            return (long)(fps * 3600 * 20);
         }
 
         // ---------- recordings folder ----------

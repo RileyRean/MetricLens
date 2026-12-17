@@ -16,7 +16,7 @@ namespace MetricLens.Viewer
     // and the difference to the first run for the others), and how it is lined up (the event that is time 0, a fine
     // shift in seconds) with a button to remove it. Labels sit once in a column on the left, so the numbers of all runs
     // line up in rows and fit next to each other even in a narrow window.
-    public sealed class RunsBar : StackPanel
+    public sealed partial class RunsBar : StackPanel
     {
         // Rows shown until "more" is opened, so the graphs do not move far down.
         const int ShownRows = 4;
@@ -48,6 +48,8 @@ namespace MetricLens.Viewer
             Margin = new Thickness(14, 12, 14, 0);
             ws.Rebuild += Fill;
             ws.Redraw += Refresh;
+            // Notes saved here or on another page: the header shows them at once.
+            RunMetaCache.Changed += path => { if (_ws.Runs.Any(r => string.Equals(r.Rec.Path, path, StringComparison.OrdinalIgnoreCase))) Fill(); };
             SizeChanged += (s, a) => { if (a.WidthChanged && _ws.Runs.Count > 0 && (Narrow() != _narrow || (Column() < TightColumn) != _tight)) Fill(); };
             Fill();
         }
@@ -77,6 +79,7 @@ namespace MetricLens.Viewer
         {
             Children.Clear();
             _cells.Clear();
+            _analysisCells.Clear();
             _meta.Clear();
             _shown.Clear();
             if (_ws.Runs.Count == 0) { Visibility = Visibility.Collapsed; return; }
@@ -92,16 +95,16 @@ namespace MetricLens.Viewer
             int row = 0;
             Func<int> next = () => { g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); return row++; };
 
-            // Who: letter, line style (overlay), name, date and length.
-            int who = next(), when = next();
+            // Who: letter, line style (overlay), name, date and length; then the user's label, tags and note.
+            int who = next(), when = next(), notes = next();
+            LoadMetas();
             bool bench = _ws.Runs.Any(r => r.Summary.HasBenchmark);
             var cards = new List<FrameworkElement>();
             Put(g, new TextBlock
             {
-                Text = "Average", Foreground = Ui.Muted, FontSize = 11.5, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 4),
-                ToolTip = (bench ? "Averages over the benchmark: from" : "Averages over the whole recording (no run has benchmark markers). With markers: from")
-                    + " the benchmark's start marker to its end marker, the whole recording when a run has none.\n"
-                    + "The line below it: the peak for run " + _ws.Runs[0].Letter + ", the difference to run " + _ws.Runs[0].Letter + " for the others."
+                Text = Loc.T("Average"), Foreground = Ui.Muted, FontSize = 11.5, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 4),
+                ToolTip = (bench ? Loc.T("Averages over the benchmark: from") : Loc.T("Averages over the whole recording (no run has benchmark markers). With markers: from"))
+                    + Loc.F(" the benchmark's start marker to its end marker, the whole recording when a run has none.\nThe line below it: the peak for run {0}, the difference to run {0} for the others.", _ws.Runs[0].Letter)
             }, who, 0, 2);
             for (int i = 0; i < _ws.Runs.Count; i++)
             {
@@ -109,7 +112,17 @@ namespace MetricLens.Viewer
                 cards.Add(Put(g, RunCard(), 0, i + 1));
                 Put(g, Identity(r), who, i + 1).Margin = new Thickness(16, 6, 2, 0);
                 Put(g, Meta(r), when, i + 1).Margin = Pad(0, 4);
+                Put(g, NotesLine(r), notes, i + 1).Margin = Pad(0, 4);
             }
+
+            // The benchmark's score (when a run has one) with score per watt; the others' difference to the first run.
+            if (_ws.Runs.Any(r => ScoreOf(r) != null))
+            {
+                int y = next();
+                Put(g, RowLabel("Score", Loc.F("The benchmark's own result (typed in Notes and score, or imported from 3DMark's result file or PresentMon). The small line: score per watt (over the average CPU + GPU power during the benchmark), or the difference to run {0}.", _ws.Runs[0].Letter)), y, 0);
+                for (int i = 0; i < _ws.Runs.Count; i++) Put(g, ScoreCell(_ws.Runs[i]), y, i + 1).Margin = Pad(1, 3);
+            }
+            AddExtras(g, next);
 
             // The numbers.
             int shown = _allRows ? _keys.Count : Math.Min(ShownRows, _keys.Count);
@@ -120,7 +133,7 @@ namespace MetricLens.Viewer
                 var label = Put(g, new TextBlock { Foreground = Ui.Muted, FontSize = 12, VerticalAlignment = VerticalAlignment.Center }, y, 0) as TextBlock;
                 var h = _ws.Runs.Select(r => r.Summary.Get(key)).First(x => x != null);
                 label.Text = h.Short;
-                label.ToolTip = h.Label + ": average over the " + (bench ? "benchmark" : "recording");
+                label.ToolTip = bench ? Loc.F("{0}: average over the benchmark", h.Label) : Loc.F("{0}: average over the recording", h.Label);
                 for (int i = 0; i < _ws.Runs.Count; i++)
                 {
                     var c = NumberCell(_ws.Runs[i], key);
@@ -133,18 +146,28 @@ namespace MetricLens.Viewer
                 int y = next();
                 var more = new Button
                 {
-                    Content = _allRows ? "Fewer  ▴" : "+" + (_keys.Count - ShownRows) + " more  ▾",
+                    Content = _allRows ? Loc.T("Fewer  ▴") : Loc.F("+{0} more  ▾", (_keys.Count - ShownRows)),
                     Style = (Style)Application.Current.FindResource("Tool"), Foreground = Ui.Muted, FontSize = 11.5,
                     HorizontalAlignment = HorizontalAlignment.Left, Padding = new Thickness(0, 0, 6, 0), Margin = new Thickness(-1, 0, 0, 0),
-                    ToolTip = _allRows ? "Show only the first " + ShownRows + " numbers" : "Show " + string.Join(", ", _keys.Skip(ShownRows).Select(x => _ws.Runs.Select(r => r.Summary.Get(x)).First(h => h != null).Short))
+                    ToolTip = _allRows ? Loc.F("Show only the first {0} numbers", ShownRows) : Loc.F("Show {0}", string.Join(", ", _keys.Skip(ShownRows).Select(x => _ws.Runs.Select(r => r.Summary.Get(x)).First(h => h != null).Short)))
                 };
                 more.Click += (s, a) => { _allRows = !_allRows; Fill(); };
                 Put(g, more, y, 0);
             }
 
+            // Time at a limit, energy and heat soak over the benchmark (RunAnalysis).
+            AnalysisRow(g, next(), Loc.T("At limit"), "limit",
+                Loc.T("Time at a thermal, power or current limit during the benchmark, and why. From limit flags where the recording has them (HWiNFO logs), and from CPU and GPU temperatures at or above the thresholds in Settings, Analysis. The graphs shade these stretches (red: thermal, amber: power, current or other)."));
+            AnalysisRow(g, next(), Loc.T("Energy"), "energy",
+                Loc.T("Energy used during the benchmark: CPU package power and GPU power added up over time (gaps in the data are left out)."));
+            AnalysisRow(g, next(), Loc.T("Heat soak"), "soak",
+                Loc.T("How clock, power and temperature of the busier device changed from the first minute of the benchmark to the last (a third of it each for runs under three minutes). Falling clocks with rising temperatures mean the cooling could not keep up."));
+            // Frame rate rows (captures with frame times; RunsBar.Frames.cs).
+            AddFrameRows(g, next);
+
             // Lining up: the event that is time 0 and a fine shift.
             int align = next();
-            Put(g, RowLabel("Aligned at", "The moment of each run that is time 0 on the graphs, and a shift in seconds (+ = later). Pick the same event in every run to line them up."), align, 0).Margin = new Thickness(0, 2, 0, 6);
+            Put(g, RowLabel(Loc.T("Aligned at"), Loc.T("The moment of each run that is time 0 on the graphs, and a shift in seconds (+ = later). Pick the same event in every run to line them up.")), align, 0).Margin = new Thickness(0, 2, 0, 6);
             for (int i = 0; i < _ws.Runs.Count; i++)
             {
                 var r = _ws.Runs[i];
@@ -158,7 +181,7 @@ namespace MetricLens.Viewer
                     continue;
                 }
                 var line = new DockPanel();
-                if (!_narrow) right.Children.Add(new TextBlock { Text = "Shift", Foreground = Ui.Muted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 6, 0) });
+                if (!_narrow) right.Children.Add(new TextBlock { Text = Loc.T("Shift"), Foreground = Ui.Muted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 6, 0) });
                 right.Children.Add(ShiftBox(r));
                 DockPanel.SetDock(right, Dock.Right);
                 line.Children.Add(right);
@@ -167,10 +190,205 @@ namespace MetricLens.Viewer
             }
             foreach (var c in cards) Grid.SetRowSpan(c, row);
             UpdateNumbers();
-            Children.Add(Ui.Card(g, 0));
+            var card = Ui.Card(g, 0);
+            card.ContextMenu = ExportMenu();
+            Children.Add(card);
+        }
+
+        // Rows only some recordings have: hardware errors and alerts (red and orange, as on the graphs), and the RogControl
+        // settings a capture was made with.
+        void AddExtras(Grid g, Func<int> next)
+        {
+            if (_ws.Runs.Any(r => r.Summary.HardwareErrors > 0 || r.Summary.Alerts > 0))
+            {
+                int y = next();
+                Put(g, RowLabel(Loc.T("Errors"), Loc.T("Hardware errors (WHEA-Logger events in the Windows System log) and alerts during the whole recording. They are marked on the graphs: red for hardware errors, orange for alerts.")), y, 0);
+                for (int i = 0; i < _ws.Runs.Count; i++)
+                {
+                    var sum = _ws.Runs[i].Summary;
+                    var t = new TextBlock { FontSize = 12, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap };
+                    if (sum.HardwareErrors > 0) t.Inlines.Add(new System.Windows.Documents.Run(RunSummary.ErrorsText(sum.HardwareErrors)) { Foreground = Ui.Bad, FontWeight = FontWeights.SemiBold });
+                    if (sum.Alerts > 0)
+                    {
+                        if (t.Inlines.Count > 0) t.Inlines.Add(new System.Windows.Documents.Run("  ·  ") { Foreground = Ui.Muted });
+                        t.Inlines.Add(new System.Windows.Documents.Run(sum.Alerts == 1 ? Loc.T("1 alert") : Loc.F("{0} alerts", sum.Alerts)) { Foreground = Ui.Warn });
+                    }
+                    if (t.Inlines.Count == 0) t.Inlines.Add(new System.Windows.Documents.Run(Loc.T("none")) { Foreground = Ui.Muted });
+                    t.ToolTip = string.Join("\n", _ws.Runs[i].Rec.Markers.Where(m => m.Kind == MarkerKind.Whea || m.Kind == MarkerKind.Alert).Take(12).Select(m => Ui.Dur(m.T) + "  " + m.Text));
+                    if (string.IsNullOrEmpty((string)t.ToolTip)) t.ToolTip = null;
+                    Put(g, t, y, i + 1).Margin = Pad(2, 2);
+                }
+            }
+            if (_ws.Runs.Any(r => r.Summary.RogControl.Count > 0))
+            {
+                int y = next();
+                Put(g, RowLabel("RogControl", Loc.T("RogControl's settings when the capture started (its profile, power and fan modes, GPU mode, curve optimizer), from the file RogControl publishes.")), y, 0);
+                for (int i = 0; i < _ws.Runs.Count; i++)
+                {
+                    var rog = _ws.Runs[i].Summary.RogControl;
+                    var t = new TextBlock { FontSize = 12, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap, Foreground = rog.Count > 0 ? Ui.Text : Ui.Muted };
+                    t.Text = rog.Count > 0 ? string.Join("  ·  ", rog.Select(kv => kv.Key + " " + kv.Value)) : "–";
+                    if (rog.Count > 0) t.ToolTip = string.Join("\n", rog.Select(kv => kv.Key + ": " + kv.Value));
+                    Put(g, t, y, i + 1).Margin = Pad(2, 2);
+                }
+            }
+        }
+
+        // The notes of the open runs come from RunMetaCache: read on a worker the first time, then the header is built again.
+        bool _metaLoading;
+
+        async void LoadMetas()
+        {
+            var missing = _ws.Runs.Where(r => RunMetaCache.Get(r.Rec.Path) == null && !string.IsNullOrEmpty(r.Rec.Path)).Select(r => r.Rec.Path).ToList();
+            if (missing.Count == 0 || _metaLoading) return;
+            _metaLoading = true;
+            try { await System.Threading.Tasks.Task.Run(() => { foreach (var p in missing) RunMetaCache.Load(p); }); }
+            catch { }
+            finally { _metaLoading = false; }
+            Fill();
+        }
+
+        static RunMeta MetaOf(Run r) { return RunMetaCache.Get(r.Rec.Path); }
+
+        static RunMeta ScoreOf(Run r)
+        {
+            var m = MetaOf(r);
+            return m != null && m.Score.HasValue ? m : null;
+        }
+
+        // Label, tags and note of a run, or a hint: a click opens the notes editor.
+        FrameworkElement NotesLine(Run r)
+        {
+            var m = MetaOf(r);
+            string text = RunSearch.Summary(m, 60);
+            var t = new TextBlock
+            {
+                Text = text.Length > 0 ? text : Loc.T("+ Notes and score"),
+                Foreground = text.Length > 0 ? Ui.Text : Ui.Muted, FontSize = 11.5, TextTrimming = TextTrimming.CharacterEllipsis,
+                Cursor = Cursors.Hand, Background = Brushes.Transparent,
+                ToolTip = Loc.F("{0}Click to edit run {1}'s label, tags, note and score.", (m != null && m.Note.Length > 0 ? m.Note + "\n\n" : ""), r.Letter)
+            };
+            t.MouseLeftButtonUp += (s, a) => EditNotes(r);
+            return t;
+        }
+
+        void EditNotes(Run r)
+        {
+            if (r.Live) { _ws.Say(Loc.T("Add notes once the recording has ended.")); return; }
+            NotesWindow.Edit(Window.GetWindow(this), _ws, r.Rec.Path, Loc.F("Run {0}  ·  {1}", r.Letter, RunName(r)), r.Summary);
+        }
+
+        FrameworkElement ScoreCell(Run r)
+        {
+            var m = ScoreOf(r);
+            var box = new WrapPanel { Background = Brushes.Transparent, Cursor = Cursors.Hand };
+            box.MouseLeftButtonUp += (s, a) => EditNotes(r);
+            if (m == null)
+            {
+                box.Children.Add(new TextBlock { Text = "–", Foreground = Ui.Muted, FontSize = 15 });
+                box.ToolTip = Loc.F("No score for run {0}. Click to add one.", r.Letter);
+                return box;
+            }
+            var value = new TextBlock { Foreground = Ui.Text, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 8, 0) };
+            value.Inlines.Add(new System.Windows.Documents.Run(Scores.Format(m.Score.Value)) { FontSize = 20, FontWeight = FontWeights.SemiBold });
+            if (m.ScoreUnit.Length > 0) value.Inlines.Add(new System.Windows.Documents.Run(" " + m.ScoreUnit) { FontSize = 11.5, Foreground = Ui.Muted });
+            box.Children.Add(Fmt.Tabular(value));
+            double pw = Scores.PerWatt(m.Score, r.Summary);
+            var first = _ws.Runs[0];
+            var fm = first != r ? ScoreOf(first) : null;
+            string sub = !double.IsNaN(pw) ? Scores.Format(pw) + " " + Scores.PerWattUnit(m.ScoreUnit) : "";
+            if (fm != null && fm.Score.Value != 0 && string.Equals(fm.ScoreUnit, m.ScoreUnit, StringComparison.OrdinalIgnoreCase))
+                sub += (sub.Length > 0 ? "  ·  " : "") + Fmt.Percent(m.Score.Value - fm.Score.Value, fm.Score.Value);
+            if (sub.Length > 0) box.Children.Add(Fmt.Tabular(new TextBlock { Text = sub, Foreground = Ui.Muted, FontSize = 11.5, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 3) }));
+            box.ToolTip = Loc.F("Score of run {0}", r.Letter) + (m.ScoreSource.Length > 0 && m.ScoreSource != "manual" ? Loc.F(" (imported: {0})", m.ScoreSource) : "")
+                + (double.IsNaN(pw) ? "" : Loc.F("\nPer watt: over {0} W average CPU + GPU power during the benchmark.", Ui.Num(Scores.AveragePower(r.Summary)))) + Loc.T("\nClick to edit.");
+            return box;
         }
 
         static Thickness Pad(double top, double bottom) { return new Thickness(16, top, 8, bottom); }
+
+        // ---------- time at limit, energy, heat soak ----------
+
+        readonly List<Tuple<Run, string, TextBlock>> _analysisCells = new List<Tuple<Run, string, TextBlock>>();
+
+        void AnalysisRow(Grid g, int y, string label, string kind, string tip)
+        {
+            Put(g, RowLabel(label, tip), y, 0);
+            for (int i = 0; i < _ws.Runs.Count; i++)
+            {
+                var t = Fmt.Tabular(new TextBlock { Foreground = Ui.Text, FontSize = 12.5, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center });
+                Put(g, t, y, i + 1).Margin = Pad(1, 1);
+                _analysisCells.Add(Tuple.Create(_ws.Runs[i], kind, t));
+            }
+        }
+
+        void UpdateAnalysis()
+        {
+            foreach (var c in _analysisCells)
+            {
+                var a = _ws.AnalysisOf(c.Item1);
+                string text, tip;
+                switch (c.Item2)
+                {
+                    case "limit":
+                        text = a.LimitText();
+                        tip = text.Length == 0 ? Loc.F("Run {0} has neither limit flags nor CPU or GPU temperatures.", c.Item1.Letter)
+                            : Loc.F("Looked at: {0}", string.Join(", ", a.Limits.Sources.Take(8))) + (a.Limits.Sources.Count > 8 ? Loc.F(" and {0} more", (a.Limits.Sources.Count - 8)) : "")
+                            + "\n" + LimitDetail(a);
+                        break;
+                    case "energy":
+                        text = a.EnergyText();
+                        tip = text.Length == 0 ? Loc.F("Run {0} has no CPU or GPU power sensor.", c.Item1.Letter) : a.Summary.HasBenchmark ? Loc.F("Over the benchmark ({0}).", Ui.Dur(a.Summary.Seconds)) : Loc.F("Over the whole recording ({0}).", Ui.Dur(a.Summary.Seconds));
+                        break;
+                    default:
+                        text = a.SoakText();
+                        tip = text.Length == 0 ? Loc.T("Too short, or no clock, power or temperature sensor.") : SoakDetail(a);
+                        break;
+                }
+                c.Item3.Text = text.Length > 0 ? text : "–";
+                c.Item3.ToolTip = tip;
+            }
+        }
+
+        static string LimitDetail(RunAnalysis a)
+        {
+            var parts = a.Limits.ByReason(a.Summary.From, a.Summary.To);
+            if (parts.Count == 0) return a.Summary.HasBenchmark ? Loc.T("No limit was hit during the benchmark.") : Loc.T("No limit was hit during the recording.");
+            return string.Join("\n", parts.Select(p => MetricLens.Data.Limits.Word(p.Key) + ": " + ResultFormat.Duration(p.Value)))
+                + "\n" + (a.Summary.HasBenchmark ? Loc.F("of {0} of benchmark", ResultFormat.Duration(a.Summary.Seconds)) : Loc.F("of {0} recorded", ResultFormat.Duration(a.Summary.Seconds)));
+        }
+
+        static string SoakDetail(RunAnalysis a)
+        {
+            return Loc.F("First {0} against the last {0}:", ResultFormat.Duration(a.Soak.Part)) + "\n"
+                + string.Join("\n", a.Soak.Items.Select(i => i.Key + ": " + Fmt.Value(i.First, i.Type) + " → " + Fmt.Value(i.Last, i.Type) + " " + i.Unit
+                    + " (" + ResultFormat.Signed(i.Delta, ResultFormat.Decimals(i.Type) < 0 ? 1 : ResultFormat.Decimals(i.Type), i.Unit) + ")"));
+        }
+
+        // ---------- copy and export ----------
+
+        // The result columns as a table (one column per run), for the clipboard and CSV.
+        public ResultTable ResultsTable()
+        {
+            var cols = _ws.Runs.Select(r => new RunColumn
+            {
+                Letter = r.Letter, Label = r.Label, Name = RunName(r), Start = r.Rec.Start, Analysis = _ws.AnalysisOf(r),
+                Score = r.Meta.Score.HasValue ? Ui.Num(r.Meta.Score.Value) + (r.Meta.ScoreUnit.Length > 0 ? " " + r.Meta.ScoreUnit : "") : ""
+            }).ToList();
+            var t = ResultTable.Results(cols);
+            t.Title = Loc.T("MetricLens results");
+            return t;
+        }
+
+        ContextMenu ExportMenu()
+        {
+            var m = new ContextMenu();
+            Action<string, Action> add = (text, act) => { var it = new MenuItem { Header = text }; it.Click += (s, a) => act(); m.Items.Add(it); };
+            add(Loc.T("Copy results as text"), () => Export.Copy(_ws, ResultsTable(), false));
+            add(Loc.T("Copy results as Markdown"), () => Export.Copy(_ws, ResultsTable(), true));
+            add(Loc.T("Save results as CSV…"), () => Export.SaveCsv(_ws, ResultsTable(), "MetricLens results"));
+            return m;
+        }
 
         static FrameworkElement Put(Grid g, FrameworkElement e, int row, int col, int rowSpan = 1)
         {
@@ -211,17 +429,26 @@ namespace MetricLens.Viewer
             badge.Margin = new Thickness(0, 0, 8, 0);
             DockPanel.SetDock(badge, Dock.Left);
             line.Children.Add(badge);
-            var remove = Ui.Tool("\uE711", null, "Remove run " + r.Letter + " from the comparison");
+            var remove = Ui.Tool("\uE711", null, Loc.F("Remove run {0} from the comparison", r.Letter));
             remove.Padding = new Thickness(6, 3, 6, 3);
             remove.Foreground = Ui.Muted;
             remove.Click += (s, a) => _ws.RemoveRun(r);
             DockPanel.SetDock(remove, Dock.Right);
             line.Children.Add(remove);
-            line.Children.Add(new TextBlock
+            // The run's label (its notes, or the name it was kept under) first, then what ran.
+            var name = new TextBlock
             {
-                Text = RunName(r), FontSize = 14, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center,
-                ToolTip = r.Rec.Title + "\n" + r.Rec.Path
-            });
+                FontSize = 14, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center,
+                ToolTip = (r.Label.Length > 0 ? r.Label + "\n" : "") + r.Rec.Title + "\n" + r.Rec.Path
+            };
+            string label = r.Label;
+            if (label.Length > 0 && label != RunName(r))
+            {
+                name.Inlines.Add(new System.Windows.Documents.Run(label));
+                name.Inlines.Add(new System.Windows.Documents.Run("  ·  " + RunName(r)) { Foreground = Ui.Muted, FontWeight = FontWeights.Normal, FontSize = 12.5 });
+            }
+            else name.Text = RunName(r);
+            line.Children.Add(name);
             return line;
         }
 
@@ -234,7 +461,7 @@ namespace MetricLens.Viewer
                 var dash = new Line
                 {
                     X1 = 0, X2 = 22, Y1 = 1.5, Y2 = 1.5, Stroke = Ui.Text, StrokeThickness = 2, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center,
-                    ToolTip = "Run " + r.Letter + "'s line style in the graphs"
+                    ToolTip = Loc.F("Run {0}'s line style in the graphs", r.Letter)
                 };
                 if (r.Dash != null) dash.StrokeDashArray = new DoubleCollection(r.Dash);
                 DockPanel.SetDock(dash, Dock.Left);
@@ -245,12 +472,12 @@ namespace MetricLens.Viewer
             var main = new System.Windows.Documents.Run(MetaText(r));
             t.Inlines.Add(main);
             if (r.Rec.HasEnd && r.Rec.EndNote.StartsWith("unexpected", StringComparison.OrdinalIgnoreCase))
-                t.Inlines.Add(new System.Windows.Documents.Run(" · ended unexpectedly") { Foreground = Ui.Warn });
+                t.Inlines.Add(new System.Windows.Documents.Run(Loc.T(" · ended unexpectedly")) { Foreground = Ui.Warn });
             Fmt.Tabular(t);
             var sum = r.Summary;
-            t.ToolTip = (r.Rec.Start.Year > 2000 ? "Recorded " + r.Rec.Start.ToString("f", CultureInfo.CurrentCulture) + "\n" : "")
-                + (sum.HasBenchmark ? "Benchmark " + Ui.Dur(sum.Seconds) + " (m:ss) of " + Ui.Dur(r.Rec.Duration) + " recorded" : Ui.Dur(r.Rec.Duration) + " (m:ss) recorded, no benchmark markers")
-                + "\n" + r.Rec.Format + " " + r.Rec.Kind + (r.Live ? ", live" : "");
+            t.ToolTip = (r.Rec.Start.Year > 2000 ? Loc.F("Recorded {0}", r.Rec.Start.ToString("f", CultureInfo.CurrentCulture)) + "\n" : "")
+                + (sum.HasBenchmark ? Loc.F("Benchmark {0} (m:ss) of {1} recorded", Ui.Dur(sum.Seconds), Ui.Dur(r.Rec.Duration)) : Loc.F("{0} (m:ss) recorded, no benchmark markers", Ui.Dur(r.Rec.Duration)))
+                + "\n" + r.Rec.Format + " " + r.Rec.Kind + (r.Live ? Loc.T(", live") : "");
             if (r.Live) _meta.Add(Tuple.Create(r, main));
             return line;
         }
@@ -260,7 +487,7 @@ namespace MetricLens.Viewer
             var s = r.Summary;
             var d = r.Rec.Start;
             string date = d.Year > 2000 ? d.ToString(d.Year == DateTime.Now.Year ? "d MMM HH:mm" : "d MMM yyyy HH:mm", CultureInfo.CurrentCulture) + " · " : "";
-            return date + Length(s.HasBenchmark ? s.Seconds : r.Rec.Duration) + (r.Live ? " · live" : "");
+            return date + Length(s.HasBenchmark ? s.Seconds : r.Rec.Duration) + (r.Live ? Loc.T(" · live") : "");
         }
 
         // "45 s", "10 min", "1 h 05 min": a length that cannot be read as a time of day next to the date.
@@ -269,7 +496,7 @@ namespace MetricLens.Viewer
             if (double.IsNaN(sec) || sec < 0) return "";
             if (sec < 90) return Math.Round(sec).ToString("0", CultureInfo.CurrentCulture) + " s";
             double min = Math.Round(sec / 60);
-            return min < 60 ? min.ToString("0", CultureInfo.CurrentCulture) + " min" : Math.Floor(min / 60).ToString("0", CultureInfo.CurrentCulture) + " h " + (min % 60).ToString("00", CultureInfo.CurrentCulture) + " min";
+            return min < 60 ? min.ToString("0", CultureInfo.CurrentCulture) + " min" : Loc.F("{0} h {1} min", Math.Floor(min / 60).ToString("0", CultureInfo.CurrentCulture), (min % 60).ToString("00", CultureInfo.CurrentCulture));
         }
 
         Cell NumberCell(Run r, string key)
@@ -293,6 +520,7 @@ namespace MetricLens.Viewer
         void UpdateNumbers()
         {
             if (_ws.Runs.Count == 0) return;
+            UpdateAnalysis();
             var first = _ws.Runs[0];
             foreach (var c in _cells)
             {
@@ -304,24 +532,23 @@ namespace MetricLens.Viewer
                     c.Value.Text = "–";
                     c.Unit.Text = "";
                     c.Sub.Text = "";
-                    c.Box.ToolTip = "Run " + c.Run.Letter + " has no such sensor.";
+                    c.Box.ToolTip = Loc.F("Run {0} has no such sensor.", c.Run.Letter);
                     continue;
                 }
                 c.Value.Text = Fmt.Avg(h);
                 c.Unit.Text = h.Unit.Length > 0 ? " " + h.Unit : "";
                 string unit = h.Unit.Length > 0 ? " " + h.Unit : "";
-                string span = s.HasBenchmark ? "the benchmark (" + Ui.Dur(s.Seconds) + ")" : "the whole recording (" + Ui.Dur(s.Seconds) + ")";
+                string span = s.HasBenchmark ? Loc.F("the benchmark ({0})", Ui.Dur(s.Seconds)) : Loc.F("the whole recording ({0})", Ui.Dur(s.Seconds));
                 var data = c.Run.Rec.Get(h.SeriesId);
-                string tip = h.Label + (data != null ? " (" + data.Info.Name + ")" : "") + ", run " + c.Run.Letter + "\n"
-                    + "Average " + Fmt.Value(h.Stats.Avg, h.Type) + unit + ", lowest " + Fmt.Value(h.Stats.Min, h.Type) + unit + ", peak " + Fmt.Value(h.Stats.Max, h.Type) + unit + " over " + span;
+                string tip = h.Label + (data != null ? " (" + data.Info.Name + ")" : "") + Loc.F(", run {0}", c.Run.Letter) + "\n"
+                    + Loc.F("Average {0}, lowest {1}, peak {2} over {3}", Fmt.Value(h.Stats.Avg, h.Type) + unit, Fmt.Value(h.Stats.Min, h.Type) + unit, Fmt.Value(h.Stats.Max, h.Type) + unit, span);
                 if (b != null)
                 {
                     double d = h.Stats.Avg - b.Stats.Avg;
                     // No "−0%" for a difference too small to show as a percentage.
                     string pct = Math.Abs(d) >= Math.Abs(b.Stats.Avg) * 0.0005 ? Fmt.Percent(d, b.Stats.Avg) : "";
                     c.Sub.Text = Fmt.Delta(d, h.Type) + (pct.Length > 0 ? "  " + pct : "");
-                    tip += "\nRun " + first.Letter + ": " + Fmt.Value(b.Stats.Avg, b.Type) + unit + " (" + Fmt.Delta(d, h.Type) + (pct.Length > 0 ? ", " + pct : "") + ")."
-                        + " Neither direction is better by itself.";
+                    tip += Loc.F("\nRun {0}: {1}{2} ({3}{4}). Neither direction is better by itself.", first.Letter, Fmt.Value(b.Stats.Avg, b.Type), unit, Fmt.Delta(d, h.Type), (pct.Length > 0 ? ", " + pct : ""));
                 }
                 else c.Sub.Text = Fmt.Peak(h);
                 c.Box.ToolTip = tip;
@@ -334,16 +561,22 @@ namespace MetricLens.Viewer
         {
             if (_ws.Runs.Count == 0 || _shown.Count == 0) return;
             foreach (var x in _meta) { string t = MetaText(x.Item1); if (x.Item2.Text != t) x.Item2.Text = t; }
-            bool changed = false;
+            bool changed = false, extras = false;
             foreach (var r in _ws.Runs)
             {
                 RunSummary was;
                 if (!_shown.TryGetValue(r, out was)) return;
                 var now = r.Summary;
-                if (!ReferenceEquals(was, now)) { _shown[r] = now; changed = true; }
+                if (!ReferenceEquals(was, now))
+                {
+                    // New errors in a live run add or change a row: built again.
+                    if (was.HardwareErrors != now.HardwareErrors || was.Alerts != now.Alerts) extras = true;
+                    _shown[r] = now;
+                    changed = true;
+                }
             }
             if (!changed) return;
-            if (!Keys().SequenceEqual(_keys)) Fill();
+            if (extras || !Keys().SequenceEqual(_keys)) Fill();
             else UpdateNumbers();
         }
 
@@ -353,7 +586,7 @@ namespace MetricLens.Viewer
             var anchor = new ComboBox
             {
                 MinWidth = 80, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 0),
-                ToolTip = "Time 0 of run " + r.Letter + ": " + r.AnchorText + ". Pick the same event in every run to line them up."
+                ToolTip = Loc.F("Time 0 of run {0}: {1}. Pick the same event in every run to line them up.", r.Letter, r.AnchorText)
             };
             // Items with a template that cuts a long name with "…" (the plain text of a ComboBoxItem would be clipped).
             var text = new FrameworkElementFactory(typeof(TextBlock));
@@ -361,12 +594,12 @@ namespace MetricLens.Viewer
             text.SetBinding(FrameworkElement.ToolTipProperty, new System.Windows.Data.Binding("Tip"));
             text.SetValue(TextBlock.TextTrimmingProperty, TextTrimming.CharacterEllipsis);
             anchor.ItemTemplate = new DataTemplate { VisualTree = text };
-            var items = new List<AnchorItem> { new AnchorItem { Label = "Recording start", Tip = "0:00, the first sample" } };
+            var items = new List<AnchorItem> { new AnchorItem { Label = Loc.T("Recording start"), Tip = Loc.T("0:00, the first sample") } };
             bool oneBenchmark = r.Rec.Markers.Count(m => m.Kind == MarkerKind.Start) == 1;
             int sel = 0;
             foreach (var m in r.Rec.Markers)
             {
-                items.Add(new AnchorItem { Marker = m, Label = AnchorLabel(m, oneBenchmark), Tip = Ui.Dur(m.T) + " into the recording: " + m.Text });
+                items.Add(new AnchorItem { Marker = m, Label = AnchorLabel(m, oneBenchmark), Tip = Loc.F("{0} into the recording: {1}", Ui.Dur(m.T), m.Text) });
                 if (r.Anchor == m.T && r.AnchorText == m.Text) sel = items.Count - 1;
             }
             anchor.ItemsSource = items;
@@ -390,13 +623,14 @@ namespace MetricLens.Viewer
         // several benchmarks, a note's text.
         static string AnchorLabel(Marker m, bool oneBenchmark)
         {
-            if (m.Kind == MarkerKind.Note) return m.Text;
-            string word = m.Kind == MarkerKind.Start ? "start" : "end";
-            if (oneBenchmark) return "Benchmark " + word;
+            if (m.Kind != MarkerKind.Start && m.Kind != MarkerKind.End) return m.Text;
+            bool start = m.Kind == MarkerKind.Start;
+            if (oneBenchmark) return start ? Loc.T("Benchmark start") : Loc.T("Benchmark end");
             string name = m.Text.Substring(m.Text.IndexOf(':') + 1).Trim();
             int p = name.LastIndexOf(" (", StringComparison.Ordinal);
             if (p > 0 && name.EndsWith(")", StringComparison.Ordinal)) name = name.Substring(0, p);
-            return (name.Length > 0 ? name + " " : "Benchmark ") + word;
+            if (name.Length == 0) return start ? Loc.T("Benchmark start") : Loc.T("Benchmark end");
+            return start ? Loc.F("{0} start", name) : Loc.F("{0} end", name);
         }
 
         // A fine shift in seconds: Enter or leaving the box applies, the arrow keys move by a second.
@@ -405,12 +639,12 @@ namespace MetricLens.Viewer
             var off = Ui.Number(40);
             off.Margin = new Thickness(0, 2, 4, 2);
             off.Text = r.Offset.ToString("0.#", CultureInfo.CurrentCulture);
-            off.ToolTip = "Moves run " + r.Letter + " in time, in seconds (+ = later). Enter applies; the arrow keys move it by a second.";
+            off.ToolTip = Loc.F("Moves run {0} in time, in seconds (+ = later). Enter applies; the arrow keys move it by a second.", r.Letter);
             // Only finite shifts up to MaxOffset: NaN, infinity or huge numbers would blank the graphs and break the time axis.
             Action<double> set = v =>
             {
                 if (v != r.Offset && !_ws.SetOffset(r, v))
-                    _ws.Say("The shift must be a number of seconds from -" + Workspace.MaxOffset.ToString("0", CultureInfo.CurrentCulture) + " to " + Workspace.MaxOffset.ToString("0", CultureInfo.CurrentCulture) + ".");
+                    _ws.Say(Loc.F("The shift must be a number of seconds from -{0} to {1}.", Workspace.MaxOffset.ToString("0", CultureInfo.CurrentCulture), Workspace.MaxOffset.ToString("0", CultureInfo.CurrentCulture)));
                 off.Text = r.Offset.ToString("0.#", CultureInfo.CurrentCulture);
             };
             bool typed = false;

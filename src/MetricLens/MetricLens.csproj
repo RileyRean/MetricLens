@@ -3,8 +3,12 @@
        and sets up the collector service. -->
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
+    <!-- No DOTNET_STARTUP_HOOKS: the program runs with administrator or system rights, the variable is the user's. -->
+    <StartupHookSupport>false</StartupHookSupport>
     <TargetFramework>net10.0-windows</TargetFramework>
     <UseWPF>true</UseWPF>
+    <!-- Only for the tray icon (NotifyIcon); WPF has none. -->
+    <UseWindowsForms>true</UseWindowsForms>
     <RootNamespace>MetricLens.Viewer</RootNamespace>
     <AssemblyName>MetricLens</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
@@ -14,6 +18,13 @@
   <ItemGroup>
     <Resource Include="..\..\assets\MetricLens.ico" Link="Assets\MetricLens.ico" />
     <Resource Include="..\..\assets\logo-256.png" Link="Assets\logo-256.png" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- App.xaml again as text: the light theme parses its styles with the colours swapped (Theme.cs). -->
+    <EmbeddedResource Include="App.xaml" LogicalName="MetricLens.Viewer.AppStyles.xaml" />
+    <!-- Languages (Languages.cs); template.json lists every text for translators and is written by the tests. -->
+    <EmbeddedResource Include="lang\*.json" Exclude="lang\template.json" LogicalName="MetricLens.Viewer.lang.%(Filename).json" />
+    <None Include="lang\template.json" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../MetricLens.Core/MetricLens.Core.csproj" />

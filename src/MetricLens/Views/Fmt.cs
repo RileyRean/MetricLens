@@ -11,17 +11,8 @@ namespace MetricLens.Viewer
     // a higher temperature is bad, a higher clock is good).
     public static class Fmt
     {
-        public static int Decimals(string type)
-        {
-            switch (type)
-            {
-                case "Temperature": case "Power": case "Data": return 1;
-                case "Voltage": return 3;
-                case "Current": return 2;
-                case "Clock": case "Load": case "Control": case "Level": case "Fan": case "Frequency": case "Humidity": return 0;
-                default: return -1;
-            }
-        }
+        // The same decimals as Core's ResultFormat, so copied and exported tables read like the screen.
+        public static int Decimals(string type) { return MetricLens.Data.ResultFormat.Decimals(type); }
 
         public static string Value(double v, string type)
         {
@@ -50,7 +41,7 @@ namespace MetricLens.Viewer
 
         // A run summary's headline as tile text: the average, and "peak 98" below.
         public static string Avg(MetricLens.Data.Headline h) { return Value(h.Stats.Avg, h.Type); }
-        public static string Peak(MetricLens.Data.Headline h) { return "peak " + Value(h.Stats.Max, h.Type) + (h.Unit.Length > 0 ? " " + h.Unit : ""); }
+        public static string Peak(MetricLens.Data.Headline h) { return Loc.F("peak {0}", Value(h.Stats.Max, h.Type) + (h.Unit.Length > 0 ? " " + h.Unit : "")); }
 
         // Digits of equal width, so numbers line up in columns.
         public static T Tabular<T>(T t) where T : DependencyObject

@@ -40,19 +40,25 @@ namespace MetricLens.Viewer
         readonly StackPanel _latest = new StackPanel();
         readonly StackPanel _recent = new StackPanel();
         readonly Border _recentCard;
+        // First-run checklist (what is still missing), on top until everything is done or it is hidden.
+        readonly ChecklistCard _checklist;
 
         // The collector's session file, read as it grows (only new lines at each tick).
         RecordingReader _reader;
         string _readerPath = "";
-        bool _reading;
+        // A tick is running (one at a time), and another was asked for meanwhile (it runs right after).
+        bool _ticking, _again;
         List<Headline> _live;
+        // The live tiles shown now, kept while the same sensors are shown: each tick only changes their numbers.
+        string _tilesKey;
+        readonly List<Tuple<Headline, System.Windows.Documents.Run>> _tileValues = new List<Tuple<Headline, System.Windows.Documents.Run>>();
         int _livePicked;
         string _capturing;
         int _resultsGen, _pcGen;
 
         // Run summaries by file, so showing the page again does not read the files again.
 
-        sealed class Result { public LibraryItem Item; public RunSummary Sum; }
+        sealed class Result { public LibraryItem Item; public RunSummary Sum; public RunMeta Meta; }
         sealed class Results { public Result Latest, Previous; public List<Result> Recent = new List<Result>(); }
 
         public HomePage(MainWindow main)
@@ -65,11 +71,11 @@ namespace MetricLens.Viewer
             var stateRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 0) };
             stateRow.Children.Add(_dot);
             stateRow.Children.Add(_state);
-            var setup = Ui.Button("Run setup", "Install the collector service, check PawnIO and choose where recordings go.");
+            var setup = Ui.Button(Loc.T("Run setup"), Loc.T("Install the collector service, check PawnIO and choose where recordings go."));
             setup.Click += (s, a) => RunSetup();
             _setup = Ui.Buttons(setup);
-            var now = Ui.Stack(Ui.Title("Now"), stateRow, _stateNote, _stateMessage, _liveHost);
-            var pc = Ui.Stack(Ui.Title("This PC"), _pc);
+            var now = Ui.Stack(Ui.Title(Loc.T("Now")), stateRow, _stateNote, _stateMessage, _liveHost);
+            var pc = Ui.Stack(Ui.Title(Loc.T("This PC")), _pc);
             var top = new Grid { Margin = new Thickness(0, 4, 0, 0) };
             top.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.65, GridUnitType.Star) });
             top.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(12) });
@@ -83,18 +89,21 @@ namespace MetricLens.Viewer
             // ---------- Latest benchmark, Recent results ----------
             _recentCard = Ui.Card(_recent, 0);
             _recentCard.Visibility = Visibility.Collapsed;
-            var content = Ui.Stack(top, Ui.Card(_latest), _recentCard);
+            _checklist = new ChecklistCard(main, RunSetup);
+            var content = Ui.Stack(_checklist, top, Ui.Card(_latest), _recentCard);
+            // Notes or a score saved anywhere: the latest benchmark card shows them.
+            RunMetaCache.Changed += p => { if (IsVisible) LoadResults(); };
             Children.Add(new ScrollViewer { Content = content, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false });
 
-            _latest.Children.Add(Ui.Title("Latest benchmark"));
-            _latest.Children.Add(Ui.Note("Reading the latest results…"));
-            _pc.Children.Add(Ui.Note("Reading the hardware list…"));
+            _latest.Children.Add(Ui.Title(Loc.T("Latest benchmark")));
+            _latest.Children.Add(Ui.Note(Loc.T("Reading the latest results…")));
+            _pc.Children.Add(Ui.Note(Loc.T("Reading the hardware list…")));
 
             _timer.Tick += (s, a) => Tick();
             // Only while the page is shown: no reading or timers behind other pages.
             IsVisibleChanged += (s, a) =>
             {
-                if (IsVisible) { _timer.Start(); Tick(); LoadResults(); LoadPc(); }
+                if (IsVisible) { _timer.Start(); Tick(); LoadResults(); LoadPc(); _checklist.Refresh(); }
                 else _timer.Stop();
             };
             Unloaded += (s, a) => _timer.Stop();
@@ -104,7 +113,26 @@ namespace MetricLens.Viewer
 
         async void Tick()
         {
-            var st = CollectorState.Load();
+            // One tick at a time: state.json and the session file are read on workers, and the reader must not be used by
+            // two reads at once. A tick asked for while one runs (the page shown again, the setup closed) runs after it, so
+            // it is not lost.
+            if (_ticking) { _again = true; return; }
+            _ticking = true;
+            try
+            {
+                do
+                {
+                    _again = false;
+                    await TickCore();
+                }
+                while (_again && IsVisible);
+            }
+            finally { _ticking = false; _again = false; }
+        }
+
+        async Task TickCore()
+        {
+            var st = await Task.Run(() => CollectorState.Load());
             bool alive = st != null && st.IsAlive();
             ShowState(st, alive);
             // A capture that just ended is the new latest benchmark.
@@ -122,15 +150,11 @@ namespace MetricLens.Viewer
                 _live = null;
             }
             var r = _reader;
-            // The last read is still running (a slow disk): its samples are being added and trimmed on the worker, so
-            // they are not shown until it is done.
-            if (_reading) return;
+            // No other read of the reader runs now (Tick runs one TickCore at a time).
             if (r != null)
             {
-                _reading = true;
                 try { await Task.Run(() => r.ReadMore()); }
                 catch (Exception) { }  // gone or locked for a moment: the next tick tries again
-                finally { _reading = false; }
                 if (r != _reader) return;
             }
             ShowLive(alive, st);
@@ -142,17 +166,17 @@ namespace MetricLens.Viewer
             if (!alive)
             {
                 _dot.Fill = Ui.Warn;
-                _state.Text = st == null ? "The collector is not set up" : "The collector is not running";
-                _stateNote.Text = "Nothing is recorded now. The setup installs the collector as a Windows service: it records from every start of Windows and saves each benchmark run by itself."
-                    + (st != null && st.Updated > DateTime.MinValue ? " Last seen " + InText(When(st.Updated)) + "." : "");
+                _state.Text = st == null ? Loc.T("The collector is not set up") : Loc.T("The collector is not running");
+                _stateNote.Text = Loc.T("Nothing is recorded now. The setup installs the collector as a Windows service: it records from every start of Windows and saves each benchmark run by itself.")
+                    + (st != null && st.Updated > DateTime.MinValue ? Loc.F(" Last seen {0}.", InText(When(st.Updated))) : "");
                 return;
             }
             bool capturing = st.CaptureName.Length > 0;
             _dot.Fill = capturing || st.Message.Length > 0 ? Ui.Warn : Ui.Good;
-            _state.Text = capturing ? "Capturing " + st.CaptureName : "Recording " + st.Columns + " sensors every " + (st.IntervalMs / 1000.0).ToString("0.##", CultureInfo.CurrentCulture) + " s";
+            _state.Text = capturing ? Loc.F("Capturing {0}", st.CaptureName) : Loc.F("Recording {0} sensors every {1} s", st.Columns, (st.IntervalMs / 1000.0).ToString("0.##", CultureInfo.CurrentCulture));
             _stateNote.Text = capturing
-                ? "The result shows below when the benchmark ends."
-                : "Since " + InText(When(st.Started)) + (st.AsService ? "  ·  Windows service" : "  ·  started by hand") + "  ·  benchmarks are captured by themselves";
+                ? Loc.T("The result shows below when the benchmark ends.")
+                : (st.AsService ? Loc.F("Since {0}  ·  Windows service  ·  benchmarks are captured by themselves", InText(When(st.Started))) : Loc.F("Since {0}  ·  started by hand  ·  benchmarks are captured by themselves", InText(When(st.Started))));
             if (st.Message.Length > 0) { _stateMessage.Text = st.Message; _stateMessage.Visibility = Visibility.Visible; }
         }
 
@@ -160,29 +184,68 @@ namespace MetricLens.Viewer
 
         void ShowLive(bool alive, CollectorState st)
         {
-            if (!alive) { _liveHost.Child = _setup; return; }
+            if (!alive) { ShowLiveChild(_setup); return; }
             var rec = _reader != null ? _reader.Rec : null;
             if (rec == null || rec.Count == 0)
             {
-                _liveHost.Child = Ui.Note(string.IsNullOrEmpty(st.SessionPath) ? "The collector has not opened its session file yet." : "Waiting for the first samples…");
+                ShowLiveChild(Ui.Note(string.IsNullOrEmpty(st.SessionPath) ? Loc.T("The collector has not opened its session file yet.") : Loc.T("Waiting for the first samples…")));
                 return;
             }
             // The series are picked again every minute: the busiest GPU can change when a game starts.
             if (_live == null || ++_livePicked >= 30) { _live = RunSummary.Series(rec, true); _livePicked = 0; }
+            var shown = new List<Headline>();
+            var key = new System.Text.StringBuilder();
+            foreach (var keys in LiveRows)
+            {
+                foreach (var k in keys)
+                {
+                    var h = _live.FirstOrDefault(x => x.Key == k);
+                    if (h == null) continue;
+                    var s = rec.Get(h.SeriesId);
+                    shown.Add(h);
+                    key.Append(h.Key).Append('|').Append(h.SeriesId).Append('|').Append(h.Short).Append('|').Append(h.Unit).Append('|').Append(s != null ? s.Info.Name : "").Append('\n');
+                }
+                key.Append("--\n");
+            }
+            // The same tiles as at the last tick: only their numbers change (no new tiles and no new layout of the page).
+            if (_tilesKey == key.ToString() && _liveHost.Child != null)
+            {
+                foreach (var v in _tileValues)
+                {
+                    var h = v.Item1;
+                    string text = Fmt.Value(RunSummary.Last(rec, h.SeriesId), h.Type);
+                    if (v.Item2.Text != text) v.Item2.Text = text;
+                }
+                return;
+            }
+            _tileValues.Clear();
             var rows = new List<List<UIElement>>();
             foreach (var keys in LiveRows)
             {
                 var row = new List<UIElement>();
-                foreach (var key in keys)
+                foreach (var k in keys)
                 {
-                    var h = _live.FirstOrDefault(x => x.Key == key);
+                    var h = shown.FirstOrDefault(x => x.Key == k);
                     if (h == null) continue;
                     var s = rec.Get(h.SeriesId);
-                    row.Add(Ui.StatTile(h.Short, Fmt.Value(RunSummary.Last(rec, h.SeriesId), h.Type), h.Unit, s != null ? s.Info.Name : null));
+                    var tile = Ui.StatTile(h.Short, Fmt.Value(RunSummary.Last(rec, h.SeriesId), h.Type), h.Unit, s != null ? s.Info.Name : null);
+                    var value = Ui.StatTileValue(tile);
+                    if (value != null) _tileValues.Add(Tuple.Create(h, value));
+                    row.Add(tile);
                 }
                 if (row.Count > 0) rows.Add(row);
             }
-            _liveHost.Child = rows.Count > 0 ? TileRows(rows) : Ui.Note("The session has no CPU or GPU temperature, power or load sensors. Choose them in Recorded sensors.");
+            _liveHost.Child = rows.Count > 0 ? TileRows(rows) : Ui.Note(Loc.T("The session has no CPU or GPU temperature, power or load sensors. Choose them in Recorded sensors."));
+            // Tiles that cannot all be updated in place are built again at the next tick.
+            _tilesKey = rows.Count > 0 && _tileValues.Count == shown.Count ? key.ToString() : null;
+        }
+
+        // Anything but the live tiles: they are built again when they come back.
+        void ShowLiveChild(UIElement child)
+        {
+            _tilesKey = null;
+            _tileValues.Clear();
+            _liveHost.Child = child;
         }
 
         void RunSetup()
@@ -191,6 +254,7 @@ namespace MetricLens.Viewer
             // The setup may have changed the saved settings: the settings page is built again when it is opened next.
             _main.ReopenSettings("Home");
             Tick();
+            _checklist.Refresh();
         }
 
         // ---------- This PC ----------
@@ -203,7 +267,7 @@ namespace MetricLens.Viewer
             catch (Exception) { rows = new List<KeyValuePair<string, string>>(); }
             if (gen != _pcGen) return;
             _pc.Children.Clear();
-            if (rows.Count == 0) { _pc.Children.Add(Ui.Note("The hardware shows here once the collector has run and listed the sensors.")); return; }
+            if (rows.Count == 0) { _pc.Children.Add(Ui.Note(Loc.T("The hardware shows here once the collector has run and listed the sensors."))); return; }
             var g = new Grid { Margin = new Thickness(0, 10, 0, 0) };
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -213,7 +277,7 @@ namespace MetricLens.Viewer
                 g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
                 int i = g.RowDefinitions.Count - 1;
                 // The label only on the first line of a kind (two GPUs, several drives).
-                var label = new TextBlock { Text = r.Key == last ? "" : r.Key, Foreground = Ui.Muted, Margin = new Thickness(0, 3, 16, 3) };
+                var label = new TextBlock { Text = r.Key == last ? "" : Loc.Of(r.Key), Foreground = Ui.Muted, Margin = new Thickness(0, 3, 16, 3) };
                 var value = new TextBlock { Text = r.Value, Foreground = Ui.Text, Margin = new Thickness(0, 3, 0, 3), TextTrimming = TextTrimming.CharacterEllipsis, ToolTip = r.Value };
                 last = r.Key;
                 Grid.SetRow(label, i);
@@ -241,7 +305,7 @@ namespace MetricLens.Viewer
             if (mem != null) rows.Add(new KeyValuePair<string, string>("Memory", mem));
             var drives = names(s => type(s.HardwareType, "Storage"));
             foreach (var n in drives.Take(drives.Count > 4 ? 3 : 4)) rows.Add(new KeyValuePair<string, string>("Drives", n));
-            if (drives.Count > 4) rows.Add(new KeyValuePair<string, string>("Drives", "and " + (drives.Count - 3) + " more"));
+            if (drives.Count > 4) rows.Add(new KeyValuePair<string, string>("Drives", Loc.F("and {0} more", (drives.Count - 3))));
             return rows;
         }
 
@@ -272,8 +336,8 @@ namespace MetricLens.Viewer
             {
                 if (gen != _resultsGen) return;
                 _latest.Children.Clear();
-                _latest.Children.Add(Ui.Title("Latest benchmark"));
-                _latest.Children.Add(Ui.Note("The recordings could not be listed: " + ex.Message));
+                _latest.Children.Add(Ui.Title(Loc.T("Latest benchmark")));
+                _latest.Children.Add(Ui.Note(Loc.F("The recordings could not be listed: {0}", ex.Message)));
                 return;
             }
             if (gen != _resultsGen) return;
@@ -290,8 +354,10 @@ namespace MetricLens.Viewer
             var r = new Results();
             if (caps.Count == 0) return r;
             r.Latest = new Result { Item = caps[0], Sum = SummaryOf(caps[0]) };
+            // Its notes, and its score from the benchmark's own files when it has none yet (3DMark, PresentMon).
+            r.Latest.Meta = RunMetaCache.AutoImport(caps[0]) ?? RunMetaCache.Load(caps[0].Path);
             var prev = Library.Previous(caps[0], all).FirstOrDefault(p => !string.Equals(p.Path, capturing, StringComparison.OrdinalIgnoreCase));
-            if (prev != null) r.Previous = new Result { Item = prev, Sum = SummaryOf(prev) };
+            if (prev != null) r.Previous = new Result { Item = prev, Sum = SummaryOf(prev), Meta = RunMetaCache.Load(prev.Path) };
             foreach (var it in caps.Take(RecentCount)) r.Recent.Add(it == caps[0] ? r.Latest : new Result { Item = it, Sum = SummaryOf(it) });
             return r;
         }
@@ -308,12 +374,13 @@ namespace MetricLens.Viewer
             _latest.Children.Clear();
             if (r.Latest == null)
             {
-                var rules = Ui.Button("Benchmarks list", "Which programs count as benchmarks.");
+                var rules = Ui.Button(Loc.T("Benchmarks list"), Loc.T("Which programs count as benchmarks."));
                 rules.Click += (s, a) => _main.ShowPage("Benchmarks");
-                _latest.Children.Add(Ui.Title("Latest benchmark"));
-                _latest.Children.Add(new TextBlock { Text = "No benchmark results yet", FontSize = 18, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 10, 0, 2) });
-                _latest.Children.Add(Ui.Note("When a benchmark from the Benchmarks list starts (3DMark, Cinebench, Geekbench, FurMark and more), the collector saves a capture of it with the minute before and after. When it ends, its temperatures, power and clocks show here, next to the run before it. A test no rule catches can be captured by hand with Capture on the Compare page."));
-                _latest.Children.Add(Ui.Buttons(rules));
+                _latest.Children.Add(Ui.Title(Loc.T("Latest benchmark")));
+                _latest.Children.Add(new TextBlock { Text = Loc.T("No benchmark results yet"), FontSize = 18, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 10, 0, 2) });
+                _latest.Children.Add(Ui.Note(Loc.T("When a benchmark from the Benchmarks list starts (3DMark, Cinebench, Geekbench, FurMark and more), the collector saves a capture of it with the minute before and after. When it ends, its temperatures, power and clocks show here, next to the run before it. A test no rule catches can be captured by hand with Capture on the Compare page.")));
+                var reopenEmpty = ReopenButton();
+                _latest.Children.Add(reopenEmpty != null ? Ui.Buttons(rules, reopenEmpty) : Ui.Buttons(rules));
                 return;
             }
             var it = r.Latest.Item;
@@ -322,29 +389,53 @@ namespace MetricLens.Viewer
             var buttons = new List<UIElement>();
             if (prev != null)
             {
-                var cmp = Ui.Primary(Ui.Button("Compare with previous run", "Open this run and the " + prev.Item.Title + " run of " + When(prev.Item.Started) + " side by side."));
+                var cmp = Ui.Primary(Ui.Button(Loc.T("Compare with previous run"), Loc.F("Open this run and the {0} run of {1} side by side.", prev.Item.Title, When(prev.Item.Started))));
                 cmp.Click += (s, a) => Open(prev.Item.Path, it.Path);
                 buttons.Add(cmp);
             }
-            var open = Ui.Button("Open", "Show this run's graphs on the Compare page.");
+            var open = Ui.Button(Loc.T("Open"), Loc.T("Show this run's graphs on the Compare page."));
             open.Click += (s, a) => Open(it.Path);
             buttons.Add(open);
-            _latest.Children.Add(Ui.Title("Latest benchmark", buttons.ToArray()));
+            var notesBtn = Ui.Button(Loc.T("Notes and score…"), Loc.T("Give this run a label, tags, a note and its benchmark score."));
+            var latestSum = sum;
+            notesBtn.Click += (s, a) => NotesWindow.Edit(_main, _ws, it.Path, it.Title + "  ·  " + When(it.Started), latestSum);
+            buttons.Add(notesBtn);
+            var reopen = ReopenButton();
+            if (reopen != null) buttons.Add(reopen);
+            _latest.Children.Add(Ui.Title(Loc.T("Latest benchmark"), buttons.ToArray()));
 
             var name = new TextBlock { Margin = new Thickness(0, 8, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis };
             name.Inlines.Add(new System.Windows.Documents.Run(it.Title) { FontSize = 22, FontWeight = FontWeights.SemiBold });
             name.Inlines.Add(new System.Windows.Documents.Run("   " + When(it.Started)) { FontSize = 13, Foreground = Ui.Muted });
             _latest.Children.Add(Fmt.Tabular(name));
             var facts = new List<string>();
-            if (sum != null) facts.Add((sum.HasBenchmark ? "Benchmark " : "Recording ") + Ui.Dur(sum.Seconds));
+            if (sum != null) facts.Add(sum.HasBenchmark ? Loc.F("Benchmark {0}", Ui.Dur(sum.Seconds)) : Loc.F("Recording {0}", Ui.Dur(sum.Seconds)));
             if (it.Kept && it.Benchmark.Length > 0 && it.Benchmark != it.Title) facts.Add(it.Benchmark);
-            if (it.Crashed) facts.Add("the recording ended unexpectedly");
-            facts.Add(prev != null ? "▲▼ average against the previous run of " + InText(When(prev.Item.Started)) : "no earlier run of this benchmark to compare with");
+            if (it.Crashed) facts.Add(Loc.T("the recording ended unexpectedly"));
+            facts.Add(prev != null ? Loc.F("▲▼ average against the previous run of {0}", InText(When(prev.Item.Started))) : Loc.T("no earlier run of this benchmark to compare with"));
             _latest.Children.Add(Fmt.Tabular(new TextBlock { Text = string.Join("  ·  ", facts), Foreground = Ui.Muted, Margin = new Thickness(0, 0, 0, 12), TextWrapping = TextWrapping.Wrap }));
+            var meta = r.Latest.Meta;
+            string notes = RunSearch.Summary(meta, 140);
+            if (notes.Length > 0) _latest.Children.Add(new TextBlock { Text = notes, Foreground = Ui.Text, Margin = new Thickness(0, -6, 0, 12), TextWrapping = TextWrapping.Wrap });
+            // The score big, with score per watt and the difference to the previous run's score.
+            if (meta != null && meta.Score.HasValue)
+            {
+                double pw = Scores.PerWatt(meta.Score, sum);
+                string sub = double.IsNaN(pw) ? "" : Scores.Format(pw) + " " + Scores.PerWattUnit(meta.ScoreUnit);
+                var pm = prev != null ? prev.Meta : null;
+                if (pm != null && pm.Score.HasValue && pm.Score.Value != 0 && string.Equals(pm.ScoreUnit, meta.ScoreUnit, StringComparison.OrdinalIgnoreCase))
+                    sub += (sub.Length > 0 ? "  ·  " : "") + Loc.F("{0} vs previous", Fmt.Percent(meta.Score.Value - pm.Score.Value, pm.Score.Value));
+                var tile = Ui.StatTile(Loc.T("Score"), Scores.Format(meta.Score.Value), meta.ScoreUnit, sub.Length > 0 ? sub : null);
+                tile.HorizontalAlignment = HorizontalAlignment.Left;
+                tile.MinWidth = 220;
+                tile.ToolTip = Loc.T("The benchmark's own result") + (meta.ScoreSource.Length > 0 && meta.ScoreSource != "manual" ? Loc.F(" (imported: {0})", meta.ScoreSource) : "")
+                    + (double.IsNaN(pw) ? "" : Loc.F(". Per watt: over the average CPU + GPU power during the benchmark ({0} W).", Ui.Num(Scores.AveragePower(sum))));
+                _latest.Children.Add(tile);
+            }
 
             if (sum == null || sum.Items.Count == 0)
             {
-                _latest.Children.Add(Ui.Note(sum == null ? "This recording could not be read." : "This recording has no CPU or GPU temperature, power or clock sensors."));
+                _latest.Children.Add(Ui.Note(sum == null ? Loc.T("This recording could not be read.") : Loc.T("This recording has no CPU or GPU temperature, power or clock sensors.")));
                 return;
             }
             // CPU and fan on the first row, GPU on the second: the same place for a number in every run.
@@ -362,14 +453,14 @@ namespace MetricLens.Viewer
                     {
                         // Direction in the arrow, never in a colour: more power is not worse, it is just more.
                         string d = Fmt.Delta(h.Stats.Avg - before.Stats.Avg, h.Type);
-                        if (d.Length > 0) sub += "  ·  " + (d == "= 0" ? "no change" : d);
+                        if (d.Length > 0) sub += "  ·  " + (d == "= 0" ? Loc.T("no change") : d);
                     }
                     row.Add(Ui.StatTile(h.Label, Fmt.Avg(h), h.Unit, sub));
                 }
                 if (row.Count > 0) rows.Add(row);
             }
             _latest.Children.Add(TileRows(rows));
-            _latest.Children.Add(new TextBlock { Text = "Averages over the benchmark; the small line has the peak.", Foreground = Ui.Muted, FontSize = 11.5, Margin = new Thickness(0, 0, 0, 0) });
+            _latest.Children.Add(new TextBlock { Text = Loc.T("Averages over the benchmark; the small line has the peak."), Foreground = Ui.Muted, FontSize = 11.5, Margin = new Thickness(0, 0, 0, 0) });
         }
 
         void ShowRecent(Results r)
@@ -378,10 +469,10 @@ namespace MetricLens.Viewer
             // With fewer than two captures the list would only repeat the card above.
             if (r.Recent.Count < 2) { _recentCard.Visibility = Visibility.Collapsed; return; }
             _recentCard.Visibility = Visibility.Visible;
-            var all = Ui.Button("All recordings");
+            var all = Ui.Button(Loc.T("All recordings"));
             all.Click += (s, a) => _main.ShowPage("Recordings");
-            _recent.Children.Add(Ui.Title("Recent results", all));
-            var head = RecentRow("Benchmark", "When", "Duration", "CPU temp", "GPU temp", true);
+            _recent.Children.Add(Ui.Title(Loc.T("Recent results"), all));
+            var head = RecentRow(Loc.T("Benchmark"), Loc.T("When"), Loc.T("Duration"), Loc.T("CPU temp"), Loc.T("GPU temp"), true);
             head.Margin = new Thickness(0, 10, 0, 2);
             _recent.Children.Add(head);
             foreach (var res in r.Recent)
@@ -394,13 +485,13 @@ namespace MetricLens.Viewer
                 };
                 var row = RecentRow(res.Item.Title, When(res.Item.Started), sum != null ? Ui.Dur(sum.Seconds) : "–", avg("cpu.temp"), avg("gpu.temp"), false);
                 string path = res.Item.Path;
-                var box = new Border { Child = row, Background = System.Windows.Media.Brushes.Transparent, CornerRadius = new CornerRadius(4), Cursor = Cursors.Hand, ToolTip = "Open on the Compare page\n" + path };
+                var box = new Border { Child = row, Background = System.Windows.Media.Brushes.Transparent, CornerRadius = new CornerRadius(4), Cursor = Cursors.Hand, ToolTip = Loc.F("Open on the Compare page\n{0}", path) };
                 box.MouseEnter += (s, a) => box.Background = Ui.Br("#2C2E36");
                 box.MouseLeave += (s, a) => box.Background = System.Windows.Media.Brushes.Transparent;
                 box.MouseLeftButtonUp += (s, a) => Open(path);
                 _recent.Children.Add(box);
             }
-            _recent.Children.Add(new TextBlock { Text = "Temperatures are averages over each benchmark. Click a run to open it.", Foreground = Ui.Muted, FontSize = 11.5, Margin = new Thickness(0, 6, 0, 0) });
+            _recent.Children.Add(new TextBlock { Text = Loc.T("Temperatures are averages over each benchmark. Click a run to open it."), Foreground = Ui.Muted, FontSize = 11.5, Margin = new Thickness(0, 6, 0, 0) });
         }
 
         static Grid RecentRow(string name, string when, string dur, string cpu, string gpu, bool head)
@@ -427,6 +518,15 @@ namespace MetricLens.Viewer
 
         // ---------- shared ----------
 
+        // "Reopen last comparison" when there is one (null otherwise).
+        Button ReopenButton()
+        {
+            if (!LastCompare.Available(_ws)) return null;
+            var b = Ui.Button(Loc.T("Reopen last comparison"), Loc.F("Open the runs of the last comparison again, lined up as they were:\n{0}", LastCompare.Describe(_ws)));
+            b.Click += (s, a) => { _ws.Say(LastCompare.Reopen(_ws)); _main.ShowPage("Compare"); };
+            return b;
+        }
+
         // Opens the recordings on the Compare page (which shows itself when a run is added); a file the collector is
         // writing opens live.
         void Open(params string[] paths)
@@ -435,7 +535,7 @@ namespace MetricLens.Viewer
             if (todo.Count == 0) { _main.ShowPage("Compare"); return; }
             if (todo.Count > _ws.Room)
             {
-                _ws.Say("Remove a run on the Compare page first: " + Workspace.MaxRuns + " can be compared.");
+                _ws.Say(Loc.F("Remove a run on the Compare page first: {0} can be compared.", Workspace.MaxRuns));
                 _main.ShowPage("Compare");
                 return;
             }
@@ -462,6 +562,8 @@ namespace MetricLens.Viewer
         // "today, 19:30" inside a sentence.
         static string InText(string when)
         {
+            // Only in English: other languages keep the word as their translation has it.
+            if (Loc.Code != "en") return when;
             return when.StartsWith("Today", StringComparison.Ordinal) || when.StartsWith("Yesterday", StringComparison.Ordinal) ? char.ToLowerInvariant(when[0]) + when.Substring(1) : when;
         }
 
@@ -470,8 +572,8 @@ namespace MetricLens.Viewer
         {
             var c = CultureInfo.CurrentCulture;
             string time = t.ToString("HH:mm", c);
-            if (t.Date == DateTime.Today) return "Today, " + time;
-            if (t.Date == DateTime.Today.AddDays(-1)) return "Yesterday, " + time;
+            if (t.Date == DateTime.Today) return Loc.F("Today, {0}", time);
+            if (t.Date == DateTime.Today.AddDays(-1)) return Loc.F("Yesterday, {0}", time);
             return t.Year == DateTime.Today.Year ? t.ToString("d MMM", c) + ", " + time : t.ToString("d MMM yyyy", c);
         }
     }

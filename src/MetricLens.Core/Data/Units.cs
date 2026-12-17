@@ -12,13 +12,15 @@ namespace MetricLens.Data
             { "Voltage", "V" }, { "Current", "A" }, { "Power", "W" }, { "Clock", "MHz" }, { "Temperature", "°C" },
             { "Load", "%" }, { "Frequency", "Hz" }, { "Fan", "RPM" }, { "Flow", "L/h" }, { "Control", "%" },
             { "Level", "%" }, { "Factor", "" }, { "Data", "GB" }, { "SmallData", "MB" }, { "Throughput", "B/s" },
-            { "TimeSpan", "s" }, { "Energy", "mWh" }, { "Noise", "dBA" }, { "Humidity", "%" }, { "Conductivity", "µS/cm" }
+            { "TimeSpan", "s" }, { "Energy", "mWh" }, { "Noise", "dBA" }, { "Humidity", "%" }, { "Conductivity", "µS/cm" },
+            // Frame times from PresentMon (/derived/frames/...): frames per second, and frame time or latency in ms.
+            { FrameRate, "FPS" }, { FrameTime, "ms" }
         };
 
         // The order of the charts.
         static readonly string[] Order =
         {
-            "Temperature", "Clock", "Load", "Power", "Fan", "Control", "Voltage", "Current", "Level", "Frequency",
+            FrameRate, FrameTime, "Temperature", "Clock", "Load", "Power", "Fan", "Control", "Voltage", "Current", "Level", "Frequency",
             "Throughput", "Data", "SmallData", "Energy", "Flow", "Noise", "Humidity", "Factor", "TimeSpan"
         };
 
@@ -28,8 +30,11 @@ namespace MetricLens.Data
             { "Control", "Fan control" }, { "Voltage", "Voltages" }, { "Current", "Current" }, { "Level", "Levels" },
             { "Frequency", "Frequency" }, { "Throughput", "Throughput" }, { "Data", "Data" }, { "SmallData", "Data" },
             { "Energy", "Energy" }, { "Flow", "Flow" }, { "Noise", "Noise" }, { "Humidity", "Humidity" }, { "Factor", "Factors" },
-            { "TimeSpan", "Time" }
+            { "TimeSpan", "Time" }, { FrameRate, "Frame rate" }, { FrameTime, "Frame time" }
         };
+
+        // Sensor types of the frame series (PresentMon), not LibreHardwareMonitor types.
+        public const string FrameRate = "FrameRate", FrameTime = "FrameTime";
 
         public static string ForType(string type)
         {
@@ -50,7 +55,9 @@ namespace MetricLens.Data
         // ("/amdcpu/0/load/1", "/gpu-nvidia/0/...", "/nvme/0/...", "/nic/{guid}/..."), else from the names (imports).
         public const string Cpu = "CPU", Gpu = "GPU", Memory = "Memory", Storage = "Drives", Network = "Network",
             Battery = "Battery", Board = "Motherboard", Other = "Other";
-        static readonly string[] CategoryOrder = { Cpu, Gpu, Memory, Storage, Network, Battery, Board, Other };
+        // Frame rate, frame times and latency of a game or benchmark (PresentMon, /derived/frames/...).
+        public const string Frames = "Frames";
+        static readonly string[] CategoryOrder = { Frames, Cpu, Gpu, Memory, Storage, Network, Battery, Board, Other };
 
         public static string Category(SeriesInfo s)
         {
@@ -58,7 +65,7 @@ namespace MetricLens.Data
             if (id.StartsWith("/"))
             {
                 string seg = id.Split(new[] { '/' }, StringSplitOptions.RemoveEmptyEntries)[0];
-                if (seg == "derived") return id.Contains("/cpu/") ? Cpu : Other;
+                if (seg == "derived") return id.StartsWith("/derived/frames/") ? Frames : id.Contains("/cpu/") ? Cpu : Other;
                 if (seg.Contains("cpu")) return Cpu;
                 if (seg.Contains("gpu")) return Gpu;
                 if (seg == "ram" || seg.Contains("memory") || seg == "vram") return Memory;
@@ -124,6 +131,7 @@ namespace MetricLens.Data
                 case "mhz": case "ghz": return "Clock";
                 case "w": return "Power";
                 case "rpm": return "Fan";
+                case "fps": return FrameRate;
                 case "v": case "mv": return "Voltage";
                 case "a": return "Current";
                 case "hz": return "Frequency";

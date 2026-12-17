@@ -14,14 +14,71 @@ namespace MetricLens.Viewer
         // One viewer per Windows sign-in: two would overwrite each other's viewer.json (it is per user, so the name is
         // in the session's Local\ namespace; a Global\ name could be taken first by another user to keep it from starting).
         const string InstanceName = "Local\\MetricLensViewer";
+        // Set by a second start to bring this one's window back, also when it is hidden in the tray (a hidden window has
+        // no MainWindowHandle, so ShowRunning cannot find it).
+        const string ShowName = "Local\\MetricLensViewerShow";
         static Mutex _instance;
+        static EventWaitHandle _show;
+        static Tray _tray;
+
+        // True once MetricLens is really quitting (Quit on the tray menu, an update, Windows signing out): closing the
+        // window then ends the program instead of hiding it to the tray.
+        public static bool Quitting { get; private set; }
+
+        // Whether the tray icon is there: without it the window never hides (it could not be brought back).
+        public static bool HasTray { get { return _tray != null; } }
+
+        // Quit on the tray menu: through the window's normal close, so a move or copy of recordings that is still running
+        // finishes first (Application.Shutdown would ignore the window's cancel and cut it short).
+        public static void Quit()
+        {
+            Quitting = true;
+            var w = Current.MainWindow;
+            if (w != null) w.Close();
+            else Current.Shutdown();
+        }
+
+        // For an update, which has already checked that nothing is busy: ends at once.
+        public static void QuitNow()
+        {
+            Quitting = true;
+            Current.Shutdown();
+        }
 
         protected override void OnStartup(StartupEventArgs e)
         {
             base.OnStartup(e);
-            Log.Init(Paths.ViewerLog);
             // Pictures of every page with demo data, for checking the look on a machine nobody sits at (see UiShots).
             int shots = Array.IndexOf(e.Args, UiShots.Arg);
+            if (shots < 0)
+            {
+                LimitEnvironment();
+                // Before anything is written: the viewer's own settings and log are in the data folder too (users\<SID>),
+                // and a missing folder created by the first write would get ProgramData's permissions (anybody may add files).
+                try
+                {
+                    _dataNote = DataFolder.EnsureCreated();
+                    using (var id = System.Security.Principal.WindowsIdentity.GetCurrent()) DataFolder.EnsureUserDir(Paths.UserDir, id.User);
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show(Loc.F("MetricLens cannot start: its data folder {0} is not safe and could not be made safe.\n\n{1}", Paths.Root, ex.Message), Loc.T("MetricLens"), MessageBoxButton.OK, MessageBoxImage.Error);
+                    Shutdown(1);
+                    return;
+                }
+            }
+            Log.Init(Paths.ViewerLog);
+            if (_dataNote != null) Log.Warn(_dataNote);
+            if (shots < 0) WarnRuntimeVariables();
+            // Colours and language before the first window is made (Settings, Appearance). The picture mode never
+            // reads or writes the user's own settings.
+            if (shots >= 0 && shots + 1 < e.Args.Length) ViewerSettings.ReadOnly = true;
+            try { ApplyLook(ViewerSettings.Load()); }
+            catch (Exception ex) when (shots >= 0 && shots + 1 < e.Args.Length)
+            {
+                Log.Error("Look not applied: " + ex);
+                UiShots.WriteError(e.Args[shots + 1], "Look not applied: " + ex);
+            }
             if (shots >= 0 && shots + 1 < e.Args.Length)
             {
                 // Only into a data folder of its own: the demo writes recordings, the collector state and the sensor list,
@@ -37,10 +94,21 @@ namespace MetricLens.Viewer
                 ViewerSettings.ReadOnly = true;
                 List<string> demo;
                 try { demo = UiShots.Prepare(); }
-                catch (Exception ex) { Log.Error("Demo data not written: " + ex); Shutdown(3); return; }
-                var sw = new MainWindow { Width = 1440, Height = 900, WindowState = WindowState.Normal, WindowStartupLocation = WindowStartupLocation.Manual, Left = 0, Top = 0 };
-                sw.Show();
-                UiShots.Run(sw, e.Args[shots + 1], demo);
+                catch (Exception ex) { Log.Error("Demo data not written: " + ex); UiShots.WriteError(e.Args[shots + 1], "Demo data not written: " + ex); Shutdown(3); return; }
+                try
+                {
+                    var sw = new MainWindow { Width = 1440, Height = 900, WindowState = WindowState.Normal, WindowStartupLocation = WindowStartupLocation.Manual, Left = 0, Top = 0 };
+                    sw.Show();
+                    _main = sw;
+                    UiShots.Run(sw, e.Args[shots + 1], demo);
+                }
+                catch (Exception ex)
+                {
+                    // The CI log shows error.txt: without it a failed start leaves no trace there.
+                    Log.Error("Pictures not taken: " + ex);
+                    UiShots.WriteError(e.Args[shots + 1], "Main window failed: " + ex);
+                    Shutdown(4);
+                }
                 return;
             }
             bool first;
@@ -48,7 +116,7 @@ namespace MetricLens.Viewer
             catch (Exception ex) when (ex is UnauthorizedAccessException || ex is WaitHandleCannotBeOpenedException)
             {
                 // Another account's MetricLens in this Windows session holds the name.
-                MessageBox.Show("MetricLens is already running in this Windows session (as another user).", "MetricLens", MessageBoxButton.OK, MessageBoxImage.Information);
+                MessageBox.Show(Loc.T("MetricLens is already running in this Windows session (as another user)."), Loc.T("MetricLens"), MessageBoxButton.OK, MessageBoxImage.Information);
                 Shutdown();
                 return;
             }
@@ -57,27 +125,192 @@ namespace MetricLens.Viewer
                 _instance.Dispose();
                 _instance = null;
                 Log.Info("MetricLens is already running: showing its window instead of starting again.");
-                bool shown = ShowRunning();
-                bool files = e.Args.Any(a => !a.StartsWith("-"));
-                if (!shown || files)
-                    MessageBox.Show("MetricLens is already running." + (files ? " Drop the files on its window to open them there." : ""), "MetricLens", MessageBoxButton.OK, MessageBoxImage.Information);
+                // Started with Windows while it already runs (started by hand first): nothing to show.
+                if (e.Args.Contains(StartupTask.AutostartArg)) { Shutdown(); return; }
+                bool shown = SignalRunning() || ShowRunning();
+                bool hasFiles = e.Args.Any(a => !a.StartsWith("-"));
+                if (!shown || hasFiles)
+                    MessageBox.Show(Loc.T("MetricLens is already running.") + (hasFiles ? Loc.T(" Drop the files on its window to open them there.") : ""), Loc.T("MetricLens"), MessageBoxButton.OK, MessageBoxImage.Information);
                 Shutdown();
                 return;
             }
-            // The data folder is admin-only from the start (the service makes sure again at its start).
-            try { DataFolder.EnsureCreated(); } catch (Exception ex) { Log.Warn("The data folder could not be created: " + ex.Message); }
             DispatcherUnhandledException += OnUiError;
             AppDomain.CurrentDomain.UnhandledException += (s, a) => Log.Error("Unhandled: " + a.ExceptionObject);
-            var w = new MainWindow();
-            w.Show();
+            // Signing out or shutting down Windows must not be held up by a window that hides to the tray on close.
+            SessionEnding += (s, a) => Quitting = true;
+            var w = _main = new MainWindow();
+            // Follow Windows: not while a dialog of the window is open (it would close with the window); the next change or
+            // start picks the colours up then.
+            Theme.WatchWindows(() => _main != null ? _main.Workspace.S.Theme : "", () => { if (_main != null && _main.OwnedWindows.Count == 0) Restyle(_main.CurrentPage); });
+            var files = e.Args.Where(a => !a.StartsWith("-")).Take(4).ToList();
+            // Started with Windows and "Start in the tray": only the tray icon, unless the setup has something to ask
+            // (it needs the window as its owner) or files were given.
+            bool autostart = e.Args.Contains(StartupTask.AutostartArg);
+            bool hidden = autostart && w.Workspace.S.StartInTray && files.Count == 0 && !SetupWindow.Needed(w.Workspace.S);
+            if (!hidden) w.Show();
+            else Log.Info("Started with Windows: in the tray.");
+            try { _tray = new Tray(w); }
+            catch (Exception ex)
+            {
+                // Without the icon a hidden window could not be brought back.
+                Log.Warn("Tray icon not shown: " + ex.Message);
+                if (hidden) w.Show();
+            }
+            ListenForShow(w);
             // Files given on the command line (or dropped on the program) open as runs.
-            foreach (var f in e.Args.Where(a => !a.StartsWith("-")).Take(4)) w.Workspace.OpenFile(f);
+            foreach (var f in files) w.Workspace.OpenFile(f);
             // First start, or something MetricLens needs is missing (PawnIO, the collector service): the setup window.
-            w.Dispatcher.BeginInvoke(new Action(() => { if (SetupWindow.Needed(w.Workspace.S)) new SetupWindow(w).ShowDialog(); }), DispatcherPriority.ApplicationIdle);
+            w.Dispatcher.BeginInvoke(new Action(() => { if (w.IsVisible && SetupWindow.Needed(w.Workspace.S)) new SetupWindow(w).ShowDialog(); }), DispatcherPriority.ApplicationIdle);
+            // A startup task that was deleted in Task Scheduler, or that starts a copy of MetricLens in another folder.
+            if (w.Workspace.S.StartWithWindows)
+                System.Threading.Tasks.Task.Run(() => StartupTask.Check()).ContinueWith(t =>
+                {
+                    if (t.Result) return;
+                    w.Workspace.S.StartWithWindows = false;
+                    w.Workspace.S.Save();
+                }, System.Threading.Tasks.TaskScheduler.FromCurrentSynchronizationContext());
+        }
+
+        // MetricLens runs as administrator (and, with Start with Windows, without a prompt), but its environment comes from
+        // the user's own HKCU\Environment, which any of the user's programs can change. METRICLENS_DATA moves the folder
+        // the elevated viewer writes to, so here only its machine-wide value counts (the one the service sees too).
+        static void LimitEnvironment()
+        {
+            const string name = "METRICLENS_DATA";
+            string mine = Environment.GetEnvironmentVariable(name);
+            if (string.IsNullOrEmpty(mine)) return;
+            string machine = null;
+            try { machine = Environment.GetEnvironmentVariable(name, EnvironmentVariableTarget.Machine); } catch { }
+            if (string.Equals(mine, machine, StringComparison.Ordinal)) return;
+            Environment.SetEnvironmentVariable(name, string.IsNullOrEmpty(machine) ? null : machine);
+            _ignoredData = mine;
+        }
+
+        static string _ignoredData, _dataNote;
+
+        // .NET acts on some variables before MetricLens's own code runs (startup hooks are switched off in the build, but
+        // diagnostics and dumps are not). Noted in the log so a changed environment can be found.
+        static void WarnRuntimeVariables()
+        {
+            if (_ignoredData != null) Log.Warn("METRICLENS_DATA=" + _ignoredData + " is not used: only a machine-wide value counts.");
+            try
+            {
+                foreach (System.Collections.DictionaryEntry v in Environment.GetEnvironmentVariables())
+                {
+                    string k = v.Key as string ?? "";
+                    if (k.StartsWith("DOTNET_", StringComparison.OrdinalIgnoreCase) || k.StartsWith("COMPlus_", StringComparison.OrdinalIgnoreCase) || k.StartsWith("CORECLR_", StringComparison.OrdinalIgnoreCase))
+                        Log.Warn("The .NET setting " + k + " is set in MetricLens's environment. If you did not set it, remove it (System, Advanced system settings, Environment Variables).");
+                }
+            }
+            catch { }
+        }
+
+        // Waits on a worker for a second start's signal, then shows the window.
+        static void ListenForShow(MainWindow w)
+        {
+            try
+            {
+                bool created;
+                _show = new EventWaitHandle(false, EventResetMode.AutoReset, ShowName, out created);
+                var t = new Thread(() =>
+                {
+                    try
+                    {
+                        while (_show.WaitOne())
+                            w.Dispatcher.BeginInvoke(new Action(() => { if (_main != null) _main.ShowFromTray(); }));
+                    }
+                    catch (ObjectDisposedException) { }
+                }) { IsBackground = true, Name = "Show signal" };
+                t.Start();
+            }
+            catch (Exception ex) { Log.Warn("A second start cannot bring this window back: " + ex.Message); }
+        }
+
+        // Asks the running MetricLens of this sign-in to show its window. False when it does not listen (an older version).
+        static bool SignalRunning()
+        {
+            try
+            {
+                EventWaitHandle h;
+                if (!EventWaitHandle.TryOpenExisting(ShowName, out h)) return false;
+                using (h) h.Set();
+                return true;
+            }
+            catch (Exception ex) { Log.Warn("Could not signal the running MetricLens: " + ex.Message); return false; }
+        }
+
+        // The main window (a new one after Rebuild).
+        static MainWindow _main;
+        public static MainWindow Shell { get { return _main; } }
+
+        // True while Rebuild closes the old main window (it must close, not hide to the tray, and MetricLens keeps running).
+        public static bool Rebuilding { get; private set; }
+
+        // The theme and language of these settings. True when either changed.
+        static bool ApplyLook(ViewerSettings s)
+        {
+            bool lang = Languages.Apply(s.Language);
+            bool theme = Theme.Apply(Theme.Resolve(s.Theme));
+            return lang || theme;
+        }
+
+        // After a change in Settings, Appearance (or of Windows' app mode with "Follow Windows"): the new colours and
+        // texts at once. Everything is made in code with its colours and texts, so the main window is made again: the
+        // open runs are opened again (the last comparison, with their alignment), the live run follows again, and the page
+        // shown stays. Waits while recordings are being moved (closing would cut that short).
+        public static void Restyle(string page)
+        {
+            var old = _main;
+            if (old == null || Rebuilding) return;
+            if (old.Workspace.Busy != null) { old.Workspace.Say(Loc.F("The new look is used once MetricLens has finished {0}.", old.Workspace.Busy)); return; }
+            if (!ApplyLook(old.Workspace.S)) return;
+            Rebuild(page);
+        }
+
+        static void Rebuild(string page)
+        {
+            var old = _main;
+            bool reopen = old.Workspace.Runs.Any(r => !r.Live), live = old.Workspace.Runs.Any(r => r.Live);
+            bool visible = old.IsVisible;
+            var state = old.WindowState == WindowState.Minimized ? WindowState.Normal : old.WindowState;
+            double left = old.Left, top = old.Top;
+            var mode = Current.ShutdownMode;
+            Current.ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            Rebuilding = true;
+            try
+            {
+                var sw = Stopwatch.StartNew();
+                old.Retire();
+                old.Close();
+                // Pages of the old window listen to these; they must not keep it (and its runs) in memory.
+                RunMetaCache.DropListeners();
+                var w = _main = new MainWindow();
+                w.WindowStartupLocation = WindowStartupLocation.Manual;
+                if (state == WindowState.Normal && !double.IsNaN(left)) { w.Left = left; w.Top = top; }
+                w.WindowState = state;
+                Current.MainWindow = w;
+                if (_tray != null)
+                {
+                    _tray.Dispose();
+                    try { _tray = new Tray(w); }
+                    catch (Exception ex) { _tray = null; Log.Warn("Tray icon not shown again: " + ex.Message); visible = true; }
+                }
+                if (visible) w.Show();
+                if (reopen) w.Workspace.Say(LastCompare.Reopen(w.Workspace));
+                if (live) w.Workspace.OpenLive();
+                w.ShowPage(string.IsNullOrEmpty(page) ? "Home" : page);
+                Log.Info("Timing: window made again for the new look in " + sw.ElapsedMilliseconds + " ms (" + (Theme.IsLight ? "light" : "dark") + ", " + Loc.Code + ")");
+            }
+            finally
+            {
+                Rebuilding = false;
+                Current.ShutdownMode = mode;
+            }
         }
 
         protected override void OnExit(ExitEventArgs e)
         {
+            if (_tray != null) { _tray.Dispose(); _tray = null; }
             if (_instance != null)
             {
                 try { _instance.ReleaseMutex(); } catch (ApplicationException) { }
@@ -116,13 +349,13 @@ namespace MetricLens.Viewer
         // Runs winget off the UI thread and reports in the status line (and to done, for the Settings window).
         public static async void InstallPawnIo(MainWindow w, Action<string> done)
         {
-            w.Workspace.Say("Installing PawnIO with winget…");
-            if (done != null) done("Installing PawnIO with winget…");
+            w.Workspace.Say(Loc.T("Installing PawnIO with winget…"));
+            if (done != null) done(Loc.T("Installing PawnIO with winget…"));
             string msg = "";
             bool ok = await System.Threading.Tasks.Task.Run(() => PawnIo.Install(out msg));
             w.Workspace.Say(msg);
             if (done != null) done(msg);
-            if (!ok) MessageBox.Show(w, msg, "PawnIO driver", MessageBoxButton.OK, MessageBoxImage.Warning);
+            if (!ok) MessageBox.Show(w, msg, Loc.T("PawnIO driver"), MessageBoxButton.OK, MessageBoxImage.Warning);
         }
 
         bool _showingError;
@@ -138,7 +371,7 @@ namespace MetricLens.Viewer
             _showingError = true;
             try
             {
-                MessageBox.Show(e.Exception.Message + "\n\nDetails are in " + Paths.ViewerLog + ". MetricLens keeps running.", "MetricLens", MessageBoxButton.OK, MessageBoxImage.Warning);
+                MessageBox.Show(Loc.F("{0}\n\nDetails are in {1}. MetricLens keeps running.", e.Exception.Message, Paths.ViewerLog), Loc.T("MetricLens"), MessageBoxButton.OK, MessageBoxImage.Warning);
             }
             finally
             {

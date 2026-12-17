@@ -20,11 +20,19 @@ namespace MetricLens.Collector
         public int Columns { get; set; }
         public string CapturePath { get; set; } = "";
         public string CaptureName { get; set; } = "";
+        // What the capture records of frame times ("frame times of game.exe: 1234 frames", or why none), or "".
+        public string Frames { get; set; } = "";
         // The folder the collector writes sessions\ and captures\ into now (the chosen RecordingsFolder, or the data folder
         // when none is chosen or the chosen one cannot be used; Message then says why).
         public string RecordingsBase { get; set; } = "";
         public List<string> Benchmarks { get; set; } = new List<string>();
         public string Message { get; set; } = "";
+        // The latest alerts and hardware errors (newest last, at most CollectorNotice.Keep), for the viewer's notifications.
+        public List<CollectorNotice> Alerts { get; set; } = new List<CollectorNotice>();
+        // The event log record of the last WHEA event written, so the next start goes on after it (0: none yet).
+        public long WheaRecordId { get; set; }
+        // The game being captured now ("" when none).
+        public string Game { get; set; } = "";
 
         public static CollectorState Load() { return Json.Read<CollectorState>(Paths.State); }
 
@@ -32,6 +40,46 @@ namespace MetricLens.Collector
         public bool IsAlive()
         {
             return Running && (DateTime.Now - Updated).TotalSeconds < Math.Max(15, IntervalMs / 1000.0 * 4);
+        }
+    }
+
+    // An alert or hardware error the collector wrote ("alert: ..." / "whea: ..." event), listed in state.json.
+    public sealed class CollectorNotice
+    {
+        public const int Keep = 20;
+        public DateTime Time { get; set; }
+        // "alert" or "whea".
+        public string Kind { get; set; } = "";
+        public string Text { get; set; } = "";
+
+        // The notices written after `after`, oldest first (the viewer's notifications: each one once).
+        public static List<CollectorNotice> Newer(IEnumerable<CollectorNotice> list, DateTime after)
+        {
+            return (list ?? Enumerable.Empty<CollectorNotice>()).Where(n => n != null && n.Time > after).OrderBy(n => n.Time).ToList();
+        }
+
+        // The balloon for new notices: a title and one short text ("CPU temperature above 95 °C for 10 s (97 °C)", or the
+        // count and the newest one).
+        public static void Balloon(IList<CollectorNotice> fresh, out string title, out string text, out bool error)
+        {
+            title = text = "";
+            error = false;
+            if (fresh == null || fresh.Count == 0) return;
+            int whea = fresh.Count(n => n.Kind == "whea"), alerts = fresh.Count - whea;
+            error = whea > 0;
+            var last = fresh[fresh.Count - 1];
+            string body = Strip(last.Text);
+            if (fresh.Count == 1) title = whea > 0 ? "Hardware error" : "MetricLens alert";
+            else title = (whea > 0 ? whea + (whea == 1 ? " hardware error" : " hardware errors") : "") + (whea > 0 && alerts > 0 ? ", " : "") + (alerts > 0 ? alerts + (alerts == 1 ? " alert" : " alerts") : "");
+            text = (fresh.Count > 1 ? "Latest: " : "") + body;
+            if (text.Length > 250) text = text.Substring(0, 247) + "...";
+        }
+
+        static string Strip(string t)
+        {
+            t = t ?? "";
+            int c = t.IndexOf(':');
+            return c > 0 && c <= 6 ? t.Substring(c + 1).Trim() : t;
         }
     }
 
@@ -47,12 +95,17 @@ namespace MetricLens.Collector
 
         public string Command { get; set; } = "";
         public string Text { get; set; } = "";
+        // capture-start only: the process whose frame times PresentMon records (a file name like "game.exe"; checked by
+        // FrameCapture.SafeProcessName). Empty: none.
+        public string Process { get; set; } = "";
 
-        public static void Send(string command, string text)
+        public static void Send(string command, string text) { Send(command, text, ""); }
+
+        public static void Send(string command, string text, string process)
         {
             Directory.CreateDirectory(Paths.Commands);
             string path = Path.Combine(Paths.Commands, DateTime.UtcNow.ToString("yyyyMMddHHmmssfff") + "-" + Guid.NewGuid().ToString("N").Substring(0, 8) + ".json");
-            Json.Write(path, new CollectorCommand { Command = command, Text = text ?? "" });
+            Json.Write(path, new CollectorCommand { Command = command, Text = text ?? "", Process = process ?? "" });
         }
 
         // At most max requests, oldest first; each file is deleted after reading (also when it cannot be read). The folder

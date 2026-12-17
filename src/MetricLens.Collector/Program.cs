@@ -21,17 +21,37 @@ namespace MetricLens.CollectorHost
         public static int Main(string[] args)
         {
             Log.Init(MetricLens.Paths.CollectorLog);
-            // One collector at a time (service and console would write the same folder).
-            using (var single = new Mutex(false, @"Global\MetricLensCollector"))
+            // The service writes as SYSTEM: only administrators and SYSTEM may change its folder (users may read it, and
+            // nothing a user can write there decides what the service does). Without that it does not run.
+            string unsafeWhy = DataFolder.Secure();
+            if (unsafeWhy != null)
             {
-                bool mine;
-                try { mine = single.WaitOne(0); } catch (AbandonedMutexException) { mine = true; }
-                if (!mine)
-                {
-                    Console.Error.WriteLine("Another MetricLens collector is already running.");
-                    Log.Warn("Not started: another collector is already running.");
-                    return 2;
-                }
+                Log.Error("Collector not started: " + unsafeWhy);
+                Console.Error.WriteLine(unsafeWhy);
+                return 1;
+            }
+            // One collector at a time (service and console would write the same folder): a lock file in the admin-only data
+            // folder, open without sharing for the life of the process. Not a named mutex: any user can create
+            // Global\MetricLensCollector first (after "Pause recording" stopped the service) and keep the collector from
+            // starting until the next restart of Windows. Taken after Secure, so the folder it is in is the locked one; a
+            // second collector runs Secure before it finds the lock, which changes nothing in a folder that is already safe
+            // (it opens items only to read and set permissions, which the lock's sharing does not block).
+            FileStream single;
+            try { single = new FileStream(Path.Combine(MetricLens.Paths.Root, "collector.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
+            catch (IOException)
+            {
+                Console.Error.WriteLine("Another MetricLens collector is already running.");
+                Log.Warn("Not started: another collector is already running.");
+                return 2;
+            }
+            catch (Exception ex)
+            {
+                Log.Error("Collector not started: the lock file could not be opened: " + ex.Message);
+                Console.Error.WriteLine(ex.Message);
+                return 1;
+            }
+            using (single)
+            {
                 try
                 {
                     var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings { ContentRootPath = AppContext.BaseDirectory });
@@ -47,7 +67,6 @@ namespace MetricLens.CollectorHost
                     Console.Error.WriteLine(ex.Message);
                     return 1;
                 }
-                finally { try { single.ReleaseMutex(); } catch { } }
             }
         }
     }
@@ -57,17 +76,12 @@ namespace MetricLens.CollectorHost
         protected override async Task ExecuteAsync(CancellationToken stop)
         {
             await Task.Yield();
-            // The service writes as SYSTEM: only administrators and SYSTEM may change its folder (users may read it, and
-            // nothing a user can write there decides what the service does). Without that it does not run.
-            string unsafeWhy = DataFolder.Secure();
-            if (unsafeWhy != null)
-            {
-                Log.Error("Collector not started: " + unsafeWhy);
-                throw new InvalidOperationException(unsafeWhy);
-            }
+            // DataFolder.Secure ran in Main, before the lock file was taken.
             var engine = new CollectorEngine(s => new SensorHub(s), null)
             {
                 AsService = WindowsServiceHelpers.IsWindowsService(),
+                // Hardware errors from the System event log, on the event log's own thread (CollectorSettings.WatchWhea).
+                OpenWhea = () => new EventLogWheaSource(),
                 Version = Assembly.GetExecutingAssembly().GetName().Version?.ToString() ?? ""
             };
             try

@@ -127,6 +127,19 @@ namespace MetricLens.Data
             Commit(true);
         }
 
+        // A "# key,value" line after the samples (a summary written when a capture ends, such as frames.avg_fps). Readers
+        // take metadata lines anywhere in the file.
+        public void Meta(string key, string value)
+        {
+            if (_closed) return;
+            // "end" and "cut" mean something to the reader; "series" too.
+            string k = Csv.Cell(key ?? "").Trim();
+            if (k.Length == 0 || k.Equals("end", StringComparison.OrdinalIgnoreCase) || k.Equals("cut", StringComparison.OrdinalIgnoreCase)
+                || k.Equals("series", StringComparison.OrdinalIgnoreCase)) return;
+            _w.WriteLine("# " + Csv.Q(k) + "," + Csv.Q(Csv.Cell(value ?? "")));
+            Commit(true);
+        }
+
         void Commit(bool toDisk)
         {
             _w.Flush();

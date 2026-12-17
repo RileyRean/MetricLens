@@ -47,6 +47,14 @@ namespace MetricLens.Viewer
 
         ScrollViewer _scroll;
 
+        // "Reopen last comparison" on the empty page (set by the main window; LastCompare decides whether it shows).
+        Action _reopenLast;
+        public Action ReopenLast
+        {
+            get { return _reopenLast; }
+            set { _reopenLast = value; if (_ws.Runs.Count == 0) Build(); }
+        }
+
         void Build()
         {
             Children.Clear();
@@ -54,18 +62,26 @@ namespace MetricLens.Viewer
             _ranges.Clear();
             if (_ws.Runs.Count == 0)
             {
-                var go = Ui.Button("Choose recordings", "The Recordings page lists everything the collector saved.");
+                var go = Ui.Button(Loc.T("Choose recordings"), Loc.T("The Recordings page lists everything the collector saved."));
                 go.Click += (s, a) => { if (_toRecordings != null) _toRecordings(); };
+                var head = new List<UIElement>();
+                if (ReopenLast != null && LastCompare.Available(_ws))
+                {
+                    var re = Ui.Primary(Ui.Button(Loc.T("Reopen last comparison"), Loc.F("Open the runs of the last comparison again, lined up as they were:\n{0}", LastCompare.Describe(_ws))));
+                    re.Click += (s, a) => ReopenLast();
+                    head.Add(re);
+                }
+                head.Add(go);
                 Children.Add(Ui.Card(Ui.Stack(
-                    Ui.Title("Nothing open yet", go),
-                    Ui.Note("Pick recordings on the Recordings page: double-click one, or select several (Ctrl+click) and press Compare. You can also drop log files on this window, press Open, or Live for what the collector records now."),
-                    Ui.Note("MetricLens reads its own recordings, RogControl statistics recordings, HWiNFO CSV logs and CSV files whose first column is a time."),
-                    Ui.Note("Comparing: each run lines up at its anchor (a capture at the benchmark start), so the same moment of every run sits at the same place. Point at a graph and every run's values show next to the cursor."))));
+                    Ui.Title(Loc.T("Nothing open yet"), head.ToArray()),
+                    Ui.Note(Loc.T("Pick recordings on the Recordings page: double-click one, or select several (Ctrl+click) and press Compare. You can also drop log files on this window, press Open, or Live for what the collector records now.")),
+                    Ui.Note(Loc.T("MetricLens reads its own recordings, RogControl statistics recordings, HWiNFO CSV logs and CSV files whose first column is a time.")),
+                    Ui.Note(Loc.T("Comparing: each run lines up at its anchor (a capture at the benchmark start), so the same moment of every run sits at the same place. Point at a graph and every run's values show next to the cursor.")))));
                 return;
             }
             Children.Add(RangeRow());
             if (_ws.Groups.Count == 0)
-                Children.Add(Ui.Card(Ui.Note("No sensors chosen. Open the Sensors tab on the left and tick what to show, or press Essentials.")));
+                Children.Add(Ui.Card(Ui.Note(Loc.T("No sensors chosen. Open the Sensors tab on the left and tick what to show, or press Essentials."))));
             bool stacked = _ws.S.Stacked && _ws.Runs.Count > 1;
             foreach (var g in _ws.Groups) Children.Add(GroupCard(g, stacked));
         }
@@ -83,13 +99,13 @@ namespace MetricLens.Viewer
         {
             _ranges.Clear();
             double a, b;
-            if (_ws.BenchmarkSpan(out a, out b)) RangeOption("Benchmark", "From the benchmark start to its end in every run", () => _ws.ShowBenchmark());
-            RangeOption("5 min", "The last 5 minutes", () => _ws.ShowLast(300));
-            RangeOption("30 min", "The last 30 minutes", () => _ws.ShowLast(1800));
-            RangeOption("2 h", "The last 2 hours", () => _ws.ShowLast(7200));
-            RangeOption("All", "Everything (or double-click a graph)", () => _ws.Fit());
+            if (_ws.BenchmarkSpan(out a, out b)) RangeOption(Loc.K("Benchmark"), Loc.T("From the benchmark start to its end in every run"), () => _ws.ShowBenchmark());
+            RangeOption(Loc.K("5 min"), Loc.T("The last 5 minutes"), () => _ws.ShowLast(300));
+            RangeOption(Loc.K("30 min"), Loc.T("The last 30 minutes"), () => _ws.ShowLast(1800));
+            RangeOption(Loc.K("2 h"), Loc.T("The last 2 hours"), () => _ws.ShowLast(7200));
+            RangeOption(Loc.K("All"), Loc.T("Everything (or double-click a graph)"), () => _ws.Fit());
             var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 10) };
-            row.Children.Add(new TextBlock { Text = "Show", Foreground = Ui.Muted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(2, 0, 10, 0) });
+            row.Children.Add(new TextBlock { Text = Loc.T("Show"), Foreground = Ui.Muted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(2, 0, 10, 0) });
             row.Children.Add(Ui.Segmented("range", _ranges.Select(x => x.Item2).ToArray()));
             SyncRange();
             return row;
@@ -97,7 +113,8 @@ namespace MetricLens.Viewer
 
         void RangeOption(string text, string tip, Action click)
         {
-            var rb = new RadioButton { Content = text, ToolTip = tip };
+            // text is the range's key (English); the button shows its translation.
+            var rb = new RadioButton { Content = Loc.Of(text), ToolTip = tip };
             // Click, not Checked: picking the chosen range again (after the live data moved on) applies it again.
             rb.Click += (s, a) => { _range = text; click(); SyncRange(); };
             _ranges.Add(Tuple.Create(text, rb));
@@ -140,13 +157,13 @@ namespace MetricLens.Viewer
 
             // Title: click folds the graph to this line (remembered).
             var chevron = new TextBlock { Text = folded ? "" : "", FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 10, Foreground = Ui.Muted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
-            var title = new StackPanel { Orientation = Orientation.Horizontal, Background = Brushes.Transparent, Cursor = Cursors.Hand, ToolTip = folded ? "Show this graph" : "Fold this graph" };
+            var title = new StackPanel { Orientation = Orientation.Horizontal, Background = Brushes.Transparent, Cursor = Cursors.Hand, ToolTip = folded ? Loc.T("Show this graph") : Loc.T("Fold this graph") };
             title.Children.Add(chevron);
             title.Children.Add(new TextBlock { Text = g.Title, FontSize = 14, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
             int hidden = g.Series.Count(s => !_ws.Visible(s));
             title.Children.Add(new TextBlock
             {
-                Text = "   " + g.Series.Count + (g.Series.Count == 1 ? " sensor" : " sensors") + (hidden > 0 ? ", " + hidden + " hidden" : ""),
+                Text = "   " + g.Series.Count + (g.Series.Count == 1 ? " sensor" : " sensors") + (hidden > 0 ? Loc.F(", {0} hidden", hidden) : ""),
                 Foreground = Ui.Muted, FontSize = 11, VerticalAlignment = VerticalAlignment.Center
             });
             title.MouseLeftButtonUp += (s, a) =>
@@ -165,7 +182,8 @@ namespace MetricLens.Viewer
                 {
                     string what = r.Rec.Benchmark.Length > 0 ? r.Rec.Benchmark : r.Rec.Title;
                     string when = r.Rec.Start.Year > 2000 ? "  ·  " + r.Rec.Start.ToString("d MMM HH:mm", System.Globalization.CultureInfo.CurrentCulture) : "";
-                    body.Children.Add(new TextBlock { Text = r.Letter + "  ·  " + what + when, Foreground = Ui.Muted, FontSize = 11, Margin = new Thickness(0, 6, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis });
+                    string label = r.Label;
+                    body.Children.Add(new TextBlock { Text = r.Letter + (label.Length > 0 ? "  ·  " + label : "") + "  ·  " + what + when, Foreground = Ui.Muted, FontSize = 11, Margin = new Thickness(0, 6, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis });
                     body.Children.Add(Add(new Chart(_ws, g, r, 120)));
                 }
             }
@@ -182,16 +200,17 @@ namespace MetricLens.Viewer
             var extra = g.Series.Where(s => _ws.ColorOf(s.Id) == Ui.Extra).ToList();
             foreach (var s in g.Series.Where(s => _ws.ColorOf(s.Id) != Ui.Extra)) main.Children.Add(Entry(g, s));
             box.Children.Add(main);
+            if (!_ws.S.Stacked && _ws.Runs.Count > 1) box.Children.Add(RunsLegend());
             if (extra.Count == 0) return box;
 
             bool open = _openLegends.Contains(g.Key);
             var more = new Button
             {
-                Content = (open ? "Fewer" : "+" + extra.Count + " more (grey)") + "  " + (open ? "▴" : "▾"),
+                Content = (open ? Loc.T("Fewer  ▴") : Loc.F("+{0} more (grey)", extra.Count) + "  ▾"),
                 Style = (Style)Application.Current.FindResource("Tool"),
                 Foreground = Ui.Muted,
                 HorizontalAlignment = HorizontalAlignment.Left,
-                ToolTip = "Graphs use eight colours. Lines beyond them are grey: point at one, here or in the table, to highlight it."
+                ToolTip = Loc.T("Graphs use eight colours. Lines beyond them are grey: point at one, here or in the table, to highlight it.")
             };
             main.Children.Add(more);
             var rest = new WrapPanel { Visibility = open ? Visibility.Visible : Visibility.Collapsed, Margin = new Thickness(0, 2, 0, 0) };
@@ -202,16 +221,32 @@ namespace MetricLens.Viewer
                 if (!_openLegends.Remove(g.Key)) _openLegends.Add(g.Key);
                 bool nowOpen = _openLegends.Contains(g.Key);
                 rest.Visibility = nowOpen ? Visibility.Visible : Visibility.Collapsed;
-                more.Content = (nowOpen ? "Fewer" : "+" + extra.Count + " more (grey)") + "  " + (nowOpen ? "▴" : "▾");
+                more.Content = (nowOpen ? Loc.T("Fewer  ▴") : Loc.F("+{0} more (grey)", extra.Count) + "  ▾");
             };
             return box;
+        }
+
+        // In the overlay, runs differ by line style: one entry per run with its style, letter and label.
+        UIElement RunsLegend()
+        {
+            var row = new WrapPanel { Margin = new Thickness(0, 2, 0, 0) };
+            foreach (var r in _ws.Runs)
+            {
+                var item = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 1, 16, 1), ToolTip = Loc.F("Run {0}: {1}", r.Heading, r.Rec.Title) };
+                var dash = new Line { X1 = 0, X2 = 18, Y1 = 1.5, Y2 = 1.5, Stroke = Ui.Muted, StrokeThickness = 2, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) };
+                if (r.Dash != null) dash.StrokeDashArray = new DoubleCollection(r.Dash);
+                item.Children.Add(dash);
+                item.Children.Add(new TextBlock { Text = r.ShortHeading, Foreground = Ui.Muted, FontSize = 11.5 });
+                row.Children.Add(item);
+            }
+            return row;
         }
 
         UIElement Entry(Group g, SeriesInfo s)
         {
             bool on = _ws.Visible(s);
             var item = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 1, 16, 1), Background = Brushes.Transparent, Cursor = Cursors.Hand, Opacity = on ? 1 : 0.4 };
-            item.ToolTip = s.FullName + (s.Unit.Length > 0 ? " [" + s.Unit + "]" : "") + "\nClick to " + (on ? "hide" : "show") + " this line.";
+            item.ToolTip = s.FullName + (s.Unit.Length > 0 ? " [" + s.Unit + "]" : "") + "\n" + (on ? Loc.T("Click to hide this line.") : Loc.T("Click to show this line."));
             item.Children.Add(new Rectangle { Width = 14, Height = 3, RadiusX = 1.5, RadiusY = 1.5, Fill = _ws.ColorOf(s.Id), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) });
             var t = new TextBlock { Text = g.Label(s), Foreground = Ui.Text };
             if (!on) t.TextDecorations = TextDecorations.Strikethrough;
@@ -226,24 +261,60 @@ namespace MetricLens.Viewer
         // Saves the graphs as a PNG at twice the screen resolution.
         public string SaveImage(string path)
         {
+            var bmp = Render();
+            if (bmp == null) return Loc.T("Nothing to save.");
+            var enc = new PngBitmapEncoder();
+            enc.Frames.Add(BitmapFrame.Create(bmp));
+            using (var fs = File.Create(path)) enc.Save(fs);
+            return Loc.F("Saved {0}.", System.IO.Path.GetFileName(path));
+        }
+
+        // Puts the graphs on the clipboard as a picture (for a chat or a forum post).
+        public string CopyImage()
+        {
+            var bmp = Render();
+            if (bmp == null) return Loc.T("Nothing to copy.");
+            Clipboard.SetImage(bmp);
+            return Loc.T("The graphs are on the clipboard as a picture.");
+        }
+
+        // The graphs at twice the screen resolution, with a line on top that names the runs (letter, label, benchmark,
+        // date), so a picture shared alone still says what it shows. Null when there is nothing to draw.
+        BitmapSource Render()
+        {
             double w = ActualWidth, h = ActualHeight;
-            if (w < 10 || h < 10) return "Nothing to save.";
+            if (w < 10 || h < 10) return null;
             // Graphs scrolled out of view skipped their last redraws: draw them now.
             foreach (var c in _charts) c.RefreshAll();
             UpdateLayout();
             const double scale = 2;
-            var rtb = new RenderTargetBitmap((int)(w * scale), (int)(h * scale), 96 * scale, 96 * scale, PixelFormats.Pbgra32);
+            var head = new FormattedText(RunsCaption(), System.Globalization.CultureInfo.CurrentCulture, FlowDirection.LeftToRight, new Typeface("Segoe UI"), 12, Ui.Text, 1.0)
+            {
+                MaxTextWidth = Math.Max(10, w - 28), MaxLineCount = 4, Trimming = TextTrimming.CharacterEllipsis
+            };
+            double top = Math.Ceiling(head.Height + 12);
+            var rtb = new RenderTargetBitmap((int)(w * scale), (int)((h + top) * scale), 96 * scale, 96 * scale, PixelFormats.Pbgra32);
             var dv = new DrawingVisual();
             using (var dc = dv.RenderOpen())
             {
-                dc.DrawRectangle(Ui.Page, null, new Rect(0, 0, w, h));
-                dc.DrawRectangle(new VisualBrush(this) { Stretch = Stretch.None, AlignmentX = AlignmentX.Left, AlignmentY = AlignmentY.Top }, null, new Rect(0, 0, w, h));
+                dc.DrawRectangle(Ui.Page, null, new Rect(0, 0, w, h + top));
+                dc.DrawText(head, new Point(14, 10));
+                dc.DrawRectangle(new VisualBrush(this) { Stretch = Stretch.None, AlignmentX = AlignmentX.Left, AlignmentY = AlignmentY.Top }, null, new Rect(0, top, w, h));
             }
             rtb.Render(dv);
-            var enc = new PngBitmapEncoder();
-            enc.Frames.Add(BitmapFrame.Create(rtb));
-            using (var fs = File.Create(path)) enc.Save(fs);
-            return "Saved " + System.IO.Path.GetFileName(path) + ".";
+            rtb.Freeze();
+            return rtb;
+        }
+
+        // "A · CO -20: Cinebench R23, 14 Dec 20:15    B: Cinebench R23, 12 Dec 19:40"
+        string RunsCaption()
+        {
+            return string.Join("     ", _ws.Runs.Select(r =>
+            {
+                string what = r.Rec.Benchmark.Length > 0 ? r.Rec.Benchmark : r.Rec.Title;
+                string when = r.Rec.Start.Year > 2000 ? ", " + r.Rec.Start.ToString("d MMM HH:mm", System.Globalization.CultureInfo.CurrentCulture) : "";
+                return r.Heading + ": " + what + when;
+            }));
         }
     }
 }
