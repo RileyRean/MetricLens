@@ -117,6 +117,9 @@ namespace MetricLens.Viewer
                 w.ShowPage("Collector");
                 await Task.Delay(2000);
                 Shot(w, outDir, "5-settings");
+                w.ShowPage("Startup");
+                await Task.Delay(1200);
+                Shot(w, outDir, "5b-settings-startup");
 
                 var setup = new SetupWindow(w) { ShowActivated = false };
                 setup.Show();

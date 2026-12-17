@@ -50,7 +50,7 @@ namespace MetricLens.Viewer
         {
             new[] { "Analyze", "Home", "Compare", "Recordings", "Sensors" },
             new[] { "Collector", "Collector", "Measuring", "Recorded sensors", "Benchmarks", "Storage" },
-            new[] { "App", "Updates" }
+            new[] { "App", "Startup", "Updates" }
         };
 
         public MainWindow()
@@ -210,8 +210,22 @@ namespace MetricLens.Viewer
             };
             bool closeWhenIdle = false;
             Workspace.Idle += () => { if (closeWhenIdle) Dispatcher.BeginInvoke(new Action(Close)); };
+            // Minimize and close to the tray (Settings, Startup): the window hides, the tray icon brings it back.
+            StateChanged += (s, a) =>
+            {
+                if (WindowState == WindowState.Minimized && Workspace.S.MinimizeToTray && App.HasTray) HideToTray();
+                else if (WindowState != WindowState.Minimized) _restoreState = WindowState;
+            };
+            // Nothing to show while hidden: the title bar's 2 s state read stops too (the pages stop their own timers).
+            IsVisibleChanged += (s, a) => { if (IsVisible) _timer.Start(); else _timer.Stop(); };
             Closing += (s, a) =>
             {
+                if (!App.Quitting && Workspace.S.CloseToTray && App.HasTray && !Dispatcher.HasShutdownStarted)
+                {
+                    a.Cancel = true;
+                    HideToTray();
+                    return;
+                }
                 // Moving or keeping recordings runs on a worker: closing now would cut a copy to another drive short.
                 if (Workspace.Busy != null)
                 {
@@ -233,7 +247,29 @@ namespace MetricLens.Viewer
             };
         }
 
-        // RogControl's left menu: see-through panel, uppercase group headings, one item per page or settings section.
+        WindowState _restoreState = WindowState.Normal;
+
+        void HideToTray()
+        {
+            if (WindowState != WindowState.Minimized) _restoreState = WindowState;
+            Workspace.S.Maximized = _restoreState == WindowState.Maximized;
+            if (WindowState == WindowState.Normal) { Workspace.S.Width = Width; Workspace.S.Height = Height; }
+            Workspace.S.Save();
+            Hide();
+        }
+
+        // From the tray icon, or a second start of MetricLens: the window as it was before it was hidden or minimized.
+        public void ShowFromTray()
+        {
+            Show();
+            if (WindowState == WindowState.Minimized) WindowState = _restoreState;
+            Activate();
+            Topmost = true;
+            Topmost = false;
+            Focus();
+        }
+
+                // RogControl's left menu: see-through panel, uppercase group headings, one item per page or settings section.
         FrameworkElement BuildNav()
         {
             var list = new StackPanel { Margin = new Thickness(10) };
@@ -354,7 +390,7 @@ namespace MetricLens.Viewer
             Workspace.Say("Downloading the update…");
             // Checked again right before MetricLens closes for the update: a move may have started during the download.
             Updater.Busy = () => Workspace.Busy;
-            if (await Updater.InstallAsync()) Application.Current.Shutdown();
+            if (await Updater.InstallAsync()) App.Quit();
             else Workspace.Say(Updater.Status);
         }
 

@@ -5,6 +5,8 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0-windows</TargetFramework>
     <UseWPF>true</UseWPF>
+    <!-- Only for the tray icon (NotifyIcon); WPF has none. -->
+    <UseWindowsForms>true</UseWindowsForms>
     <RootNamespace>MetricLens.Viewer</RootNamespace>
     <AssemblyName>MetricLens</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>

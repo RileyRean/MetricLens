@@ -14,7 +14,25 @@ namespace MetricLens.Viewer
         // One viewer per Windows sign-in: two would overwrite each other's viewer.json (it is per user, so the name is
         // in the session's Local\ namespace; a Global\ name could be taken first by another user to keep it from starting).
         const string InstanceName = "Local\\MetricLensViewer";
+        // Set by a second start to bring this one's window back, also when it is hidden in the tray (a hidden window has
+        // no MainWindowHandle, so ShowRunning cannot find it).
+        const string ShowName = "Local\\MetricLensViewerShow";
         static Mutex _instance;
+        static EventWaitHandle _show;
+        static Tray _tray;
+
+        // True once MetricLens is really quitting (Quit on the tray menu, an update, Windows signing out): closing the
+        // window then ends the program instead of hiding it to the tray.
+        public static bool Quitting { get; private set; }
+
+        // Whether the tray icon is there: without it the window never hides (it could not be brought back).
+        public static bool HasTray { get { return _tray != null; } }
+
+        public static void Quit()
+        {
+            Quitting = true;
+            Current.Shutdown();
+        }
 
         protected override void OnStartup(StartupEventArgs e)
         {
@@ -57,10 +75,12 @@ namespace MetricLens.Viewer
                 _instance.Dispose();
                 _instance = null;
                 Log.Info("MetricLens is already running: showing its window instead of starting again.");
-                bool shown = ShowRunning();
-                bool files = e.Args.Any(a => !a.StartsWith("-"));
-                if (!shown || files)
-                    MessageBox.Show("MetricLens is already running." + (files ? " Drop the files on its window to open them there." : ""), "MetricLens", MessageBoxButton.OK, MessageBoxImage.Information);
+                // Started with Windows while it already runs (started by hand first): nothing to show.
+                if (e.Args.Contains(StartupTask.AutostartArg)) { Shutdown(); return; }
+                bool shown = SignalRunning() || ShowRunning();
+                bool hasFiles = e.Args.Any(a => !a.StartsWith("-"));
+                if (!shown || hasFiles)
+                    MessageBox.Show("MetricLens is already running." + (hasFiles ? " Drop the files on its window to open them there." : ""), "MetricLens", MessageBoxButton.OK, MessageBoxImage.Information);
                 Shutdown();
                 return;
             }
@@ -68,16 +88,75 @@ namespace MetricLens.Viewer
             try { DataFolder.EnsureCreated(); } catch (Exception ex) { Log.Warn("The data folder could not be created: " + ex.Message); }
             DispatcherUnhandledException += OnUiError;
             AppDomain.CurrentDomain.UnhandledException += (s, a) => Log.Error("Unhandled: " + a.ExceptionObject);
+            // Signing out or shutting down Windows must not be held up by a window that hides to the tray on close.
+            SessionEnding += (s, a) => Quitting = true;
             var w = new MainWindow();
-            w.Show();
+            var files = e.Args.Where(a => !a.StartsWith("-")).Take(4).ToList();
+            // Started with Windows and "Start in the tray": only the tray icon, unless the setup has something to ask
+            // (it needs the window as its owner) or files were given.
+            bool autostart = e.Args.Contains(StartupTask.AutostartArg);
+            bool hidden = autostart && w.Workspace.S.StartInTray && files.Count == 0 && !SetupWindow.Needed(w.Workspace.S);
+            if (!hidden) w.Show();
+            else Log.Info("Started with Windows: in the tray.");
+            try { _tray = new Tray(w); }
+            catch (Exception ex)
+            {
+                // Without the icon a hidden window could not be brought back.
+                Log.Warn("Tray icon not shown: " + ex.Message);
+                if (hidden) w.Show();
+            }
+            ListenForShow(w);
             // Files given on the command line (or dropped on the program) open as runs.
-            foreach (var f in e.Args.Where(a => !a.StartsWith("-")).Take(4)) w.Workspace.OpenFile(f);
+            foreach (var f in files) w.Workspace.OpenFile(f);
             // First start, or something MetricLens needs is missing (PawnIO, the collector service): the setup window.
-            w.Dispatcher.BeginInvoke(new Action(() => { if (SetupWindow.Needed(w.Workspace.S)) new SetupWindow(w).ShowDialog(); }), DispatcherPriority.ApplicationIdle);
+            w.Dispatcher.BeginInvoke(new Action(() => { if (w.IsVisible && SetupWindow.Needed(w.Workspace.S)) new SetupWindow(w).ShowDialog(); }), DispatcherPriority.ApplicationIdle);
+            // A startup task that was deleted in Task Scheduler, or that starts a copy of MetricLens in another folder.
+            if (w.Workspace.S.StartWithWindows)
+                System.Threading.Tasks.Task.Run(() => StartupTask.Check()).ContinueWith(t =>
+                {
+                    if (t.Result) return;
+                    w.Workspace.S.StartWithWindows = false;
+                    w.Workspace.S.Save();
+                }, System.Threading.Tasks.TaskScheduler.FromCurrentSynchronizationContext());
+        }
+
+        // Waits on a worker for a second start's signal, then shows the window.
+        static void ListenForShow(MainWindow w)
+        {
+            try
+            {
+                bool created;
+                _show = new EventWaitHandle(false, EventResetMode.AutoReset, ShowName, out created);
+                var t = new Thread(() =>
+                {
+                    try
+                    {
+                        while (_show.WaitOne())
+                            w.Dispatcher.BeginInvoke(new Action(w.ShowFromTray));
+                    }
+                    catch (ObjectDisposedException) { }
+                }) { IsBackground = true, Name = "Show signal" };
+                t.Start();
+            }
+            catch (Exception ex) { Log.Warn("A second start cannot bring this window back: " + ex.Message); }
+        }
+
+        // Asks the running MetricLens of this sign-in to show its window. False when it does not listen (an older version).
+        static bool SignalRunning()
+        {
+            try
+            {
+                EventWaitHandle h;
+                if (!EventWaitHandle.TryOpenExisting(ShowName, out h)) return false;
+                using (h) h.Set();
+                return true;
+            }
+            catch (Exception ex) { Log.Warn("Could not signal the running MetricLens: " + ex.Message); return false; }
         }
 
         protected override void OnExit(ExitEventArgs e)
         {
+            if (_tray != null) { _tray.Dispose(); _tray = null; }
             if (_instance != null)
             {
                 try { _instance.ReleaseMutex(); } catch (ApplicationException) { }

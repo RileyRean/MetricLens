@@ -22,6 +22,15 @@ namespace MetricLens.Viewer
         public bool SetupDone { get; set; } = false;
         public bool SetupDismissed { get; set; } = false;
 
+        // Startup and tray (Settings, Startup). StartWithWindows mirrors this user's scheduled task (StartupTask), which is
+        // checked at every start. StartInTray: started with Windows, the window stays hidden behind the tray icon.
+        // MinimizeToTray / CloseToTray: minimize or the close button hide the window to the tray instead (Quit is on the
+        // tray icon's menu then).
+        public bool StartWithWindows { get; set; } = false;
+        public bool StartInTray { get; set; } = true;
+        public bool MinimizeToTray { get; set; } = false;
+        public bool CloseToTray { get; set; } = false;
+
         // Updates: how often to look for a new release (daily, weekly or off), when it last looked, and where.
         public string UpdateCheck { get; set; } = "daily";
         public DateTime UpdateLastCheck { get; set; } = DateTime.MinValue;

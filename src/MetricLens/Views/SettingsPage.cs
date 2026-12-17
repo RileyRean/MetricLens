@@ -267,8 +267,46 @@ namespace MetricLens.Viewer
                     Ui.Note("Recordings you keep (Recordings page, right-click, Keep) are never deleted, so you can compare against them months later."))));
             CheckFolder();
 
-            // ---------- updates ----------
+            // ---------- startup and tray (the viewer's own choices, saved at once like the update choice) ----------
             var vs = owner.Workspace.S;
+            var startWin = Ui.Check("Start MetricLens when I sign in to Windows");
+            var startTray = Ui.Check("Start in the tray (only the icon, no window)", 28);
+            var minTray = Ui.Check("Minimize to the tray");
+            var closeTray = Ui.Check("Close to the tray (quit from the tray icon's menu)");
+            var startState = Ui.Status();
+            startWin.IsChecked = vs.StartWithWindows;
+            startTray.IsChecked = vs.StartInTray;
+            startTray.IsEnabled = vs.StartWithWindows;
+            minTray.IsChecked = vs.MinimizeToTray;
+            closeTray.IsChecked = vs.CloseToTray;
+            startTray.Click += (s, a) => { vs.StartInTray = startTray.IsChecked == true; vs.Save(); };
+            minTray.Click += (s, a) => { vs.MinimizeToTray = minTray.IsChecked == true; vs.Save(); };
+            closeTray.Click += (s, a) => { vs.CloseToTray = closeTray.IsChecked == true; vs.Save(); };
+            // schtasks takes a moment: on a worker, and the box shows what Windows really has afterwards.
+            startWin.Click += async (s, a) =>
+            {
+                bool want = startWin.IsChecked == true;
+                startWin.IsEnabled = false;
+                startState.Text = want ? "Adding MetricLens to the startup tasks…" : "Removing MetricLens from the startup tasks…";
+                string why = await System.Threading.Tasks.Task.Run(() => want ? StartupTask.Enable() : StartupTask.Disable());
+                startWin.IsEnabled = true;
+                if (why == null) vs.StartWithWindows = want;
+                vs.Save();
+                startWin.IsChecked = vs.StartWithWindows;
+                startTray.IsEnabled = vs.StartWithWindows;
+                startState.Foreground = why == null ? Ui.Muted : Ui.Warn;
+                startState.Text = why ?? (want ? "MetricLens starts when you sign in" + (vs.StartInTray ? ", in the tray." : ".") : "MetricLens no longer starts with Windows.");
+            };
+            AddSection("Startup", Ui.Card(Ui.Stack(
+                Ui.Title("Startup and tray"),
+                Ui.Note("The collector records from every start of Windows on its own; these choices are only about this window. MetricLens starts as administrator, so Windows starts it through a task in Task Scheduler (no UAC prompt), and only from a folder that only administrators can change, such as " + ServiceControl.SafePlace + ". The tray icon is there while MetricLens runs: click it to open the window, right-click it to pause or resume recording or to quit."),
+                startWin,
+                startTray,
+                minTray,
+                closeTray,
+                startState)));
+
+            // ---------- updates ----------
             foreach (var t in new[] { "Every day", "Every week", "Never" }) _upEvery.Items.Add(t);
             _upEvery.SelectedIndex = vs.UpdateCheck == "weekly" ? 1 : vs.UpdateCheck == "off" ? 2 : 0;
             _upEvery.SelectionChanged += (s, a) => { vs.UpdateCheck = new[] { "daily", "weekly", "off" }[Math.Max(0, _upEvery.SelectedIndex)]; vs.Save(); };
