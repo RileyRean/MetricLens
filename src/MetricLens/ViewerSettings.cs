@@ -69,6 +69,11 @@ namespace MetricLens.Viewer
             public double AnchorT { get; set; }
             public double Offset { get; set; }
         }
+        // Custom sensors (Settings, Custom sensors): sums, differences, ratios and products of other sensors, computed when a
+        // run is opened and shown as /derived/custom/<slug> series (MetricLens.Data.CustomSensors).
+        public List<MetricLens.Data.CustomSensorDef> CustomSensors { get; set; } = new List<MetricLens.Data.CustomSensorDef>();
+        // Replay speed on Compare (1, 5, 20 or 60 times real time).
+        public int ReplaySpeed { get; set; } = 5;
 
         public static ViewerSettings Load()
         {
@@ -78,6 +83,9 @@ namespace MetricLens.Viewer
             if (s.RtssValues == null) s.RtssValues = new List<string>(MetricLens.Rtss.RtssText.Default);
             if (s.LastCompare == null) s.LastCompare = new List<LastRun>();
             s.LastCompare = s.LastCompare.Where(r => r != null && !string.IsNullOrWhiteSpace(r.Path)).Take(4).ToList();
+            if (s.CustomSensors == null) s.CustomSensors = new List<MetricLens.Data.CustomSensorDef>();
+            s.CustomSensors.RemoveAll(d => d == null);
+            if (s.CustomSensors.Count > MetricLens.Data.CustomSensors.MaxDefinitions) s.CustomSensors.RemoveRange(MetricLens.Data.CustomSensors.MaxDefinitions, s.CustomSensors.Count - MetricLens.Data.CustomSensors.MaxDefinitions);
             if (s.Colors == null) s.Colors = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             else s.Colors = new Dictionary<string, int>(s.Colors, StringComparer.OrdinalIgnoreCase);
             s.Limits = (s.Limits ?? new LimitSettings()).Clean();

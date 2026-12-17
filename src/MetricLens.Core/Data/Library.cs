@@ -273,6 +273,28 @@ namespace MetricLens.Data
             }
         }
 
+        // A new file in kept\ of baseDir for a recording the viewer makes (an aggregate of runs): the name made safe as for
+        // Keep, with " (2)" and so on when taken. Creates kept\; refuses a folder chain with a link in it. Null with error.
+        public static string NewKeptPath(string baseDir, string name, out string error)
+        {
+            error = "";
+            try
+            {
+                if (string.IsNullOrWhiteSpace(baseDir)) { error = "No recordings folder given."; return null; }
+                // A chosen folder that is not there is made (locked) by the collector or the settings, never here.
+                if (!Directory.Exists(baseDir)) { error = "The recordings folder " + baseDir + " does not exist yet."; return null; }
+                if (Paths.HasLinkInChain(baseDir)) { error = "The recordings folder or a folder above it is a link."; return null; }
+                string dir = Paths.KeptIn(baseDir);
+                Directory.CreateDirectory(dir);
+                return Unique(dir, FileName(name, "recording"), null);
+            }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+                return null;
+            }
+        }
+
         // Moves a kept recording back to sessions\ or captures\ of baseDir (by its "# kind," line; captures when unknown),
         // under the same file name. The clean-up may then delete it.
         public static bool Unkeep(string path, string baseDir, out string newPath, out string error)

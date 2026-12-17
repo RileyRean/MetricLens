@@ -296,6 +296,8 @@ namespace MetricLens.Viewer
 
             // ---------- analysis (the viewer's own choices, saved at once) ----------
             AddAnalysisSection(owner.Workspace);
+            // ---------- custom sensors (the viewer's own choice, saved at once) ----------
+            AddSection("Custom sensors", CustomSensorsSection.Build(owner, _cat));
 
             // ---------- startup and tray (the viewer's own choices, saved at once like the update choice) ----------
             var vs = owner.Workspace.S;

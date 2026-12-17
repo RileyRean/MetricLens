@@ -56,8 +56,8 @@ namespace MetricLens.Viewer
             return null;
         }
 
-        // The demo recordings, written before the window opens (so every page finds them at its start). Returns the two
-        // runs of the same benchmark, the newer first.
+        // The demo recordings, written before the window opens (so every page finds them at its start). Returns the Cinebench
+        // runs (the newer two first, then the older outlier).
         public static List<string> Prepare() { return MakeDemo(); }
 
         public static async void Run(MainWindow w, string outDir, List<string> files)
@@ -113,12 +113,45 @@ namespace MetricLens.Viewer
                 if (histPage != null) { histPage.Choose("Cinebench R23"); await Task.Delay(1500); }
                 Shot(w, outDir, "1g-history");
 
+                // A custom sensor (Settings, Custom sensors), computed for the runs opened below.
+                w.Workspace.S.CustomSensors.Add(new CustomSensorDef { Name = "CPU + GPU power", Unit = "W", Expression = "{/intelcpu/0/power/0} + {/gpu-nvidia/0/power/0}" });
                 foreach (var f in files.Take(2)) w.Workspace.OpenFile(f);
                 for (int i = 0; i < 100 && w.Workspace.Runs.Count < 2; i++) await Task.Delay(100);
                 await Task.Delay(1500);
                 w.Workspace.Pin(300);
                 await Task.Delay(800);
                 Shot(w, outDir, "2-compare-side-by-side");
+
+                // Replay at 20x for a moment (the cursor moves on its own).
+                var extras = w.Extras;
+                if (extras != null)
+                {
+                    extras.Replay.SetSpeed(20);
+                    extras.Replay.Start();
+                    await Task.Delay(1500);
+                    Shot(w, outDir, "2b-compare-replay");
+                    extras.Replay.Stop();
+                    w.Workspace.Pin(300);
+                }
+
+                // Combine runs: the three Cinebench captures (one with a low clock: an outlier), then the average in Compare.
+                var combine = CombineWindow.ShowFor(w, null, files.Take(3).ToList());
+                for (int i = 0; i < 100 && !combine.Ready; i++) await Task.Delay(100);
+                await Task.Delay(500);
+                Shot(combine, outDir, "8-combine-runs");
+                combine.OpenForShot();
+                combine.Close();
+                await Task.Delay(1500);
+                Shot(w, outDir, "8b-compare-average");
+                var avgRun = w.Workspace.Runs.FirstOrDefault(r => r.Synthetic);
+                if (avgRun != null) w.Workspace.RemoveRun(avgRun);
+
+                // Report of the compared runs.
+                var report = new ReportWindow(w) { ShowActivated = false };
+                report.Show();
+                await Task.Delay(1500);
+                Shot(report, outDir, "9-report");
+                report.Close();
 
                 // Through the toolbar's own button, so the picture shows it chosen.
                 var layout = Layout(w, "Overlay");
@@ -201,6 +234,9 @@ namespace MetricLens.Viewer
                 await Task.Delay(800);
                 Shot(keys, outDir, "5d-shortcuts");
                 keys.Close();
+                w.ShowPage("Custom sensors");
+                await Task.Delay(1200);
+                Shot(w, outDir, "5c-settings-custom-sensors");
 
                 var setup = new SetupWindow(w) { ShowActivated = false };
                 setup.Show();
@@ -283,7 +319,7 @@ namespace MetricLens.Viewer
         }
 
         // Two captures of the same benchmark (the second cooler, after a fan profile change), an older one of another
-        // benchmark and a two-hour session; a sensor list and a collector that seems to run. Returns the two captures.
+        // benchmark and a two-hour session; a sensor list and a collector that seems to run. Returns the Cinebench captures, newest first.
         static List<string> MakeDemo()
         {
             var day = DateTime.Today.AddHours(20);
@@ -292,7 +328,8 @@ namespace MetricLens.Viewer
             string b = Capture(caps, day.AddMinutes(-1440 * 2), "Cinebench R23", "Cinebench", cols, 0, 0, 60);
             string a = Capture(caps, day.AddMinutes(-30), "Cinebench R23", "Cinebench", cols, -6, 250, 68);
             string ts = Capture(caps, day.AddMinutes(-1440 * 3), "3DMark Time Spy", "3DMarkTimeSpy", cols, 2, 0);
-            string c = Capture(caps, day.AddMinutes(-1440 * 6), "Cinebench R23", "Cinebench", cols, 4, -150);
+            // A third, older Cinebench run with a low clock (an outlier when the three are combined).
+            string c = Capture(caps, day.AddMinutes(-1440 * 4), "Cinebench R23", "Cinebench", cols, 3, -700);
             // Notes, tags and scores (RunMeta side files) for the result cards, the Compare header and History.
             RunMeta.Save(a, new RunMeta { Label = "Fan curve B", Tags = new List<string> { "fans turbo" }, Note = "Side panel off, room 22 °C.", Score = 28512, ScoreUnit = "pts", ScoreSource = "manual" });
             RunMeta.Save(b, new RunMeta { Label = "New paste", Score = 27980, ScoreUnit = "pts", ScoreSource = "manual" });
@@ -311,7 +348,7 @@ namespace MetricLens.Viewer
                 Running = true, Pid = Environment.ProcessId, Version = "0.0.2", AsService = true, Started = DateTime.Now.AddHours(-3), Updated = DateTime.Now.AddHours(1),
                 IntervalMs = 1000, Columns = Sensors.Length, SessionPath = session, RecordingsBase = Paths.Root
             });
-            return new List<string> { a, b };
+            return new List<string> { a, b, c };
         }
 
         static float Idle(SensorInfo s, Random r)
