@@ -20,6 +20,8 @@ namespace MetricLens.Collector
         public int Columns { get; set; }
         public string CapturePath { get; set; } = "";
         public string CaptureName { get; set; } = "";
+        // What the capture records of frame times ("frame times of game.exe: 1234 frames", or why none), or "".
+        public string Frames { get; set; } = "";
         // The folder the collector writes sessions\ and captures\ into now (the chosen RecordingsFolder, or the data folder
         // when none is chosen or the chosen one cannot be used; Message then says why).
         public string RecordingsBase { get; set; } = "";
@@ -47,12 +49,17 @@ namespace MetricLens.Collector
 
         public string Command { get; set; } = "";
         public string Text { get; set; } = "";
+        // capture-start only: the process whose frame times PresentMon records (a file name like "game.exe"; checked by
+        // FrameCapture.SafeProcessName). Empty: none.
+        public string Process { get; set; } = "";
 
-        public static void Send(string command, string text)
+        public static void Send(string command, string text) { Send(command, text, ""); }
+
+        public static void Send(string command, string text, string process)
         {
             Directory.CreateDirectory(Paths.Commands);
             string path = Path.Combine(Paths.Commands, DateTime.UtcNow.ToString("yyyyMMddHHmmssfff") + "-" + Guid.NewGuid().ToString("N").Substring(0, 8) + ".json");
-            Json.Write(path, new CollectorCommand { Command = command, Text = text ?? "" });
+            Json.Write(path, new CollectorCommand { Command = command, Text = text ?? "", Process = process ?? "" });
         }
 
         // At most max requests, oldest first; each file is deleted after reading (also when it cannot be read). The folder

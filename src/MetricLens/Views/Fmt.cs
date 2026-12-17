@@ -15,7 +15,8 @@ namespace MetricLens.Viewer
         {
             switch (type)
             {
-                case "Temperature": case "Power": case "Data": return 1;
+                case "Temperature": case "Power": case "Data": case "FrameRate": return 1;
+                case "FrameTime": return 2;
                 case "Voltage": return 3;
                 case "Current": return 2;
                 case "Clock": case "Load": case "Control": case "Level": case "Fan": case "Frequency": case "Humidity": return 0;

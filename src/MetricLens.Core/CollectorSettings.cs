@@ -56,6 +56,9 @@ namespace MetricLens
         public int PostRollSeconds { get; set; } = 60;
         // A benchmark that ran for less than this (a launcher opened and closed) does not keep its capture.
         public int MinBenchmarkSeconds { get; set; } = 10;
+        // Frame times of the game or benchmark during a capture whose process is known, through PresentMon (only once the
+        // viewer downloaded the pinned build into tools\; see FrameCapture). Without PresentMon this does nothing.
+        public bool RecordFrames { get; set; } = true;
         public List<BenchmarkRule> Benchmarks { get; set; } = DefaultBenchmarks();
 
         // ---------- storage ----------
