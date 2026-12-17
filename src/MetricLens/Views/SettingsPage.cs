@@ -54,6 +54,7 @@ namespace MetricLens.Viewer
         readonly TextBlock _count = Ui.Status();
 
         readonly CheckBox _auto = Ui.Check("Save a capture whenever one of these programs runs");
+        readonly CheckBox _frames = Ui.Check("Record frame times during captures (PresentMon)");
         readonly TextBox _pre = Ui.Number(), _post = Ui.Number(), _min = Ui.Number();
         readonly TextBox _rules = new TextBox { AcceptsReturn = true, Height = 200, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, FontFamily = new System.Windows.Media.FontFamily("Consolas"), TextWrapping = TextWrapping.NoWrap };
 
@@ -253,7 +254,9 @@ namespace MetricLens.Viewer
                 Ui.Section("Programs"),
                 Ui.Note("One per line: Name = process, process. Process names without .exe; * matches any text; !name skips a process (for example a launcher: 3DMark = 3DMark*, !3DMark). A line starting with # is off."),
                 _rules)),
-                GamesCard());
+                GamesCard(),
+                ToolSettings.FramesCard(_frames, owner));
+            _frames.IsChecked = _s.RecordFrames;
 
             // ---------- alerts ----------
             AddSection("Alerts", AlertsCard());
@@ -314,6 +317,7 @@ namespace MetricLens.Viewer
                 startState.Foreground = why == null ? Ui.Muted : Ui.Warn;
                 startState.Text = why ?? (want ? "MetricLens starts when you sign in" + (vs.StartInTray ? ", in the tray." : ".") : "MetricLens no longer starts with Windows.");
             };
+            AddSection("Overlay", ToolSettings.OverlayCard(vs));
             AddSection("Startup", Ui.Card(Ui.Stack(
                 Ui.Title("Startup and tray"),
                 Ui.Note("The collector records from every start of Windows on its own; these choices are only about this window. MetricLens starts as administrator, so Windows starts it through a task in Task Scheduler (no UAC prompt), and only from a folder that only administrators can change, such as " + ServiceControl.SafePlace + ". The tray icon is there while MetricLens runs: click it to open the window, right-click it to pause or resume recording or to quit."),
@@ -783,6 +787,7 @@ namespace MetricLens.Viewer
             foreach (var kv in _hw) SetHw(kv.Key, kv.Value.IsChecked == true);
             _s.Derived = _derived.IsChecked == true;
             _s.AutoCapture = _auto.IsChecked == true;
+            _s.RecordFrames = _frames.IsChecked == true;
             _s.PreRollSeconds = pre;
             _s.PostRollSeconds = post;
             _s.MinBenchmarkSeconds = min;

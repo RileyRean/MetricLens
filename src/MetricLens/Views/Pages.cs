@@ -758,7 +758,7 @@ namespace MetricLens.Viewer
             string error = "";
             foreach (var path in doomed)
             {
-                try { File.Delete(path); done++; }
+                try { File.Delete(path); MetricLens.Data.FrameLog.Delete(path); done++; }
                 catch (Exception ex) { error = ex.Message; continue; }
                 _selected.Remove(path);
                 // Its run goes too (found by full path, also after it was kept or renamed).

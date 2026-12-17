@@ -16,7 +16,7 @@ namespace MetricLens.Viewer
     // and the difference to the first run for the others), and how it is lined up (the event that is time 0, a fine
     // shift in seconds) with a button to remove it. Labels sit once in a column on the left, so the numbers of all runs
     // line up in rows and fit next to each other even in a narrow window.
-    public sealed class RunsBar : StackPanel
+    public sealed partial class RunsBar : StackPanel
     {
         // Rows shown until "more" is opened, so the graphs do not move far down.
         const int ShownRows = 4;
@@ -151,6 +151,8 @@ namespace MetricLens.Viewer
                 "Energy used during the benchmark: CPU package power and GPU power added up over time (gaps in the data are left out).");
             AnalysisRow(g, next(), "Heat soak", "soak",
                 "How clock, power and temperature of the busier device changed from the first minute of the benchmark to the last (a third of it each for runs under three minutes). Falling clocks with rising temperatures mean the cooling could not keep up.");
+            // Frame rate rows (captures with frame times; RunsBar.Frames.cs).
+            AddFrameRows(g, next);
 
             // Lining up: the event that is time 0 and a fine shift.
             int align = next();

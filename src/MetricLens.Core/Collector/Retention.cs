@@ -93,6 +93,7 @@ namespace MetricLens.Collector
                 }
                 if (!Paths.IsPlainFile(f.FullName)) return false;
                 f.Delete();
+                FrameLog.Delete(f.FullName);
                 Log.Info("Deleted " + f.FullName + " (" + why + ")");
                 return true;
             }

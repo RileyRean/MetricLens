@@ -130,6 +130,8 @@ namespace MetricLens.Data
                 if (!Directory.Exists(dir)) return;
                 foreach (var f in new DirectoryInfo(dir).GetFiles("*.csv"))
                 {
+                    // "<recording>.csv.frames.csv" belongs to its recording (FrameLog).
+                    if (FrameLog.IsSideFile(f.Name)) continue;
                     var it = new LibraryItem
                     {
                         Path = f.FullName,
@@ -259,7 +261,7 @@ namespace MetricLens.Data
                 string dir = Paths.KeptIn(baseDir);
                 Directory.CreateDirectory(dir);
                 string target = Unique(dir, FileName(name, System.IO.Path.GetFileNameWithoutExtension(full)), full);
-                if (!IsSame(full, target)) File.Move(full, target);
+                if (!IsSame(full, target)) { File.Move(full, target); FrameLog.Follow(full, target); }
                 newPath = target;
                 Log.Info("Kept " + full + " as " + target);
                 return true;
@@ -287,7 +289,7 @@ namespace MetricLens.Data
                 string dir = string.Equals(kind, "session", StringComparison.OrdinalIgnoreCase) ? Paths.SessionsIn(baseDir) : Paths.CapturesIn(baseDir);
                 Directory.CreateDirectory(dir);
                 string target = Unique(dir, System.IO.Path.GetFileNameWithoutExtension(full), full);
-                if (!IsSame(full, target)) File.Move(full, target);
+                if (!IsSame(full, target)) { File.Move(full, target); FrameLog.Follow(full, target); }
                 newPath = target;
                 Log.Info("No longer kept: " + full + " moved to " + target);
                 return true;
@@ -318,6 +320,7 @@ namespace MetricLens.Data
                 string target = Unique(dir, FileName(name, ""), full);
                 if (string.Equals(full, target, StringComparison.Ordinal)) { newPath = full; return true; }
                 File.Move(full, target);
+                FrameLog.Follow(full, target);
                 newPath = target;
                 return true;
             }
@@ -351,13 +354,14 @@ namespace MetricLens.Data
                 catch (Exception ex) { failed++; if (first.Length == 0) first = ex.Message; continue; }
                 foreach (var f in files)
                 {
-                    if (keep.Contains(f.FullName)) continue;
+                    if (keep.Contains(f.FullName) || FrameLog.IsSideFile(f.Name)) continue;
                     if (InUse(f.FullName)) { busy++; continue; }
                     try
                     {
                         Directory.CreateDirectory(to);
                         string target = Unique(to, System.IO.Path.GetFileNameWithoutExtension(f.Name), f.FullName);
                         File.Move(f.FullName, target);
+                        FrameLog.Follow(f.FullName, target);
                         moved++;
                         if (movedFiles != null) movedFiles.Add(new KeyValuePair<string, string>(f.FullName, target));
                     }
