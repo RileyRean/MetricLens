@@ -110,6 +110,7 @@ namespace MetricLens.Viewer
                 Put(g, Identity(r), who, i + 1).Margin = new Thickness(16, 6, 2, 0);
                 Put(g, Meta(r), when, i + 1).Margin = Pad(0, 4);
             }
+            AddExtras(g, next);
 
             // The numbers.
             int shown = _allRows ? _keys.Count : Math.Min(ShownRows, _keys.Count);
@@ -168,6 +169,45 @@ namespace MetricLens.Viewer
             foreach (var c in cards) Grid.SetRowSpan(c, row);
             UpdateNumbers();
             Children.Add(Ui.Card(g, 0));
+        }
+
+        // Rows only some recordings have: hardware errors and alerts (red and orange, as on the graphs), and the RogControl
+        // settings a capture was made with.
+        void AddExtras(Grid g, Func<int> next)
+        {
+            if (_ws.Runs.Any(r => r.Summary.HardwareErrors > 0 || r.Summary.Alerts > 0))
+            {
+                int y = next();
+                Put(g, RowLabel("Errors", "Hardware errors (WHEA-Logger events in the Windows System log) and alerts during the whole recording. They are marked on the graphs: red for hardware errors, orange for alerts."), y, 0);
+                for (int i = 0; i < _ws.Runs.Count; i++)
+                {
+                    var sum = _ws.Runs[i].Summary;
+                    var t = new TextBlock { FontSize = 12, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap };
+                    if (sum.HardwareErrors > 0) t.Inlines.Add(new System.Windows.Documents.Run(RunSummary.ErrorsText(sum.HardwareErrors)) { Foreground = Ui.Bad, FontWeight = FontWeights.SemiBold });
+                    if (sum.Alerts > 0)
+                    {
+                        if (t.Inlines.Count > 0) t.Inlines.Add(new System.Windows.Documents.Run("  ·  ") { Foreground = Ui.Muted });
+                        t.Inlines.Add(new System.Windows.Documents.Run(sum.Alerts == 1 ? "1 alert" : sum.Alerts + " alerts") { Foreground = Ui.Warn });
+                    }
+                    if (t.Inlines.Count == 0) t.Inlines.Add(new System.Windows.Documents.Run("none") { Foreground = Ui.Muted });
+                    t.ToolTip = string.Join("\n", _ws.Runs[i].Rec.Markers.Where(m => m.Kind == MarkerKind.Whea || m.Kind == MarkerKind.Alert).Take(12).Select(m => Ui.Dur(m.T) + "  " + m.Text));
+                    if (string.IsNullOrEmpty((string)t.ToolTip)) t.ToolTip = null;
+                    Put(g, t, y, i + 1).Margin = Pad(2, 2);
+                }
+            }
+            if (_ws.Runs.Any(r => r.Summary.RogControl.Count > 0))
+            {
+                int y = next();
+                Put(g, RowLabel("RogControl", "RogControl's settings when the capture started (its profile, power and fan modes, GPU mode, curve optimizer), from the file RogControl publishes."), y, 0);
+                for (int i = 0; i < _ws.Runs.Count; i++)
+                {
+                    var rog = _ws.Runs[i].Summary.RogControl;
+                    var t = new TextBlock { FontSize = 12, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap, Foreground = rog.Count > 0 ? Ui.Text : Ui.Muted };
+                    t.Text = rog.Count > 0 ? string.Join("  ·  ", rog.Select(kv => kv.Key + " " + kv.Value)) : "–";
+                    if (rog.Count > 0) t.ToolTip = string.Join("\n", rog.Select(kv => kv.Key + ": " + kv.Value));
+                    Put(g, t, y, i + 1).Margin = Pad(2, 2);
+                }
+            }
         }
 
         static Thickness Pad(double top, double bottom) { return new Thickness(16, top, 8, bottom); }
@@ -334,16 +374,22 @@ namespace MetricLens.Viewer
         {
             if (_ws.Runs.Count == 0 || _shown.Count == 0) return;
             foreach (var x in _meta) { string t = MetaText(x.Item1); if (x.Item2.Text != t) x.Item2.Text = t; }
-            bool changed = false;
+            bool changed = false, extras = false;
             foreach (var r in _ws.Runs)
             {
                 RunSummary was;
                 if (!_shown.TryGetValue(r, out was)) return;
                 var now = r.Summary;
-                if (!ReferenceEquals(was, now)) { _shown[r] = now; changed = true; }
+                if (!ReferenceEquals(was, now))
+                {
+                    // New errors in a live run add or change a row: built again.
+                    if (was.HardwareErrors != now.HardwareErrors || was.Alerts != now.Alerts) extras = true;
+                    _shown[r] = now;
+                    changed = true;
+                }
             }
             if (!changed) return;
-            if (!Keys().SequenceEqual(_keys)) Fill();
+            if (extras || !Keys().SequenceEqual(_keys)) Fill();
             else UpdateNumbers();
         }
 
@@ -390,7 +436,7 @@ namespace MetricLens.Viewer
         // several benchmarks, a note's text.
         static string AnchorLabel(Marker m, bool oneBenchmark)
         {
-            if (m.Kind == MarkerKind.Note) return m.Text;
+            if (m.Kind != MarkerKind.Start && m.Kind != MarkerKind.End) return m.Text;
             string word = m.Kind == MarkerKind.Start ? "start" : "end";
             if (oneBenchmark) return "Benchmark " + word;
             string name = m.Text.Substring(m.Text.IndexOf(':') + 1).Trim();

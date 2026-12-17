@@ -426,6 +426,8 @@ namespace MetricLens.Viewer
             static readonly string[] Labels = { "CPU temp", "CPU power", "GPU temp", "GPU power" };
             readonly TextBlock[] _values = new TextBlock[4];
             readonly TextBlock _meta = new TextBlock { Foreground = Ui.Muted, FontSize = 12, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+            // Hardware errors (red), alerts and RogControl's settings, once the numbers are read; hidden when there are none.
+            readonly TextBlock _extra = new TextBlock { FontSize = 12, Margin = new Thickness(0, 3, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis, Visibility = Visibility.Collapsed };
             readonly bool _withDate;
             public readonly Button ComparePrevious;
 
@@ -450,6 +452,7 @@ namespace MetricLens.Viewer
                 var left = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) };
                 left.Children.Add(name);
                 left.Children.Add(line);
+                left.Children.Add(_extra);
                 Grid.SetColumn(left, 1);
                 grid.Children.Add(left);
 
@@ -480,6 +483,27 @@ namespace MetricLens.Viewer
                 SetMeta(double.NaN);
             }
 
+            // "3 hardware errors · 1 alert · RogControl: Profile Turbo · CO -20".
+            void SetExtra(RunSummary sum)
+            {
+                _extra.Inlines.Clear();
+                if (sum.HardwareErrors > 0) _extra.Inlines.Add(new System.Windows.Documents.Run(RunSummary.ErrorsText(sum.HardwareErrors)) { Foreground = Ui.Bad, FontWeight = FontWeights.SemiBold });
+                if (sum.Alerts > 0) Add(new System.Windows.Documents.Run(sum.Alerts == 1 ? "1 alert" : sum.Alerts + " alerts") { Foreground = Ui.Warn });
+                if (sum.RogControl.Count > 0)
+                {
+                    Add(new System.Windows.Documents.Run("RogControl: ") { Foreground = Ui.Muted });
+                    _extra.Inlines.Add(new System.Windows.Documents.Run(string.Join("  ·  ", sum.RogControl.Select(kv => kv.Key + " " + kv.Value))) { Foreground = Ui.Muted });
+                    _extra.ToolTip = "RogControl's settings when the capture started:\n" + string.Join("\n", sum.RogControl.Select(kv => kv.Key + ": " + kv.Value));
+                }
+                _extra.Visibility = _extra.Inlines.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            }
+
+            void Add(System.Windows.Documents.Run r)
+            {
+                if (_extra.Inlines.Count > 0) _extra.Inlines.Add(new System.Windows.Documents.Run("  ·  ") { Foreground = Ui.Muted });
+                _extra.Inlines.Add(r);
+            }
+
             // "Today 19:30 · 10 min": the benchmark's own length once the numbers are read, the file's until then.
             void SetMeta(double benchSeconds)
             {
@@ -497,6 +521,7 @@ namespace MetricLens.Viewer
             {
                 if (sum == null) return;
                 if (sum.HasBenchmark && sum.Seconds > 0) SetMeta(sum.Seconds);
+                SetExtra(sum);
                 for (int i = 0; i < Keys.Length; i++)
                 {
                     var h = sum.Get(Keys[i]);

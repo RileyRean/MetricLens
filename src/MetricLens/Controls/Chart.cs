@@ -32,6 +32,9 @@ namespace MetricLens.Viewer
         static readonly Pen CursorPen = Frozen(new Pen(Ui.Br("#9C9C9C"), 1));
         static readonly Pen PinPen = Frozen(new Pen(Ui.Br("#E6E6E6"), 1.5));
         static readonly Pen MarkerPen = Frozen(new Pen(Ui.Br("#7A7A7A"), 1) { DashStyle = new DashStyle(new double[] { 3, 3 }, 0) });
+        // Hardware errors (WHEA) and alerts stand out from start, end and notes: solid lines in the status colours.
+        static readonly Pen WheaPen = Frozen(new Pen(Ui.Bad, 1.5));
+        static readonly Pen AlertPen = Frozen(new Pen(Ui.Warn, 1.5) { DashStyle = new DashStyle(new double[] { 6, 3 }, 0) });
         static readonly Pen RingPen = Frozen(new Pen(Ui.Surface, 2));
         static readonly Brush SelBrush = Ui.Br("#303A5FCD");
         static readonly Typeface Face = new Typeface("Segoe UI");
@@ -509,8 +512,9 @@ namespace MetricLens.Viewer
                     double t = r.ToView(m.T);
                     if (t < _ws.XMin || t > _ws.XMax) continue;
                     double x = Math.Round(X(t)) + 0.5;
-                    dc.DrawLine(MarkerPen, new Point(x, Top), new Point(x, Top + ph));
-                    var ft = Text((letters ? r.Letter + ": " : "") + Short(m.Text), Ui.Muted, 10);
+                    bool whea = m.Kind == MarkerKind.Whea, alert = m.Kind == MarkerKind.Alert;
+                    dc.DrawLine(whea ? WheaPen : alert ? AlertPen : MarkerPen, new Point(x, Top), new Point(x, Top + ph));
+                    var ft = Text((letters ? r.Letter + ": " : "") + Short(m.Text), whea ? Ui.Bad : alert ? Ui.Warn : Ui.Muted, 10);
                     double lx = x + 3 + ft.Width <= Left + pw ? x + 3 : Math.Max(Left + 2, x - 3 - ft.Width);
                     for (int row = 0; row < rows.Length; row++)
                     {

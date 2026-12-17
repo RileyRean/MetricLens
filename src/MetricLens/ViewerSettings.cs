@@ -30,6 +30,9 @@ namespace MetricLens.Viewer
         public bool StartInTray { get; set; } = true;
         public bool MinimizeToTray { get; set; } = false;
         public bool CloseToTray { get; set; } = false;
+        // A Windows notification from the tray icon for new alerts and hardware errors the collector lists in state.json
+        // (Settings, Alerts).
+        public bool Notifications { get; set; } = true;
 
         // Updates: how often to look for a new release (daily, weekly or off), when it last looked, and where.
         public string UpdateCheck { get; set; } = "daily";

@@ -49,7 +49,7 @@ namespace MetricLens.Viewer
         static readonly string[][] Menu =
         {
             new[] { "Analyze", "Home", "Compare", "Recordings", "Sensors" },
-            new[] { "Collector", "Collector", "Measuring", "Recorded sensors", "Benchmarks", "Storage" },
+            new[] { "Collector", "Collector", "Measuring", "Recorded sensors", "Benchmarks", "Alerts", "Storage" },
             new[] { "App", "Startup", "Updates" }
         };
 

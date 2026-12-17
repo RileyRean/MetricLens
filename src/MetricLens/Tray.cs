@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Threading.Tasks;
 using MetricLens.Collector;
@@ -16,6 +17,11 @@ namespace MetricLens.Viewer
         readonly WinForms.ToolStripMenuItem _pause;
         readonly MainWindow _win;
         bool _busy;
+        // Alerts and hardware errors: state.json is read on a worker every few seconds, also while the window is hidden
+        // (that is when a notification matters). Notices from before this viewer started are not shown again.
+        readonly System.Windows.Threading.DispatcherTimer _notices = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
+        DateTime _seen = DateTime.Now;
+        bool _reading;
 
         public Tray(MainWindow win)
         {
@@ -32,6 +38,32 @@ namespace MetricLens.Viewer
             menu.Opening += (s, e) => ShowPauseItem();
             _icon = new WinForms.NotifyIcon { Icon = AppIcon(), Text = "MetricLens", Visible = true, ContextMenuStrip = menu };
             _icon.MouseClick += (s, e) => { if (e.Button == WinForms.MouseButtons.Left) UI(() => _win.ShowFromTray()); };
+            _icon.BalloonTipClicked += (s, e) => UI(() => _win.ShowFromTray());
+            _notices.Tick += (s, e) => CheckNotices();
+            _notices.Start();
+        }
+
+        async void CheckNotices()
+        {
+            if (_reading) return;
+            _reading = true;
+            try
+            {
+                var st = await Task.Run(() => CollectorState.Load());
+                if (st == null || st.Alerts == null) return;
+                var fresh = CollectorNotice.Newer(st.Alerts, _seen);
+                if (fresh.Count == 0) return;
+                _seen = fresh[fresh.Count - 1].Time;
+                foreach (var n in fresh) Log.Info("Collector notice: " + n.Text);
+                if (!_win.Workspace.S.Notifications) return;
+                string title, text;
+                bool error;
+                CollectorNotice.Balloon(fresh, out title, out text, out error);
+                _icon.ShowBalloonTip(10000, title, text, error ? WinForms.ToolTipIcon.Error : WinForms.ToolTipIcon.Warning);
+                if (_win.IsVisible) _win.Workspace.Say(title + ": " + text);
+            }
+            catch (Exception ex) { Log.Warn("Tray: notices not read: " + ex.Message); }
+            finally { _reading = false; }
         }
 
         void ShowPauseItem()
@@ -91,6 +123,7 @@ namespace MetricLens.Viewer
 
         public void Dispose()
         {
+            _notices.Stop();
             _icon.Visible = false;
             _icon.Dispose();
             _menu.Dispose();

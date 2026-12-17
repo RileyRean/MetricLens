@@ -117,6 +117,12 @@ namespace MetricLens.Viewer
                 w.ShowPage("Collector");
                 await Task.Delay(2000);
                 Shot(w, outDir, "5-settings");
+                w.ShowPage("Benchmarks");
+                await Task.Delay(1200);
+                Shot(w, outDir, "5c-settings-benchmarks-games");
+                w.ShowPage("Alerts");
+                await Task.Delay(1200);
+                Shot(w, outDir, "5d-settings-alerts");
                 w.ShowPage("Startup");
                 await Task.Delay(1200);
                 Shot(w, outDir, "5b-settings-startup");
@@ -247,6 +253,10 @@ namespace MetricLens.Viewer
                 new KeyValuePair<string, string>("benchmark", bench), new KeyValuePair<string, string>("process", process),
                 new KeyValuePair<string, string>("interval_ms", "1000"), new KeyValuePair<string, string>("pre_roll_s", "60"), new KeyValuePair<string, string>("post_roll_s", "60")
             };
+            // RogControl's settings (RogControlState): the older Cinebench run at the stock curve, the newer one undervolted.
+            meta.Add(new KeyValuePair<string, string>("rog.profile", tempShift < 0 ? "Silent" : "Performance"));
+            meta.Add(new KeyValuePair<string, string>("rog.powerMode", tempShift < 0 ? "Silent" : "Turbo"));
+            meta.Add(new KeyValuePair<string, string>("rog.curveOptimizer", tempShift < 0 ? "-20" : "0"));
             var r = new Random(bench.Length * 7 + (int)tempShift);
             using (var w = new RecordingWriter(path, "capture", cols, meta, 0))
             {
@@ -255,6 +265,9 @@ namespace MetricLens.Viewer
                 {
                     if (t == 60) w.Event(start.AddSeconds(t), "start: " + bench + " (" + process + ")");
                     if (t == 660) w.Event(start.AddSeconds(t), "end: " + bench);
+                    // The undervolted run: corrected hardware errors and an alert, drawn red and orange.
+                    if (tempShift < 0 && (t == 320 || t == 470)) w.Event(start.AddSeconds(t), "whea: 19 Corrected hardware error, Processor Core");
+                    if (tempShift > 0 && t == 200) w.Event(start.AddSeconds(t), "alert: CPU temperature above 95 °C for 10 s (97.4 °C)");
                     bool run = t >= 60 && t < 660;
                     double inRun = run ? t - 60 : 0, after = t >= 660 ? t - 660 : 0;
                     // Turbo for 56 s, then the long-term power limit; heat follows with a lag; cooling after the end.

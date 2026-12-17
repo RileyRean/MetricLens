@@ -57,6 +57,15 @@ namespace MetricLens.Viewer
         readonly TextBox _pre = Ui.Number(), _post = Ui.Number(), _min = Ui.Number();
         readonly TextBox _rules = new TextBox { AcceptsReturn = true, Height = 200, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, FontFamily = new System.Windows.Media.FontFamily("Consolas"), TextWrapping = TextWrapping.NoWrap };
 
+        // Games, RogControl, hardware errors and alerts.
+        readonly CheckBox _gamesOn = Ui.Check("Save a capture when a game is played");
+        readonly TextBox _gameLoad = Ui.Number(), _gameSec = Ui.Number();
+        readonly TextBox _gameList = MultiLine(110), _gameFolders = MultiLine(150), _gameIgnore = MultiLine(150);
+        readonly CheckBox _rog = Ui.Check("Add RogControl's settings (profile, power and fan modes, GPU mode, curve optimizer) to each capture");
+        readonly CheckBox _whea = Ui.Check("Watch for hardware errors (WHEA) and mark them in the recordings");
+        readonly CheckBox _notify = Ui.Check("Show a Windows notification for new alerts and hardware errors");
+        AlertsEditor _alertsEd;
+
         readonly TextBox _keepDays = Ui.Number(), _maxMb = Ui.Number(80), _keepCaps = Ui.Number(), _maxCapMb = Ui.Number(80);
         readonly TextBlock _status = Ui.Status();
         readonly DispatcherTimer _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
@@ -171,7 +180,8 @@ namespace MetricLens.Viewer
                 Ui.Section("PawnIO driver"),
                 Ui.Note("LibreHardwareMonitor reads the CPU's registers and the motherboard's sensor chip through PawnIO, the driver RogControl uses too. CPU temperatures, core clocks, CPU power and motherboard fans and voltages need it; GPU, load, battery and drive sensors do not. Both programs can run at the same time."),
                 _pawn,
-                Ui.Buttons(_pawnInstall))));
+                Ui.Buttons(_pawnInstall))),
+                WheaCard());
 
             // ---------- sampling ----------
             _interval.Text = _s.IntervalMs.ToString(CultureInfo.InvariantCulture);
@@ -242,7 +252,11 @@ namespace MetricLens.Viewer
                 Ui.Row("Discard captures of runs shorter than", _min, new TextBlock { Text = "s (a launcher opened and closed)", Foreground = Ui.Muted, VerticalAlignment = VerticalAlignment.Center }),
                 Ui.Section("Programs"),
                 Ui.Note("One per line: Name = process, process. Process names without .exe; * matches any text; !name skips a process (for example a launcher: 3DMark = 3DMark*, !3DMark). A line starting with # is off."),
-                _rules)));
+                _rules)),
+                GamesCard());
+
+            // ---------- alerts ----------
+            AddSection("Alerts", AlertsCard());
 
             // ---------- storage ----------
             _keepDays.Text = _s.KeepSessionsDays.ToString(CultureInfo.InvariantCulture);
@@ -587,6 +601,98 @@ namespace MetricLens.Viewer
             return list;
         }
 
+        // ---------- hardware errors, games, RogControl and alerts ----------
+
+        static TextBox MultiLine(double height)
+        {
+            return new TextBox { AcceptsReturn = true, Height = height, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, FontFamily = new System.Windows.Media.FontFamily("Consolas"), TextWrapping = TextWrapping.NoWrap };
+        }
+
+        static string Lines(IEnumerable<string> list) { return string.Join(Environment.NewLine, list ?? Enumerable.Empty<string>()); }
+
+        static List<string> ParseLines(string text)
+        {
+            return (text ?? "").Split('\n').Select(x => x.Trim()).Where(x => x.Length > 0 && !x.StartsWith("#")).ToList();
+        }
+
+        UIElement WheaCard()
+        {
+            _whea.IsChecked = _s.WatchWhea;
+            return Ui.Card(Ui.Stack(
+                Ui.Title("Hardware errors"),
+                Ui.Note("Windows logs corrected and fatal hardware errors (WHEA-Logger in the System event log): a CPU core or cache, memory or PCI Express that needed correcting. They are an early sign of an unstable overclock or undervolt (curve optimizer), memory timings or failing hardware. The collector marks each one in red on the graphs at the moment it was logged, and the Compare page and the Recordings cards count them."),
+                _whea));
+        }
+
+        UIElement GamesCard()
+        {
+            _gamesOn.IsChecked = _s.CaptureGames;
+            _gameLoad.Text = _s.GameGpuLoad.ToString(CultureInfo.InvariantCulture);
+            _gameSec.Text = _s.GameSeconds.ToString(CultureInfo.InvariantCulture);
+            _gameList.Text = RulesText(_s.Games);
+            _gameFolders.Text = Lines(_s.GameFolders);
+            _gameIgnore.Text = Lines(_s.GameIgnore);
+            _rog.IsChecked = _s.ReadRogControl;
+            return Ui.Stack(
+                Ui.Card(Ui.Stack(
+                    Ui.Title("Game captures"),
+                    Ui.Note("Games are captured like benchmarks, with the time before and after above, and named by their folder (steamapps\\common\\Cyberpunk 2077 gives \"Cyberpunk 2077\"). A program from one of the game folders below counts as a game once the GPU has been busy for a while; a game listed by name counts as soon as it runs. The collector is a service: it sees which programs run, not which window is in front, so a game left open in the background is captured while it keeps the GPU busy."),
+                    _gamesOn,
+                    Ui.Row("A program from a game folder is a game when the GPU load stays at or above", _gameLoad, new TextBlock { Text = "% for", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) }, _gameSec, new TextBlock { Text = "s", VerticalAlignment = VerticalAlignment.Center }),
+                    Ui.Section("Games by name"),
+                    Ui.Note("Games anywhere on the PC, one per line like the benchmark programs: Name = process, process (for example Minecraft = javaw). A line starting with # is off."),
+                    _gameList,
+                    Ui.Advanced(Ui.Stack(
+                        Ui.Section("Game folders"),
+                        Ui.Note("One per line. A part of a path (\\steamapps\\common\\) matches anywhere; a full folder (D:\\Games\\) matches programs inside it. The folder right after it names the game."),
+                        _gameFolders,
+                        Ui.Section("Not games"),
+                        Ui.Note("Programs in game folders that are not the game: launchers, crash reporters, anti-cheat, installers. One name per line, * matches any text."),
+                        _gameIgnore), "Game folders and exceptions"))),
+                Ui.Card(Ui.Stack(
+                    Ui.Title("RogControl"),
+                    Ui.Note("RogControl can publish its current settings in " + RogControlState.DefaultPath + ". When a capture starts and that file was updated in the last " + RogControlState.MaxAge.TotalMinutes.ToString("0") + " minutes, its profile, power and fan modes, GPU mode and curve optimizer are written into the capture and shown under the run on the Compare page and on the Recordings cards. The file is only read when nobody but administrators can change it."),
+                    _rog)));
+        }
+
+        UIElement AlertsCard()
+        {
+            _notify.IsChecked = _owner.Workspace.S.Notifications;
+            var vs = _owner.Workspace.S;
+            // A viewer choice: saved at once, like Startup.
+            _notify.Click += (o, a) => { vs.Notifications = _notify.IsChecked == true; vs.Save(); };
+            _alertsEd = new AlertsEditor(_s.Alerts, _cat, _s);
+            return Ui.Card(Ui.Stack(
+                Ui.Title("Alert rules"),
+                Ui.Note("The collector checks these at every poll. When a value stays past its threshold for the time given, it writes an alert into the recording (an orange line on the graphs) and MetricLens shows a notification from its tray icon. A rule fires again only after its 'again after' time. \"Hardware error (WHEA)\" fires on every hardware error Windows logs. CPU and GPU entries find the right sensor on any PC; other sensors must be recorded to be watched."),
+                _alertsEd,
+                Ui.Section("Notifications"),
+                _notify));
+        }
+
+        // The values of the cards above into _s; false with a message when one cannot be used.
+        bool ReadExtras(out string error)
+        {
+            error = "";
+            int load, sec;
+            if (!Int(_gameLoad, 1, 100, out load)) { error = "The GPU load for games must be 1 to 100 %."; return false; }
+            if (!Int(_gameSec, 0, 3600, out sec)) { error = "The time for games must be 0 to 3600 s."; return false; }
+            var games = ParseRules(_gameList.Text, out error);
+            if (error.Length > 0) { error = "Games by name: " + error; return false; }
+            List<AlertRule> alerts = null;
+            if (_alertsEd != null && !_alertsEd.TryRead(out alerts, out error)) return false;
+            if (alerts != null) _s.Alerts = alerts;
+            _s.WatchWhea = _whea.IsChecked == true;
+            _s.CaptureGames = _gamesOn.IsChecked == true;
+            _s.GameGpuLoad = load;
+            _s.GameSeconds = sec;
+            _s.Games = games;
+            _s.GameFolders = ParseLines(_gameFolders.Text);
+            _s.GameIgnore = ParseLines(_gameIgnore.Text);
+            _s.ReadRogControl = _rog.IsChecked == true;
+            return true;
+        }
+
         // ---------- save ----------
 
         static bool Int(TextBox b, int lo, int hi, out int v)
@@ -605,6 +711,7 @@ namespace MetricLens.Viewer
             string err;
             var rules = ParseRules(_rules.Text, out err);
             if (err.Length > 0) { _status.Text = err; return; }
+            if (!ReadExtras(out err)) { _status.Text = err; return; }
 
             _s.IntervalMs = interval;
             _s.FlushToDiskSeconds = flush;

@@ -49,6 +49,36 @@ namespace MetricLens.Collector
         // "alert" or "whea".
         public string Kind { get; set; } = "";
         public string Text { get; set; } = "";
+
+        // The notices written after `after`, oldest first (the viewer's notifications: each one once).
+        public static List<CollectorNotice> Newer(IEnumerable<CollectorNotice> list, DateTime after)
+        {
+            return (list ?? Enumerable.Empty<CollectorNotice>()).Where(n => n != null && n.Time > after).OrderBy(n => n.Time).ToList();
+        }
+
+        // The balloon for new notices: a title and one short text ("CPU temperature above 95 °C for 10 s (97 °C)", or the
+        // count and the newest one).
+        public static void Balloon(IList<CollectorNotice> fresh, out string title, out string text, out bool error)
+        {
+            title = text = "";
+            error = false;
+            if (fresh == null || fresh.Count == 0) return;
+            int whea = fresh.Count(n => n.Kind == "whea"), alerts = fresh.Count - whea;
+            error = whea > 0;
+            var last = fresh[fresh.Count - 1];
+            string body = Strip(last.Text);
+            if (fresh.Count == 1) title = whea > 0 ? "Hardware error" : "MetricLens alert";
+            else title = (whea > 0 ? whea + (whea == 1 ? " hardware error" : " hardware errors") : "") + (whea > 0 && alerts > 0 ? ", " : "") + (alerts > 0 ? alerts + (alerts == 1 ? " alert" : " alerts") : "");
+            text = (fresh.Count > 1 ? "Latest: " : "") + body;
+            if (text.Length > 250) text = text.Substring(0, 247) + "...";
+        }
+
+        static string Strip(string t)
+        {
+            t = t ?? "";
+            int c = t.IndexOf(':');
+            return c > 0 && c <= 6 ? t.Substring(c + 1).Trim() : t;
+        }
     }
 
     // Requests from the viewer: files in %ProgramData%\MetricLens\commands (admin-only, like the rest of the data folder;

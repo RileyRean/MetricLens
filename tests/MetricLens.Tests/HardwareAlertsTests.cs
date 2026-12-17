@@ -179,6 +179,32 @@ namespace MetricLens.Tests
             Assert.Equal("", RunSummary.ErrorsText(0));
         }
 
+        [Fact]
+        public void NotificationsShowEachNoticeOnce()
+        {
+            var list = new List<CollectorNotice>
+            {
+                new CollectorNotice { Time = T0, Kind = "alert", Text = "alert: old" },
+                new CollectorNotice { Time = T0.AddSeconds(20), Kind = "whea", Text = "whea: 19 Corrected hardware error" },
+                new CollectorNotice { Time = T0.AddSeconds(10), Kind = "alert", Text = "alert: CPU temperature above 95 °C for 10 s (97 °C)" },
+            };
+            var fresh = CollectorNotice.Newer(list, T0);
+            Assert.Equal(2, fresh.Count);
+            Assert.Equal("alert", fresh[0].Kind);
+            string title, text;
+            bool error;
+            CollectorNotice.Balloon(fresh, out title, out text, out error);
+            Assert.Equal("1 hardware error, 1 alert", title);
+            Assert.Equal("Latest: 19 Corrected hardware error", text);
+            Assert.True(error);
+            CollectorNotice.Balloon(fresh.Take(1).ToList(), out title, out text, out error);
+            Assert.Equal("MetricLens alert", title);
+            Assert.Equal("CPU temperature above 95 °C for 10 s (97 °C)", text);
+            Assert.False(error);
+            Assert.Empty(CollectorNotice.Newer(list, T0.AddSeconds(20)));
+            Assert.Empty(CollectorNotice.Newer(null, T0));
+        }
+
         // ---------- alerts ----------
 
         static List<SensorInfo> Cols() { return new SetSensors().All; }
