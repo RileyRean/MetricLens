@@ -346,6 +346,26 @@ namespace MetricLens.Tests
             Assert.Contains(t.Rows, r => r[0] == "CPU temp peak (°C)" && r[1] == "96.0");
         }
 
+        [Fact]
+        public void LimitSettingsSaveWithoutTheirKeyAndCleanBadNumbers()
+        {
+            string dir = Path.Combine(Path.GetTempPath(), "metriclens-limits-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(dir);
+            try
+            {
+                string p = Path.Combine(dir, "l.json");
+                Json.Write(p, new LimitSettings { CpuTemp = 90, UseFlags = false });
+                Assert.DoesNotContain("Key", File.ReadAllText(p));
+                var back = Json.Read<LimitSettings>(p).Clean();
+                Assert.Equal(90, back.CpuTemp);
+                Assert.False(back.UseFlags);
+                Assert.Equal(83, back.GpuTemp);
+                var bad = new LimitSettings { CpuTemp = double.NaN, GpuTemp = 500, GpuHotSpot = -4 }.Clean();
+                Assert.Equal(new LimitSettings().Key, bad.Key);
+            }
+            finally { try { Directory.Delete(dir, true); } catch { } }
+        }
+
         // ---------- run labels ----------
 
         [Fact]

@@ -36,7 +36,8 @@ namespace MetricLens.Data
             return this;
         }
 
-        // A short key that changes whenever a setting that changes the bands changes.
+        // A short key that changes whenever a setting that changes the bands changes (not saved).
+        [System.Text.Json.Serialization.JsonIgnore]
         public string Key
         {
             get { return CpuTemp.ToString("R") + "|" + GpuTemp.ToString("R") + "|" + GpuHotSpot.ToString("R") + "|" + UseFlags + "|" + UseTemperatures; }
