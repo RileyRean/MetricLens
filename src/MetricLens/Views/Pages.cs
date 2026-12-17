@@ -619,7 +619,7 @@ namespace MetricLens.Viewer
             }
             add("Show in folder", () =>
             {
-                try { Process.Start(new ProcessStartInfo("explorer.exe", "/select,\"" + it.Path + "\"") { UseShellExecute = true }); } catch { }
+                Ui.OpenInExplorer(it.Path, true);
             });
             m.Items.Add(new Separator());
             // The recording right-clicked, or all selected ones when it is one of them.
@@ -751,7 +751,7 @@ namespace MetricLens.Viewer
             {
                 string dir = Paths.RecordingsBase(CollectorSettings.Load());
                 Directory.CreateDirectory(dir);
-                Process.Start(new ProcessStartInfo("explorer.exe", "\"" + dir + "\"") { UseShellExecute = true });
+                Ui.OpenInExplorer(dir);
             }
             catch { }
         }

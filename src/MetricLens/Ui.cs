@@ -66,7 +66,8 @@ namespace MetricLens.Viewer
             if (badge != null) { DockPanel.SetDock(badge, Dock.Right); top.Children.Add(badge); }
             top.Children.Add(new TextBlock { Text = label, Foreground = Muted, FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis });
             var num = new TextBlock { Foreground = Text, VerticalAlignment = VerticalAlignment.Bottom };
-            num.Inlines.Add(new System.Windows.Documents.Run(value) { FontSize = 26, FontWeight = FontWeights.SemiBold });
+            var valueRun = new System.Windows.Documents.Run(value) { FontSize = 26, FontWeight = FontWeights.SemiBold };
+            num.Inlines.Add(valueRun);
             if (!string.IsNullOrEmpty(unit)) num.Inlines.Add(new System.Windows.Documents.Run(" " + unit) { FontSize = 13, Foreground = Muted });
             Fmt.Tabular(num);
             var stack = new StackPanel();
@@ -76,16 +77,52 @@ namespace MetricLens.Viewer
             return new Border
             {
                 Child = stack, Background = Br("#1E1F24"), BorderBrush = Br("#34353C"), BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(6), Padding = new Thickness(12, 8, 12, 9), Margin = new Thickness(0, 0, 8, 8), MinWidth = 120
+                CornerRadius = new CornerRadius(6), Padding = new Thickness(12, 8, 12, 9), Margin = new Thickness(0, 0, 8, 8), MinWidth = 120,
+                // The large number, for StatTileValue (not found by position, so the layout can change).
+                Tag = valueRun
             };
         }
 
         // The large number of a StatTile, to change it in place (live tiles), or null for anything else.
         public static System.Windows.Documents.Run StatTileValue(Border tile)
         {
-            var stack = tile != null ? tile.Child as StackPanel : null;
-            var num = stack != null && stack.Children.Count > 1 ? stack.Children[1] as TextBlock : null;
-            return num != null ? num.Inlines.FirstInline as System.Windows.Documents.Run : null;
+            return tile != null ? tile.Tag as System.Windows.Documents.Run : null;
+        }
+
+        // Opens a folder, shows a file in its folder (selected), or opens an https web page, through Windows Explorer
+        // started by its full path without the shell. The viewer runs as administrator: ShellExecute from here would look up
+        // the file type's or the protocol's handler in the user's own registry (HKCU, writable by the user's unelevated
+        // programs) and start it elevated. explorer.exe hands the request to the user's running, unelevated shell instead.
+        // A file is never opened itself, only shown in its folder.
+        public static void OpenInExplorer(string pathOrUrl, bool select = false)
+        {
+            try
+            {
+                string arg = ExplorerArgument(pathOrUrl, select);
+                if (arg == null) return;
+                string exe = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
+                using (System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe, arg) { UseShellExecute = false })) { }
+            }
+            catch (Exception e) { MetricLens.Log.Info("Could not open " + pathOrUrl + " in Explorer: " + e.Message); }
+        }
+
+        // explorer.exe's command line for OpenInExplorer, or null when there is nothing safe to open.
+        static string ExplorerArgument(string pathOrUrl, bool select)
+        {
+            if (string.IsNullOrWhiteSpace(pathOrUrl) || pathOrUrl.IndexOf('"') >= 0) return null;
+            if (pathOrUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+            {
+                Uri u;
+                foreach (char c in pathOrUrl) if (char.IsWhiteSpace(c) || char.IsControl(c)) return null;
+                return Uri.TryCreate(pathOrUrl, UriKind.Absolute, out u) && u.Scheme == Uri.UriSchemeHttps ? u.AbsoluteUri.Replace(",", "%2C") : null;
+            }
+            if (!System.IO.Path.IsPathFullyQualified(pathOrUrl)) return null;
+            if (System.IO.File.Exists(pathOrUrl)) return "/select,\"" + pathOrUrl + "\"";
+            if (!System.IO.Directory.Exists(pathOrUrl)) return null;
+            // No backslash before the closing quote (it would escape it); a drive root has no spaces and needs no quotes.
+            string f = pathOrUrl.TrimEnd('\\');
+            if (f.EndsWith(":", StringComparison.Ordinal)) return f + "\\";
+            return select ? "/select,\"" + f + "\"" : "\"" + f + "\"";
         }
 
         // Tiles in rows of equal columns.

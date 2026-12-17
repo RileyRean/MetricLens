@@ -314,8 +314,10 @@ namespace MetricLens.Viewer
             _upInstall.Click += (s, a) => owner.InstallUpdate();
             _upPage.Click += (s, a) =>
             {
-                string url = _up.Latest != null && _up.Latest.PageUrl.Length > 0 ? _up.Latest.PageUrl : "https://github.com/" + _up.Repo + "/releases";
-                try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); } catch { }
+                // The page from the release JSON only when it is on GitHub; else the fixed repository's releases.
+                string url = _up.Latest != null ? _up.Latest.PageUrl ?? "" : "";
+                if (!url.StartsWith("https://github.com/", StringComparison.OrdinalIgnoreCase)) url = "https://github.com/" + MetricLens.Update.UpdateRelease.DefaultRepo + "/releases";
+                Ui.OpenInExplorer(url);
             };
             _up.Changed += ShowUpdate;
             Unloaded += (s, a) => _up.Changed -= ShowUpdate;
@@ -395,11 +397,8 @@ namespace MetricLens.Viewer
         bool GetHw(string key) { return (bool)typeof(CollectorSettings).GetProperty(key).GetValue(_s); }
         void SetHw(string key, bool v) { typeof(CollectorSettings).GetProperty(key).SetValue(_s, v); }
 
-        static void Shell(string path)
-        {
-            try { if (File.Exists(path) || Directory.Exists(path)) Process.Start(new ProcessStartInfo(path) { UseShellExecute = true }); }
-            catch { }
-        }
+        // Through Explorer, never ShellExecute (Ui.OpenInExplorer): a file is shown selected in its folder.
+        static void Shell(string path) { Ui.OpenInExplorer(path); }
 
         static DateTime CatalogTime()
         {
