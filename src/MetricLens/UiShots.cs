@@ -400,6 +400,8 @@ namespace MetricLens.Viewer
             if (fps > 0) cols = cols.Concat(FrameSeries.All()).ToList();
             var frameTimes = new List<float>();
             var fr = new Random(7 + (int)fps);
+            // The frames file is opened before the recording, which would otherwise make the folder.
+            Directory.CreateDirectory(dir);
             FrameLogWriter frames = fps > 0 ? new FrameLogWriter(FrameLog.PathFor(Path.Combine(dir, start.ToString("yyyy-MM-dd HH-mm-ss") + " " + bench + ".csv")), 0) : null;
             string path = Path.Combine(dir, start.ToString("yyyy-MM-dd HH-mm-ss") + " " + bench + ".csv");
             var meta = new List<KeyValuePair<string, string>>
