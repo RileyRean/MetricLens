@@ -182,6 +182,8 @@ namespace MetricLens.Viewer
             _scaled = true;
             _geosValid = false;
             _geos.Clear();
+            _bandsValid = false;
+            _bands.Clear();
 
             // The lanes of a graph (side by side) share one y scale over all runs: worked out by the first lane that
             // needs it, the others take it (it does not depend on the chart's size, so the key leaves that out).
@@ -286,6 +288,7 @@ namespace MetricLens.Viewer
             }
 
             dc.PushClip(new RectangleGeometry(new Rect(Left, 0, pw, h)));
+            DrawBands(dc, pw, ph);
             DrawMarkers(dc, pw, ph);
             if (!_geosValid)
             {
@@ -355,7 +358,7 @@ namespace MetricLens.Viewer
             header[0] = Text(Ui.Dur(t, true) + (_ws.Pinned ? "  pinned" : ""), Ui.Muted, 11);
             if (n > 1)
             {
-                for (int i = 0; i < n; i++) header[1 + i] = Text(runs[i].Letter, Ui.Muted, 11);
+                for (int i = 0; i < n; i++) header[1 + i] = Text(runs[i].ShortHeading, Ui.Muted, 11);
                 for (int i = 1; i < n; i++) header[n + i] = Text(runs[i].Letter + "−" + runs[0].Letter, Ui.Muted, 11);
             }
             int fit = Math.Max(1, (int)((h - 4 - pad * 2) / lineH) - 1);
@@ -388,11 +391,15 @@ namespace MetricLens.Viewer
                 foreach (var r in rows) if (r[c] != null) widths[c] = Math.Max(widths[c], c == 0 ? r[c].Width + sw + 5 : r[c].Width);
             }
             var moreText = more > 0 ? Text("+" + more + " more in the table", Ui.Muted, 11) : null;
+            // The full text of markers at the cursor (WHEA errors, alerts, notes), in their colour, under the time.
+            var marks = MarkerTexts(t, _only == null && n > 1);
             double w = widths.Sum() + gap * (cols - 1);
             w = Math.Max(w, header[0].Width);
             if (moreText != null) w = Math.Max(w, moreText.Width);
+            foreach (var m in marks) w = Math.Max(w, m.Width);
             w += pad * 2;
-            double boxH = pad * 2 + lineH * (1 + rows.Count + (moreText != null ? 1 : 0));
+            double marksH = marks.Sum(m => m.Height + 2);
+            double boxH = pad * 2 + lineH * (1 + rows.Count + (moreText != null ? 1 : 0)) + marksH;
 
             double cx = X(t);
             double x0 = cx + 14;
@@ -410,6 +417,11 @@ namespace MetricLens.Viewer
                 if (header[c] != null) dc.DrawText(header[c], new Point(colX + widths[c] - header[c].Width, y));
                 colX += widths[c] + gap;
             }
+            foreach (var m in marks)
+            {
+                dc.DrawText(m, new Point(x0 + pad, y + lineH));
+                y += m.Height + 2;
+            }
             for (int k = 0; k < rows.Count; k++)
             {
                 y += lineH;
@@ -424,6 +436,26 @@ namespace MetricLens.Viewer
                 }
             }
             if (moreText != null) dc.DrawText(moreText, new Point(x0 + pad, y + lineH));
+        }
+
+        // Markers within a few pixels of the cursor (at most three), as text in their colour; with several runs each starts
+        // with its run's letter.
+        List<FormattedText> MarkerTexts(double t, bool letters)
+        {
+            var list = new List<FormattedText>();
+            double near = 5 * (_ws.XMax - _ws.XMin) / PlotWidth;
+            foreach (var r in DrawRuns)
+                foreach (var m in r.Rec.Markers)
+                {
+                    if (Math.Abs(r.ToView(m.T) - t) > near || list.Count >= 3) continue;
+                    string text = m.Text.Length > 300 ? m.Text.Substring(0, 299) + "…" : m.Text;
+                    var ft = Text((letters ? r.Letter + ": " : "") + text, MarkerBrush(m.Kind), 11);
+                    ft.MaxTextWidth = 340;
+                    ft.MaxLineCount = 3;
+                    ft.Trimming = TextTrimming.CharacterEllipsis;
+                    list.Add(ft);
+                }
+            return list;
         }
 
         // Sample indexes of a run inside the window, one more on each side so lines reach the edges.
@@ -500,6 +532,73 @@ namespace MetricLens.Viewer
             return r.Anchor == 0 && r.Offset == 0 && r.Rec.Start.Year > 2000 ? r : null;
         }
 
+        // ---------- limit bands ----------
+
+        // Where a run was at a thermal (red) or power, current or other limit (amber): translucent bands behind the lines,
+        // from the run's RunAnalysis (worked out once per run). The rectangles are made when the lines are (same key) and kept.
+        static readonly Brush ThermalBand = Ui.Br("#26FF6E6E"), OtherBand = Ui.Br("#22FFB74D");
+        readonly List<Tuple<Brush, Geometry>> _bands = new List<Tuple<Brush, Geometry>>();
+        bool _bandsValid;
+
+        void DrawBands(DrawingContext dc, double pw, double ph)
+        {
+            if (!_bandsValid)
+            {
+                _bandsValid = true;
+                var thermal = new StreamGeometry();
+                var other = new StreamGeometry();
+                bool anyThermal = false, anyOther = false;
+                using (var ct = thermal.Open())
+                using (var co = other.Open())
+                    foreach (var r in DrawRuns)
+                    {
+                        var a = _ws.AnalysisOf(r);
+                        if (a == null || a.Limits == null) continue;
+                        foreach (var b in a.Limits.Bands)
+                        {
+                            double x0 = Math.Max(Left, X(r.ToView(b.From))), x1 = Math.Min(Left + pw, X(r.ToView(b.To)));
+                            if (x1 < Left || x0 > Left + pw || x1 < x0) continue;
+                            if (x1 - x0 < 1) x1 = x0 + 1;
+                            var ctx = b.Reason == LimitReason.Thermal ? ct : co;
+                            if (b.Reason == LimitReason.Thermal) anyThermal = true; else anyOther = true;
+                            ctx.BeginFigure(new Point(x0, Top), true, true);
+                            ctx.LineTo(new Point(x1, Top), false, false);
+                            ctx.LineTo(new Point(x1, Top + ph), false, false);
+                            ctx.LineTo(new Point(x0, Top + ph), false, false);
+                        }
+                    }
+                thermal.Freeze();
+                other.Freeze();
+                if (anyOther) _bands.Add(Tuple.Create(OtherBand, (Geometry)other));
+                if (anyThermal) _bands.Add(Tuple.Create(ThermalBand, (Geometry)thermal));
+            }
+            foreach (var b in _bands) dc.DrawGeometry(b.Item1, null, b.Item2);
+        }
+
+        // ---------- markers ----------
+
+
+        // The colour of a marker's line and label: WHEA hardware errors red, alerts amber, benchmark start, end and notes grey.
+        public static Brush MarkerBrush(MarkerKind kind)
+        {
+            switch (kind)
+            {
+                case MarkerKind.Whea: return Ui.Bad;
+                case MarkerKind.Alert: return Ui.Warn;
+                default: return Ui.Muted;
+            }
+        }
+
+        static Pen MarkerPenOf(MarkerKind kind)
+        {
+            switch (kind)
+            {
+                case MarkerKind.Whea: return WheaPen;
+                case MarkerKind.Alert: return AlertPen;
+                default: return MarkerPen;
+            }
+        }
+
         // Each marker's label goes right of its line, or left of it where it would run past the plot's right edge; labels
         // that would overlap the one before go a row lower.
         void DrawMarkers(DrawingContext dc, double pw, double ph)
@@ -512,9 +611,8 @@ namespace MetricLens.Viewer
                     double t = r.ToView(m.T);
                     if (t < _ws.XMin || t > _ws.XMax) continue;
                     double x = Math.Round(X(t)) + 0.5;
-                    bool whea = m.Kind == MarkerKind.Whea, alert = m.Kind == MarkerKind.Alert;
-                    dc.DrawLine(whea ? WheaPen : alert ? AlertPen : MarkerPen, new Point(x, Top), new Point(x, Top + ph));
-                    var ft = Text((letters ? r.Letter + ": " : "") + Short(m.Text), whea ? Ui.Bad : alert ? Ui.Warn : Ui.Muted, 10);
+                    dc.DrawLine(MarkerPenOf(m.Kind), new Point(x, Top), new Point(x, Top + ph));
+                    var ft = Text((letters ? r.Letter + ": " : "") + Short(m.Text), MarkerBrush(m.Kind), 10);
                     double lx = x + 3 + ft.Width <= Left + pw ? x + 3 : Math.Max(Left + 2, x - 3 - ft.Width);
                     for (int row = 0; row < rows.Length; row++)
                     {

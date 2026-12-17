@@ -106,6 +106,16 @@ namespace MetricLens.Viewer
                 if (layout != null) layout.IsChecked = true; else { w.Workspace.S.Stacked = false; w.Workspace.FireRebuild(); }
                 await Task.Delay(1200);
                 Shot(w, outDir, "3-compare-overlay");
+                // The Visible range table (P1, P99, time above) beside the graphs.
+                var rangeMode = Layout(w, "Visible range");
+                if (rangeMode != null)
+                {
+                    rangeMode.IsChecked = true;
+                    await Task.Delay(1000);
+                    Shot(w, outDir, "3b-compare-range-table");
+                    var cursorMode = Layout(w, "At the cursor");
+                    if (cursorMode != null) cursorMode.IsChecked = true;
+                }
                 var back = Layout(w, "Side by side");
                 if (back != null) back.IsChecked = true;
                 w.Workspace.S.Stacked = true;
@@ -126,6 +136,9 @@ namespace MetricLens.Viewer
                 w.ShowPage("Startup");
                 await Task.Delay(1200);
                 Shot(w, outDir, "5b-settings-startup");
+                w.ShowPage("Analysis");
+                await Task.Delay(1200);
+                Shot(w, outDir, "5c-settings-analysis");
 
                 var setup = new SetupWindow(w) { ShowActivated = false };
                 setup.Show();
@@ -218,6 +231,8 @@ namespace MetricLens.Viewer
             string a = Capture(caps, day.AddMinutes(-30), "Cinebench R23", "Cinebench", cols, -6, 250);
             Capture(caps, day.AddMinutes(-1440 * 3), "3DMark Time Spy", "3DMarkTimeSpy", cols, 2, 0);
             string session = Session(sessions, day.AddHours(-3), cols);
+            // A label for the newer run (shown next to its letter on the Compare page).
+            RunMeta.Save(a, new RunMeta { Label = "Fans turbo", Note = "Fan profile Turbo after a repaste." });
             // The catalog also has the memory's size sensors (not recorded), as LibreHardwareMonitor lists them.
             var catalog = Sensors.Select(x => { var c = S(x.Id, x.Name, x.Hardware, x.HardwareType, x.Type, x.Unit); c.Value = Idle(x, new Random(1)); return c; }).ToList();
             catalog.Add(new SensorInfo { Id = "/ram/data/0", Name = "Memory Used", Hardware = "Total Memory", HardwareType = "Memory", Type = "Data", Unit = "GB", Value = 12.4 });

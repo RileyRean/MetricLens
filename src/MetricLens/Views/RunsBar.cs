@@ -77,6 +77,7 @@ namespace MetricLens.Viewer
         {
             Children.Clear();
             _cells.Clear();
+            _analysisCells.Clear();
             _meta.Clear();
             _shown.Clear();
             if (_ws.Runs.Count == 0) { Visibility = Visibility.Collapsed; return; }
@@ -143,6 +144,14 @@ namespace MetricLens.Viewer
                 Put(g, more, y, 0);
             }
 
+            // Time at a limit, energy and heat soak over the benchmark (RunAnalysis).
+            AnalysisRow(g, next(), "At limit", "limit",
+                "Time at a thermal, power or current limit during the benchmark, and why. From limit flags where the recording has them (HWiNFO logs), and from CPU and GPU temperatures at or above the thresholds in Settings, Analysis. The graphs shade these stretches (red: thermal, amber: power, current or other).");
+            AnalysisRow(g, next(), "Energy", "energy",
+                "Energy used during the benchmark: CPU package power and GPU power added up over time (gaps in the data are left out).");
+            AnalysisRow(g, next(), "Heat soak", "soak",
+                "How clock, power and temperature of the busier device changed from the first minute of the benchmark to the last (a third of it each for runs under three minutes). Falling clocks with rising temperatures mean the cooling could not keep up.");
+
             // Lining up: the event that is time 0 and a fine shift.
             int align = next();
             Put(g, RowLabel("Aligned at", "The moment of each run that is time 0 on the graphs, and a shift in seconds (+ = later). Pick the same event in every run to line them up."), align, 0).Margin = new Thickness(0, 2, 0, 6);
@@ -168,7 +177,9 @@ namespace MetricLens.Viewer
             }
             foreach (var c in cards) Grid.SetRowSpan(c, row);
             UpdateNumbers();
-            Children.Add(Ui.Card(g, 0));
+            var card = Ui.Card(g, 0);
+            card.ContextMenu = ExportMenu();
+            Children.Add(card);
         }
 
         // Rows only some recordings have: hardware errors and alerts (red and orange, as on the graphs), and the RogControl
@@ -211,6 +222,89 @@ namespace MetricLens.Viewer
         }
 
         static Thickness Pad(double top, double bottom) { return new Thickness(16, top, 8, bottom); }
+
+        // ---------- time at limit, energy, heat soak ----------
+
+        readonly List<Tuple<Run, string, TextBlock>> _analysisCells = new List<Tuple<Run, string, TextBlock>>();
+
+        void AnalysisRow(Grid g, int y, string label, string kind, string tip)
+        {
+            Put(g, RowLabel(label, tip), y, 0);
+            for (int i = 0; i < _ws.Runs.Count; i++)
+            {
+                var t = Fmt.Tabular(new TextBlock { Foreground = Ui.Text, FontSize = 12.5, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center });
+                Put(g, t, y, i + 1).Margin = Pad(1, 1);
+                _analysisCells.Add(Tuple.Create(_ws.Runs[i], kind, t));
+            }
+        }
+
+        void UpdateAnalysis()
+        {
+            foreach (var c in _analysisCells)
+            {
+                var a = _ws.AnalysisOf(c.Item1);
+                string text, tip;
+                switch (c.Item2)
+                {
+                    case "limit":
+                        text = a.LimitText();
+                        tip = text.Length == 0 ? "Run " + c.Item1.Letter + " has neither limit flags nor CPU or GPU temperatures."
+                            : "Looked at: " + string.Join(", ", a.Limits.Sources.Take(8)) + (a.Limits.Sources.Count > 8 ? " and " + (a.Limits.Sources.Count - 8) + " more" : "")
+                            + "\n" + LimitDetail(a);
+                        break;
+                    case "energy":
+                        text = a.EnergyText();
+                        tip = text.Length == 0 ? "Run " + c.Item1.Letter + " has no CPU or GPU power sensor." : "Over the " + (a.Summary.HasBenchmark ? "benchmark" : "whole recording") + " (" + Ui.Dur(a.Summary.Seconds) + ").";
+                        break;
+                    default:
+                        text = a.SoakText();
+                        tip = text.Length == 0 ? "Too short, or no clock, power or temperature sensor." : SoakDetail(a);
+                        break;
+                }
+                c.Item3.Text = text.Length > 0 ? text : "–";
+                c.Item3.ToolTip = tip;
+            }
+        }
+
+        static string LimitDetail(RunAnalysis a)
+        {
+            var parts = a.Limits.ByReason(a.Summary.From, a.Summary.To);
+            if (parts.Count == 0) return "No limit was hit during the " + (a.Summary.HasBenchmark ? "benchmark." : "recording.");
+            return string.Join("\n", parts.Select(p => MetricLens.Data.Limits.Word(p.Key) + ": " + ResultFormat.Duration(p.Value)))
+                + "\nof " + ResultFormat.Duration(a.Summary.Seconds) + (a.Summary.HasBenchmark ? " of benchmark" : " recorded");
+        }
+
+        static string SoakDetail(RunAnalysis a)
+        {
+            return "First " + ResultFormat.Duration(a.Soak.Part) + " against the last " + ResultFormat.Duration(a.Soak.Part) + ":\n"
+                + string.Join("\n", a.Soak.Items.Select(i => i.Key + ": " + Fmt.Value(i.First, i.Type) + " → " + Fmt.Value(i.Last, i.Type) + " " + i.Unit
+                    + " (" + ResultFormat.Signed(i.Delta, ResultFormat.Decimals(i.Type) < 0 ? 1 : ResultFormat.Decimals(i.Type), i.Unit) + ")"));
+        }
+
+        // ---------- copy and export ----------
+
+        // The result columns as a table (one column per run), for the clipboard and CSV.
+        public ResultTable ResultsTable()
+        {
+            var cols = _ws.Runs.Select(r => new RunColumn
+            {
+                Letter = r.Letter, Label = r.Label, Name = RunName(r), Start = r.Rec.Start, Analysis = _ws.AnalysisOf(r),
+                Score = r.Meta.Score.HasValue ? Ui.Num(r.Meta.Score.Value) + (r.Meta.ScoreUnit.Length > 0 ? " " + r.Meta.ScoreUnit : "") : ""
+            }).ToList();
+            var t = ResultTable.Results(cols);
+            t.Title = "MetricLens results";
+            return t;
+        }
+
+        ContextMenu ExportMenu()
+        {
+            var m = new ContextMenu();
+            Action<string, Action> add = (text, act) => { var it = new MenuItem { Header = text }; it.Click += (s, a) => act(); m.Items.Add(it); };
+            add("Copy results as text", () => Export.Copy(_ws, ResultsTable(), false));
+            add("Copy results as Markdown", () => Export.Copy(_ws, ResultsTable(), true));
+            add("Save results as CSV…", () => Export.SaveCsv(_ws, ResultsTable(), "MetricLens results"));
+            return m;
+        }
 
         static FrameworkElement Put(Grid g, FrameworkElement e, int row, int col, int rowSpan = 1)
         {
@@ -257,11 +351,20 @@ namespace MetricLens.Viewer
             remove.Click += (s, a) => _ws.RemoveRun(r);
             DockPanel.SetDock(remove, Dock.Right);
             line.Children.Add(remove);
-            line.Children.Add(new TextBlock
+            // The run's label (its notes, or the name it was kept under) first, then what ran.
+            var name = new TextBlock
             {
-                Text = RunName(r), FontSize = 14, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center,
-                ToolTip = r.Rec.Title + "\n" + r.Rec.Path
-            });
+                FontSize = 14, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center,
+                ToolTip = (r.Label.Length > 0 ? r.Label + "\n" : "") + r.Rec.Title + "\n" + r.Rec.Path
+            };
+            string label = r.Label;
+            if (label.Length > 0 && label != RunName(r))
+            {
+                name.Inlines.Add(new System.Windows.Documents.Run(label));
+                name.Inlines.Add(new System.Windows.Documents.Run("  ·  " + RunName(r)) { Foreground = Ui.Muted, FontWeight = FontWeights.Normal, FontSize = 12.5 });
+            }
+            else name.Text = RunName(r);
+            line.Children.Add(name);
             return line;
         }
 
@@ -333,6 +436,7 @@ namespace MetricLens.Viewer
         void UpdateNumbers()
         {
             if (_ws.Runs.Count == 0) return;
+            UpdateAnalysis();
             var first = _ws.Runs[0];
             foreach (var c in _cells)
             {

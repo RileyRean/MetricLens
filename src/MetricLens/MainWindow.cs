@@ -50,7 +50,7 @@ namespace MetricLens.Viewer
         {
             new[] { "Analyze", "Home", "Compare", "Recordings", "Sensors" },
             new[] { "Collector", "Collector", "Measuring", "Recorded sensors", "Benchmarks", "Alerts", "Storage" },
-            new[] { "App", "Startup", "Updates" }
+            new[] { "App", "Analysis", "Startup", "Updates" }
         };
 
         public MainWindow()
@@ -106,13 +106,35 @@ namespace MetricLens.Viewer
             tools.Children.Add(marker);
             tools.Children.Add(_capture);
             var toolbar = new DockPanel { Margin = new Thickness(12, 6, 12, 6) };
-            DockPanel.SetDock(image, Dock.Right);
-            toolbar.Children.Add(image);
+            // Export group: Copy (a menu: the graphs as a picture, the results and the range table as text, Markdown or
+            // CSV), then Save image.
+            var copy = Ui.Tool(Ui.GlyphCopy, "Copy", "Copy the graphs as a picture, or the results and the range table as text, Markdown or CSV.");
+            var exportGroup = new StackPanel { Orientation = Orientation.Horizontal };
+            exportGroup.Children.Add(copy);
+            exportGroup.Children.Add(image);
+            DockPanel.SetDock(exportGroup, Dock.Right);
+            toolbar.Children.Add(exportGroup);
             toolbar.Children.Add(tools);
             var toolbarBox = new Border { Child = toolbar, Background = Ui.Br("#B3141416"), BorderBrush = Ui.Br("#2E2F36"), BorderThickness = new Thickness(0, 0, 0, 1) };
 
             // The runs' results on top, then the graphs; both scroll, so the graphs get the whole height once scrolled to.
             var runsBar = new RunsBar(Workspace);
+            copy.Click += (s, a) =>
+            {
+                if (Workspace.Runs.Count == 0) { Workspace.Say("Open a recording first."); return; }
+                var m = new ContextMenu { PlacementTarget = copy, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+                Action<string, Action> add = (text, act) => { var it = new MenuItem { Header = text }; it.Click += (o, e) => act(); m.Items.Add(it); };
+                add("Copy the graphs as a picture", () => { try { Workspace.Say(_charts.CopyImage()); } catch (Exception ex) { Workspace.Say("Not copied: " + ex.Message); } });
+                m.Items.Add(new Separator());
+                add("Copy results as text", () => Export.Copy(Workspace, runsBar.ResultsTable(), false));
+                add("Copy results as Markdown", () => Export.Copy(Workspace, runsBar.ResultsTable(), true));
+                add("Save results as CSV…", () => Export.SaveCsv(Workspace, runsBar.ResultsTable(), "MetricLens results"));
+                m.Items.Add(new Separator());
+                add("Copy the range table as text", () => Export.Copy(Workspace, _readout.RangeTable(), false));
+                add("Copy the range table as Markdown", () => Export.Copy(Workspace, _readout.RangeTable(), true));
+                add("Save the range table as CSV…", () => Export.SaveCsv(Workspace, _readout.RangeTable(), "MetricLens range"));
+                m.IsOpen = true;
+            };
             var chartsCol = new ScrollViewer { Content = Ui.Stack(runsBar, _charts), VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
             var grid = new Grid();
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 420 });

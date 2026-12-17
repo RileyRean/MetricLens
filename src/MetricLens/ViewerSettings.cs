@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using MetricLens.Data;
 
 namespace MetricLens.Viewer
 {
@@ -40,6 +41,12 @@ namespace MetricLens.Viewer
         // No longer used: updates always come from UpdateRelease.DefaultRepo (kept so older viewer.json files still load).
         public string UpdateRepo { get; set; } = "";
 
+        // When a run counts as at a thermal, power or current limit (Settings, Analysis; the Compare page's bands and
+        // "Time at limit").
+        public LimitSettings Limits { get; set; } = new LimitSettings();
+        // The value of the Visible range table's "Above" column per unit ("°C" -> 95); a unit without one shows none.
+        public Dictionary<string, double> Above { get; set; } = new Dictionary<string, double> { { "°C", 95 } };
+
         public static ViewerSettings Load()
         {
             var s = Json.Read<ViewerSettings>(Paths.ViewerSettings) ?? Legacy() ?? new ViewerSettings();
@@ -47,6 +54,9 @@ namespace MetricLens.Viewer
             if (s.Collapsed == null) s.Collapsed = new List<string>();
             if (s.Colors == null) s.Colors = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             else s.Colors = new Dictionary<string, int>(s.Colors, StringComparer.OrdinalIgnoreCase);
+            s.Limits = (s.Limits ?? new LimitSettings()).Clean();
+            if (s.Above == null) s.Above = new Dictionary<string, double>();
+            foreach (var k in new List<string>(s.Above.Keys)) if (double.IsNaN(s.Above[k]) || double.IsInfinity(s.Above[k])) s.Above.Remove(k);
             return s;
         }
 
