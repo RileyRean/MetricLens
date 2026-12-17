@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -6,17 +7,17 @@ using System.Windows.Input;
 
 namespace MetricLens.Viewer
 {
-    // Keyboard shortcuts of the main window: Ctrl+1..6 for the pages, F9 starts or stops a manual capture, M (or Ctrl+M)
-    // adds a marker, Ctrl+F searches (Recordings and Settings), F1 lists them. Keys without Ctrl are left to text boxes
-    // and lists while one has the focus, so typing an "m" in a note never adds a marker.
+    // Keyboard shortcuts of the main window: Ctrl+1..9 for the pages (in the menu's order), F9 starts or stops a manual
+    // capture, M (or Ctrl+M) adds a marker, Ctrl+F searches (Recordings and Settings), F1 lists them. Keys without Ctrl are
+    // left to text boxes and lists while one has the focus, so typing an "m" in a note or a list never adds a marker.
     public static class Shortcuts
     {
-        // Ctrl+1 .. Ctrl+6, in the order of the menu.
-        public static readonly string[] Pages = { "Home", "Compare", "Recordings", "History", "Sensors", "Collector" };
+        // Ctrl+1 .. Ctrl+N: the Analyze pages of MainWindow.Menu in its order, then the settings (Collector).
+        public static readonly string[] Pages = MainWindow.Menu[0].Skip(1).Concat(new[] { "Collector" }).Take(9).ToArray();
 
         public static readonly string[][] List =
         {
-            new[] { "Ctrl+1 … Ctrl+6", "Home, Compare, Recordings, History, Sensors, Settings" },
+            new[] { "Ctrl+1 … Ctrl+" + Pages.Length, string.Join(", ", Pages.Select(p => p == "Collector" ? "Settings" : p)) },
             new[] { "F9", "Start or stop a manual capture" },
             new[] { "M  or  Ctrl+M", "Add a marker to the collector's recording now" },
             new[] { "Ctrl+F", "Search (Recordings, Settings)" },
@@ -28,14 +29,12 @@ namespace MetricLens.Viewer
             new[] { "F1", "This list" },
         };
 
-        // Whether the keyboard is in something the user types into (a key without Ctrl belongs to it then).
+        // Whether the keyboard is in something the user types into or picks from with letters (a key without Ctrl belongs
+        // to it then): text boxes, lists (ListBox, ListView, combo boxes: any Selector) and their items.
         public static bool Typing()
         {
             var f = Keyboard.FocusedElement as DependencyObject;
-            if (f is TextBoxBase || f is PasswordBox) return true;
-            var cb = f as ComboBox;
-            if (cb != null && cb.IsEditable) return true;
-            return f is ComboBoxItem || (f is ComboBox);
+            return f is TextBoxBase || f is PasswordBox || f is Selector || f is ListBoxItem;
         }
 
         // The page for Ctrl+<digit>, or null.

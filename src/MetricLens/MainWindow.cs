@@ -48,7 +48,7 @@ namespace MetricLens.Viewer
         string _page = "";
 
         // Menu: group heading, then its items. The Collector and App items are sections of the settings page.
-        static readonly string[][] Menu =
+        internal static readonly string[][] Menu =
         {
             new[] { "Analyze", "Home", "Compare", "Recordings", "History", "Sensors", "Stress test" },
             new[] { "Collector", "Collector", "Measuring", "Recorded sensors", "Benchmarks", "Alerts", "Storage" },
