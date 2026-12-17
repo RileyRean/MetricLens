@@ -245,6 +245,34 @@ namespace MetricLens.Tests
             Assert.True(now.ElapsedMilliseconds < 5000, "Lines took " + now.ElapsedMilliseconds + " ms");
         }
 
+        // The Visible range table works out Min/Avg/Max of every sensor of every run at each zoom step.
+        [Fact]
+        public void RangeStatisticsAreQuickForADay()
+        {
+            const int samples = 24 * 3600, series = 150;
+            var rec = Noisy(samples, series, 2);
+            SeriesStats.Of(rec, rec.Series[0], 0, 100);
+            double check = 0;
+            var sw = Stopwatch.StartNew();
+            foreach (var s in rec.Series) { var st = SeriesStats.Of(rec, s, 0, rec.Duration); check += st.Avg; }
+            sw.Stop();
+            _out.WriteLine(string.Format(CultureInfo.InvariantCulture, "PERF Min/Avg/Max of {0} sensors x {1} samples: {2:0.0} ms", series, samples, sw.Elapsed.TotalMilliseconds));
+            Assert.False(double.IsNaN(check));
+            // The same numbers as a plain loop.
+            var one = rec.Series[3];
+            var got = SeriesStats.Of(rec, one, 100, 5000);
+            int i0 = rec.LowerBound(100), i1 = rec.LowerBound(5000);
+            if (i1 < rec.Count && rec.T[i1] <= 5000) i1++;
+            double sum = 0, lo = double.MaxValue, hi = double.MinValue;
+            int n = 0;
+            for (int i = i0; i < i1; i++) { float v = one.Values[i]; if (float.IsNaN(v)) continue; sum += v; lo = Math.Min(lo, v); hi = Math.Max(hi, v); n++; }
+            Assert.Equal(n, got.Count);
+            Assert.Equal(lo, got.Min);
+            Assert.Equal(hi, got.Max);
+            Assert.Equal(sum / n, got.Avg);
+            Assert.True(sw.ElapsedMilliseconds < 5000);
+        }
+
         [Fact]
         public void LoadsADayOfOneSecondSamplesQuickly()
         {

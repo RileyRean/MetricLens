@@ -177,6 +177,44 @@ namespace MetricLens.Viewer
             _geosValid = false;
             _geos.Clear();
 
+            // The lanes of a graph (side by side) share one y scale over all runs: worked out by the first lane that
+            // needs it, the others take it (it does not depend on the chart's size, so the key leaves that out).
+            var shared = Ranges.GetValue(_g, g => new YRange());
+            bool same = shared.Key.Count == _key.Count - 2;
+            for (int i = 0, j = 0; same && i < _key.Count; i++)
+            {
+                if (i == 2 || i == 3) continue;
+                same = shared.Key[j++].Equals(_key[i]);
+            }
+            if (same)
+            {
+                _hasData = shared.HasData;
+                _ymin = shared.Min; _ymax = shared.Max; _ystep = shared.Step;
+                return _hasData;
+            }
+            shared.Key.Clear();
+            for (int i = 0; i < _key.Count; i++) if (i != 2 && i != 3) shared.Key.Add(_key[i]);
+            _hasData = YScale(out _ymin, out _ymax, out _ystep);
+            shared.HasData = _hasData;
+            shared.Min = _ymin; shared.Max = _ymax; shared.Step = _ystep;
+            return _hasData;
+        }
+
+        // A group's y scale and what it was worked out for (the key of Scale without the chart's width and height).
+        sealed class YRange
+        {
+            public readonly List<double> Key = new List<double>();
+            public bool HasData;
+            public double Min, Max, Step;
+        }
+
+        static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Group, YRange> Ranges = new System.Runtime.CompilerServices.ConditionalWeakTable<Group, YRange>();
+
+        // The lowest and highest value of the group's visible lines in the window over every run, as a scale with about
+        // three steps. False: no value there.
+        bool YScale(out double ymin, out double ymax, out double ystep)
+        {
+            ymin = ymax = ystep = 0;
             double lo = double.MaxValue, hi = double.MinValue;
             foreach (var r in _ws.Runs)
             {
@@ -198,16 +236,16 @@ namespace MetricLens.Viewer
                     }
                 }
             }
-            _hasData = lo != double.MaxValue;
-            if (!_hasData) return false;
+            if (lo == double.MaxValue) return false;
             bool percent = _g.Unit == "%";
             if (hi - lo < 1e-9 * Math.Max(1, Math.Abs(hi))) { double pad = Math.Max(1, Math.Abs(hi) * 1e-3); lo -= pad; hi += pad; }
             if (percent) { lo = Math.Min(0, lo); hi = Math.Max(100, hi); }
             double step = Nice((hi - lo) / 3);
-            double ymin = Math.Floor(lo / step) * step, ymax = Math.Ceiling(hi / step) * step;
+            ymin = Math.Floor(lo / step) * step;
+            ymax = Math.Ceiling(hi / step) * step;
             if (ymax - ymin < step) ymax = ymin + step;
             if (lo >= 0 && ymin < 0) ymin = 0;
-            _ymin = ymin; _ymax = ymax; _ystep = step;
+            ystep = step;
             return true;
         }
 
