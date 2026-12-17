@@ -137,8 +137,18 @@ namespace MetricLens.Viewer
                 };
                 using (var p = Process.Start(psi))
                 {
-                    output = p.StandardOutput.ReadToEnd() + p.StandardError.ReadToEnd();
-                    p.WaitForExit(15000);
+                    // Both streams are read while sc.exe runs (a full pipe would block it), and the wait has a limit: a
+                    // ReadToEnd first would wait for the end of sc.exe with no time limit at all.
+                    var so = p.StandardOutput.ReadToEndAsync();
+                    var se = p.StandardError.ReadToEndAsync();
+                    if (!p.WaitForExit(15000))
+                    {
+                        try { p.Kill(true); } catch { }
+                        output = "sc.exe did not finish within 15 seconds.";
+                        return -1;
+                    }
+                    p.WaitForExit();
+                    output = so.Result + se.Result;
                     // sc.exe prints "FAILED 1060:" and exits with the Win32 error code.
                     return p.ExitCode;
                 }
