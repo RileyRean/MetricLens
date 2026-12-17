@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO.MemoryMappedFiles;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Threading;
@@ -15,7 +16,8 @@ namespace MetricLens.Viewer
     // does it, not the collector: the service runs in session 0 and cannot reach RTSS, which runs in the user's session.
     // About once a second, on a worker: read the collector's state and the end of its session file (and of the capture,
     // for the frame rate), format the chosen values and write them into MetricLens's OSD slot of RTSS's shared memory
-    // (RtssOsd: the existing mapping only, header checked before every write). The slot is released when the overlay is
+    // (RtssOsd: the existing mapping only, and only RTSS's own (RtssMapping.Open); header and committed pages checked
+    // before every write). The slot is released when the overlay is
     // switched off and when MetricLens exits.
     public sealed class RtssOverlay : IDisposable
     {
@@ -73,12 +75,18 @@ namespace MetricLens.Viewer
                 string text = RtssText.Format(values, show);
                 if (_map == null)
                 {
-                    _map = RtssMapping.Open(MappingName);
+                    // Only RTSS's own shared memory: a program of the user could make one of that name first.
+                    string untrusted;
+                    _map = RtssMapping.Open(MappingName, out untrusted);
+                    if (untrusted != null) return "Off: " + untrusted;
                     if (_map == null) return "RivaTuner Statistics Server is not running (its shared memory is not there). Start RTSS; MetricLens writes to it once it is.";
                 }
-                string why;
-                try { why = RtssOsd.Update(_map, text); }
-                catch (Exception ex) { why = ex.Message; }
+                string why = _map.Uncommitted();
+                if (why == null)
+                {
+                    try { why = RtssOsd.Update(_map, text); }
+                    catch (Exception ex) { why = ex.Message; }
+                }
                 if (why != null)
                 {
                     // RTSS may have been closed and started again: open it afresh next time.
@@ -129,8 +137,9 @@ namespace MetricLens.Viewer
         {
             try
             {
-                var m = _map ?? RtssMapping.Open(MappingName);
-                if (m != null) { RtssOsd.Release(m); m.Dispose(); }
+                string untrusted;
+                var m = _map ?? RtssMapping.Open(MappingName, out untrusted);
+                if (m != null) { if (m.Uncommitted() == null) RtssOsd.Release(m); m.Dispose(); }
             }
             catch (Exception ex) { Log.Warn("RTSS overlay slot not released: " + ex.Message); }
             _map = null;
@@ -154,19 +163,128 @@ namespace MetricLens.Viewer
 
         RtssMapping(MemoryMappedFile f, MemoryMappedViewAccessor v) { _file = f; _view = v; }
 
-        // Null when RTSS is not running.
-        public static RtssMapping Open(string name)
+        // Null when RTSS is not running, or (with why) when the mapping is not RTSS's own: it is opened only while an
+        // RTSS.exe runs from a folder only administrators can change (WinAcl.WhoMayChange), or when Administrators or
+        // SYSTEM own the mapping (RTSS runs elevated); any other owner means a program of the user may have made it.
+        public static RtssMapping Open(string name, out string why)
         {
+            why = null;
             MemoryMappedFile f = null;
             try
             {
                 f = MemoryMappedFile.OpenExisting(name, MemoryMappedFileRights.ReadWrite);
+                why = Untrusted(f);
+                if (why != null) { f.Dispose(); return null; }
                 var v = f.CreateViewAccessor(0, 0, MemoryMappedFileAccess.ReadWrite);
                 return new RtssMapping(f, v);
             }
             catch (System.IO.FileNotFoundException) { f?.Dispose(); return null; }
             catch (Exception ex) { f?.Dispose(); Log.Warn("RTSS shared memory not opened: " + ex.Message); return null; }
         }
+
+        // Why the mapping may not be RTSS's, or null.
+        static string Untrusted(MemoryMappedFile f)
+        {
+            string rtss = RtssProcess(out string folderWhy);
+            if (rtss == null) return "the shared memory is there, but RTSS.exe is not running (another program may have made it).";
+            if (folderWhy == null) return null;
+            try
+            {
+                IntPtr owner, group, dacl, sacl, sd;
+                uint err = GetSecurityInfo(f.SafeMemoryMappedFileHandle, KernelObject, OwnerInfo, out owner, out group, out dacl, out sacl, out sd);
+                if (err != 0) return "the owner of RTSS's shared memory could not be read (Windows error " + err + ").";
+                try
+                {
+                    var sid = new System.Security.Principal.SecurityIdentifier(owner);
+                    if (WinAcl.Trusted(sid)) return null;
+                    return "RTSS's shared memory belongs to " + WinAcl.Name(sid) + " and " + rtss + " is in a folder others may change (" + folderWhy + "). Install RTSS in Program Files.";
+                }
+                finally { LocalFree(sd); }
+            }
+            catch (Exception ex) { return "RTSS's shared memory could not be checked (" + ex.Message + ")."; }
+        }
+
+        // WinAcl.WhoMayChange per RTSS folder, kept 10 minutes (it walks the whole folder).
+        static readonly Dictionary<string, Tuple<string, DateTime>> Folders = new Dictionary<string, Tuple<string, DateTime>>(StringComparer.OrdinalIgnoreCase);
+
+        // The path of a running RTSS.exe (one whose folder passes WhoMayChange first), or null; folderWhy: null when that
+        // folder passes, else why not.
+        static string RtssProcess(out string folderWhy)
+        {
+            folderWhy = "no RTSS.exe found";
+            string found = null;
+            foreach (var p in System.Diagnostics.Process.GetProcessesByName("RTSS"))
+            {
+                try
+                {
+                    string exe = p.MainModule?.FileName;
+                    if (string.IsNullOrEmpty(exe)) continue;
+                    string dir = System.IO.Path.GetDirectoryName(exe);
+                    string why;
+                    lock (Folders)
+                    {
+                        Tuple<string, DateTime> t;
+                        if (Folders.TryGetValue(dir, out t) && (DateTime.UtcNow - t.Item2).TotalMinutes < 10) why = t.Item1;
+                        else
+                        {
+                            try { why = WinAcl.WhoMayChange(dir); } catch (Exception ex) { why = "not checked: " + ex.Message; }
+                            Folders[dir] = Tuple.Create(why, DateTime.UtcNow);
+                        }
+                    }
+                    found = exe;
+                    folderWhy = why;
+                    if (why == null) return exe;
+                }
+                catch { }
+                finally { p.Dispose(); }
+            }
+            return found;
+        }
+
+        // Null when every page of the view is committed memory; otherwise why not. A mapping made with SEC_RESERVE has
+        // pages that are only reserved, and touching them would crash the viewer: checked before every write.
+        public string Uncommitted()
+        {
+            try
+            {
+                long start = (long)_view.SafeMemoryMappedViewHandle.DangerousGetHandle() + _view.PointerOffset;
+                long end = start + _view.Capacity;
+                long at = start;
+                int size = Marshal.SizeOf<MemoryInfo>();
+                while (at < end)
+                {
+                    MemoryInfo mi;
+                    if (VirtualQuery((IntPtr)at, out mi, (IntPtr)size) == IntPtr.Zero) return "RTSS's shared memory could not be checked";
+                    if (mi.State != MemCommit) return "RTSS's shared memory is not all usable (reserved pages)";
+                    long next = (long)mi.BaseAddress + (long)mi.RegionSize;
+                    if (next <= at) return "RTSS's shared memory could not be checked";
+                    at = next;
+                }
+                return null;
+            }
+            catch (Exception ex) { return "RTSS's shared memory could not be checked (" + ex.Message + ")"; }
+        }
+
+        const uint MemCommit = 0x1000, OwnerInfo = 1;
+        const int KernelObject = 6;
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct MemoryInfo
+        {
+            public IntPtr BaseAddress, AllocationBase;
+            public uint AllocationProtect;
+            public UIntPtr RegionSize;
+            public uint State, Protect, Type;
+        }
+
+        [DllImport("kernel32.dll")]
+        static extern IntPtr VirtualQuery(IntPtr address, out MemoryInfo info, IntPtr length);
+
+        [DllImport("advapi32.dll")]
+        static extern uint GetSecurityInfo(SafeHandle h, int type, uint info, out IntPtr owner, out IntPtr group, out IntPtr dacl, out IntPtr sacl, out IntPtr sd);
+
+        [DllImport("kernel32.dll")]
+        static extern IntPtr LocalFree(IntPtr p);
 
         public long Capacity { get { return _view.Capacity; } }
         public uint ReadUInt32(long offset) { return _view.ReadUInt32(offset); }
