@@ -29,8 +29,9 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
+      # Detailed, so the timing tests' PERF lines (loading a day of 150 sensors, drawing lines) show in the log.
       - name: Test
-        run: dotnet test tests/MetricLens.Tests -c Release
+        run: dotnet test tests/MetricLens.Tests -c Release --logger "console;verbosity=detailed"
 
       # Pictures of the viewer's pages with demo data (MetricLens.exe --ui-shots), printed into the log as base64 so
       # they can be looked at without downloading the artifact. Never fails the build.
@@ -46,6 +47,9 @@ jobs:
           $p = Start-Process $exe.FullName -ArgumentList '--ui-shots', $out -PassThru
           if (-not $p.WaitForExit(120000)) { $p.Kill(); Write-Output 'UI pictures: timed out' }
           if (Test-Path "$out/error.txt") { Get-Content "$out/error.txt" }
+          # How long the window and each page's first visit took (MainWindow logs "Timing:" lines into viewer.log).
+          $log = Join-Path $env:APPDATA 'MetricLens\viewer.log'
+          if (Test-Path $log) { Get-Content $log | Select-String -SimpleMatch 'Timing:' | ForEach-Object { Write-Output "VIEWER $($_.Line)" } }
           foreach ($f in Get-ChildItem $out -Filter *.png | Sort-Object Name) {
             $b64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes($f.FullName))
             Write-Output "UISHOT-BEGIN $($f.Name) $($b64.Length)"
