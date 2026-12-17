@@ -8,6 +8,9 @@ namespace MetricLens.Viewer
     // Installs and controls the collector as the Windows service "MetricLens" with sc.exe. The viewer runs as administrator.
     public static class ServiceControl
     {
+        // The service states State() returns, as keys of their translations (shown through Loc.Of).
+        internal static readonly string[] StateNames = { Loc.K("not installed"), Loc.K("running"), Loc.K("stopped"), Loc.K("starting"), Loc.K("stopping"), Loc.K("unknown") };
+
         public const string Name = "MetricLens";
         const string LegacyName = "BenchLens";
 
@@ -32,7 +35,7 @@ namespace MetricLens.Viewer
         public static string FolderProblem()
         {
             try { return WinAcl.WhoMayChange(AppContext.BaseDirectory); }
-            catch (Exception ex) { return "the permissions of the program folder could not be checked (" + ex.Message + ")"; }
+            catch (Exception ex) { return Loc.F("the permissions of the program folder could not be checked ({0})", ex.Message); }
         }
 
         public static string SafePlace { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "MetricLens"); } }
@@ -40,14 +43,12 @@ namespace MetricLens.Viewer
         // The text for the user when FolderProblem is not null.
         public static string FolderAdvice(string problem)
         {
-            return "The collector service runs with full system rights, so it is only installed from a folder that only administrators can change. " +
-                   AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar) + " is not (" + problem + "). Copy the MetricLens folder to " + SafePlace +
-                   " and start MetricLens from there.";
+            return Loc.F("The collector service runs with full system rights, so it is only installed from a folder that only administrators can change. {0} is not ({1}). Copy the MetricLens folder to {2} and start MetricLens from there.", AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar), problem, SafePlace);
         }
 
         public static string Install()
         {
-            if (!File.Exists(CollectorExe)) return "MetricLens.Collector.exe is missing next to MetricLens.exe.";
+            if (!File.Exists(CollectorExe)) return Loc.T("MetricLens.Collector.exe is missing next to MetricLens.exe.");
             string problem = FolderProblem();
             if (problem != null) { Log.Warn("Service not installed: " + problem); return "Not installed: " + FolderAdvice(problem); }
             string o;
@@ -59,7 +60,7 @@ namespace MetricLens.Viewer
                 Log.Info("Removed the old BenchLens collector service.");
             }
             int code = Run("create " + Name + " binPath= \"\\\"" + CollectorExe + "\\\"\" start= auto DisplayName= \"MetricLens metrics collector\"", out o);
-            if (code != 0) return "Not installed: " + o.Trim();
+            if (code != 0) return Loc.F("Not installed: {0}", o.Trim());
             Run("description " + Name + " \"Records hardware sensors from every start of Windows for the MetricLens viewer.\"", out o);
             // Restart after a crash: 5 s, 5 s, then 1 min; the failure count resets after a day.
             Run("failure " + Name + " reset= 86400 actions= restart/5000/restart/5000/restart/60000", out o);
@@ -90,7 +91,7 @@ namespace MetricLens.Viewer
             string path = ProgramPath();
             if (path.Length > 0 && string.Equals(Path.GetFullPath(path), Path.GetFullPath(CollectorExe), StringComparison.OrdinalIgnoreCase)) return Start();
             string problem = FolderProblem();
-            if (problem != null) return "Not installed: " + FolderAdvice(problem);
+            if (problem != null) return Loc.F("Not installed: {0}", FolderAdvice(problem));
             Log.Info("The collector service ran " + (path.Length > 0 ? path : "another program") + "; installing it again from " + CollectorExe + ".");
             string o;
             Run("stop " + Name, out o);
@@ -105,21 +106,21 @@ namespace MetricLens.Viewer
             string o;
             Run("stop " + Name, out o);
             int code = Run("delete " + Name, out o);
-            return code == 0 ? "The collector service was removed. Recordings stay in " + Paths.Root + "." : "Not removed: " + o.Trim();
+            return code == 0 ? Loc.F("The collector service was removed. Recordings stay in {0}.", Paths.Root) : Loc.F("Not removed: {0}", o.Trim());
         }
 
         public static string Start()
         {
             string o;
             int code = Run("start " + Name, out o);
-            return code == 0 || code == 1056 ? "The collector is starting." : "Not started: " + o.Trim();
+            return code == 0 || code == 1056 ? Loc.T("The collector is starting.") : Loc.F("Not started: {0}", o.Trim());
         }
 
         public static string Stop()
         {
             string o;
             int code = Run("stop " + Name, out o);
-            return code == 0 || code == 1062 ? "The collector is stopping; its files are closed properly." : "Not stopped: " + o.Trim();
+            return code == 0 || code == 1062 ? Loc.T("The collector is stopping; its files are closed properly.") : Loc.F("Not stopped: {0}", o.Trim());
         }
 
         static int Run(string args, out string output)
@@ -144,7 +145,7 @@ namespace MetricLens.Viewer
                     if (!p.WaitForExit(15000))
                     {
                         try { p.Kill(true); } catch { }
-                        output = "sc.exe did not finish within 15 seconds.";
+                        output = Loc.T("sc.exe did not finish within 15 seconds.");
                         return -1;
                     }
                     p.WaitForExit();

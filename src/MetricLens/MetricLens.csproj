@@ -20,6 +20,13 @@
     <Resource Include="..\..\assets\logo-256.png" Link="Assets\logo-256.png" />
   </ItemGroup>
   <ItemGroup>
+    <!-- App.xaml again as text: the light theme parses its styles with the colours swapped (Theme.cs). -->
+    <EmbeddedResource Include="App.xaml" LogicalName="MetricLens.Viewer.AppStyles.xaml" />
+    <!-- Languages (Languages.cs); template.json lists every text for translators and is written by the tests. -->
+    <EmbeddedResource Include="lang\*.json" Exclude="lang\template.json" LogicalName="MetricLens.Viewer.lang.%(Filename).json" />
+    <None Include="lang\template.json" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="../MetricLens.Core/MetricLens.Core.csproj" />
   </ItemGroup>
 </Project>

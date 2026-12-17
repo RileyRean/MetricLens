@@ -26,7 +26,10 @@ namespace MetricLens.Data
         public readonly List<float> Values = new List<float>();
     }
 
-    public enum MarkerKind { Note, Start, End }
+    // Start/End: a benchmark began or ended. Whea: a WHEA-Logger hardware error the collector saw in the System log
+    // ("whea: 19 Corrected hardware error ..."). Alert: an alert rule fired ("alert: CPU above 95 °C for 10 s").
+    // Note: anything else (a marker the user added). The kind is decided by the text prefix only, so old files keep loading.
+    public enum MarkerKind { Note, Start, End, Whea, Alert }
 
     // An event in a recording: a benchmark started or ended, or a marker the user added.
     public sealed class Marker
@@ -41,6 +44,8 @@ namespace MetricLens.Data
             string t = (text ?? "").TrimStart();
             if (t.StartsWith("start:", StringComparison.OrdinalIgnoreCase)) return MarkerKind.Start;
             if (t.StartsWith("end:", StringComparison.OrdinalIgnoreCase)) return MarkerKind.End;
+            if (t.StartsWith("whea:", StringComparison.OrdinalIgnoreCase)) return MarkerKind.Whea;
+            if (t.StartsWith("alert:", StringComparison.OrdinalIgnoreCase)) return MarkerKind.Alert;
             return MarkerKind.Note;
         }
     }

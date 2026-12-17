@@ -24,12 +24,14 @@ namespace MetricLens.Viewer
     {
         public readonly Workspace Workspace = new Workspace();
         public readonly Updater Updater;
-        readonly Button _update = new Button { Visibility = Visibility.Collapsed, Margin = new Thickness(0, 0, 8, 0), ToolTip = "A newer MetricLens is available." };
+        readonly Button _update = new Button { Visibility = Visibility.Collapsed, Margin = new Thickness(0, 0, 8, 0), ToolTip = Loc.T("A newer MetricLens is available.") };
         readonly ChartsPanel _charts;
         readonly ReadoutPanel _readout;
         readonly HomePage _home;
         readonly RecordingsPage _recordings;
         readonly SensorsPage _sensors;
+        readonly StressPage _stress;
+        readonly HistoryPage _history;
         readonly Border _settingsHost = new Border();
         SettingsPage _settings;
         readonly FrameworkElement _compare;
@@ -46,17 +48,17 @@ namespace MetricLens.Viewer
         string _page = "";
 
         // Menu: group heading, then its items. The Collector and App items are sections of the settings page.
-        static readonly string[][] Menu =
+        internal static readonly string[][] Menu =
         {
-            new[] { "Analyze", "Home", "Compare", "Recordings", "Sensors" },
-            new[] { "Collector", "Collector", "Measuring", "Recorded sensors", "Benchmarks", "Storage" },
-            new[] { "App", "Startup", "Updates" }
+            new[] { Loc.K("Analyze"), Loc.K("Home"), Loc.K("Compare"), Loc.K("Recordings"), Loc.K("History"), Loc.K("Sensors"), Loc.K("Stress test") },
+            new[] { Loc.K("Collector"), Loc.K("Collector"), Loc.K("Measuring"), Loc.K("Recorded sensors"), Loc.K("Benchmarks"), Loc.K("Alerts"), Loc.K("Storage") },
+            new[] { Loc.K("App"), Loc.K("Analysis"), Loc.K("Custom sensors"), Loc.K("Overlay"), Loc.K("Appearance"), Loc.K("Startup"), Loc.K("Updates") }
         };
 
         public MainWindow()
         {
             var built = Stopwatch.StartNew();
-            Title = "MetricLens";
+            Title = Loc.T("MetricLens");
             Background = new SolidColorBrush(Backdrop.BaseColor);
             Width = Math.Max(1180, Workspace.S.Width);
             Height = Math.Max(700, Workspace.S.Height);
@@ -72,21 +74,29 @@ namespace MetricLens.Viewer
             _home = new HomePage(this);
             _recordings = new RecordingsPage(Workspace, () => ShowPage("Compare"));
             _sensors = new SensorsPage(Workspace);
+            _stress = new StressPage(Workspace);
+            // The RTSS overlay (Settings, Overlay) runs while MetricLens runs; it releases its slot when MetricLens closes.
+            RtssOverlay.Current = new RtssOverlay(Workspace.S);
+            Closed += (s, a) => { if (RtssOverlay.Current != null) { RtssOverlay.Current.Dispose(); RtssOverlay.Current = null; } };
 
+            _history = new HistoryPage(this);
+            // The last comparison is remembered for "Reopen last comparison" (Home, empty Compare page).
+            LastCompare.Attach(Workspace);
+            _charts.ReopenLast = () => Workspace.Say(LastCompare.Reopen(Workspace));
             // ---------- Compare page: toolbar, run results, graphs | values ----------
-            var open = Ui.Tool(Ui.GlyphOpen, "Open", "Open log files (Ctrl+O): MetricLens, RogControl, HWiNFO or CSV. You can also drop files on the window.");
-            var live = Ui.Tool(Ui.GlyphLive, "Live", "Follow what the collector records right now.");
-            var stacked = new RadioButton { Content = "Side by side", ToolTip = "One graph per run, one above the other, on the same scales." };
-            var overlay = new RadioButton { Content = "Overlay", ToolTip = "All runs in one graph; runs differ by line style." };
+            var open = Ui.Tool(Ui.GlyphOpen, Loc.T("Open"), Loc.T("Open log files (Ctrl+O): MetricLens, RogControl, HWiNFO or CSV. You can also drop files on the window."));
+            var live = Ui.Tool(Ui.GlyphLive, Loc.T("Live"), Loc.T("Follow what the collector records right now."));
+            var stacked = new RadioButton { Content = Loc.T("Side by side"), ToolTip = Loc.T("One graph per run, one above the other, on the same scales.") };
+            var overlay = new RadioButton { Content = Loc.T("Overlay"), ToolTip = Loc.T("All runs in one graph; runs differ by line style.") };
             stacked.IsChecked = Workspace.S.Stacked;
             overlay.IsChecked = !Workspace.S.Stacked;
             stacked.Checked += (s, a) => { Workspace.S.Stacked = true; Workspace.S.Save(); Workspace.FireRebuild(); };
             overlay.Checked += (s, a) => { Workspace.S.Stacked = false; Workspace.S.Save(); Workspace.FireRebuild(); };
-            var fit = Ui.Tool(Ui.GlyphFit, "All", "Show every run from start to end (or double-click a graph).");
-            var zoomOut = Ui.Tool(Ui.GlyphZoomOut, null, "Zoom out (or turn the mouse wheel down over a graph).");
-            var marker = Ui.Tool(Ui.GlyphMarker, "Marker", "Write a note into the recording now, for example 'side panel off'.");
-            _capture = Ui.Tool(Ui.GlyphRecord, "Capture", "Save a capture now, until you stop it: for a test no benchmark rule catches.");
-            var image = Ui.Tool(Ui.GlyphImage, "Save image", "Save the graphs as a PNG picture.");
+            var fit = Ui.Tool(Ui.GlyphFit, Loc.T("All"), Loc.T("Show every run from start to end (or double-click a graph)."));
+            var zoomOut = Ui.Tool(Ui.GlyphZoomOut, null, Loc.T("Zoom out (or turn the mouse wheel down over a graph)."));
+            var marker = Ui.Tool(Ui.GlyphMarker, Loc.T("Marker"), Loc.T("Write a note into the recording now, for example 'side panel off'."));
+            _capture = Ui.Tool(Ui.GlyphRecord, Loc.T("Capture"), Loc.T("Save a capture now, until you stop it: for a test no benchmark rule catches."));
+            var image = Ui.Tool(Ui.GlyphImage, Loc.T("Save image"), Loc.T("Save the graphs as a PNG picture."));
             open.Click += (s, a) => OpenDialog();
             live.Click += (s, a) => Workspace.OpenLive();
             fit.Click += (s, a) => Workspace.Fit();
@@ -94,26 +104,53 @@ namespace MetricLens.Viewer
             marker.Click += (s, a) => AddMarker();
             _capture.Click += (s, a) => ToggleCapture();
             image.Click += (s, a) => SaveImage();
-            var tools = new StackPanel { Orientation = Orientation.Horizontal };
+            var extras = Extras = new CompareExtras(this);
+            var tools = new WrapPanel { Orientation = Orientation.Horizontal };
             tools.Children.Add(open);
             tools.Children.Add(live);
+            tools.Children.Add(extras.Combine);
             tools.Children.Add(Ui.Divider());
             tools.Children.Add(Ui.Segmented("layout", stacked, overlay));
             tools.Children.Add(new Border { Width = 8 });
             tools.Children.Add(fit);
             tools.Children.Add(zoomOut);
+            tools.Children.Add(extras.Play);
+            tools.Children.Add(extras.Speed);
             tools.Children.Add(Ui.Divider());
             tools.Children.Add(marker);
             tools.Children.Add(_capture);
             var toolbar = new DockPanel { Margin = new Thickness(12, 6, 12, 6) };
-            DockPanel.SetDock(image, Dock.Right);
-            toolbar.Children.Add(image);
+            // Export group: Report, Copy (a menu: the graphs as a picture, the results and the range table as text, Markdown or
+            // CSV), then Save image.
+            var copy = Ui.Tool(Ui.GlyphCopy, Loc.T("Copy"), Loc.T("Copy the graphs as a picture, or the results and the range table as text, Markdown or CSV."));
+            var exportGroup = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Top };
+            exportGroup.Children.Add(extras.Report);
+            exportGroup.Children.Add(copy);
+            exportGroup.Children.Add(image);
+            DockPanel.SetDock(exportGroup, Dock.Right);
+            toolbar.Children.Add(exportGroup);
             toolbar.Children.Add(tools);
             var toolbarBox = new Border { Child = toolbar, Background = Ui.Br("#B3141416"), BorderBrush = Ui.Br("#2E2F36"), BorderThickness = new Thickness(0, 0, 0, 1) };
 
             // The runs' results on top, then the graphs; both scroll, so the graphs get the whole height once scrolled to.
             var runsBar = new RunsBar(Workspace);
-            var chartsCol = new ScrollViewer { Content = Ui.Stack(runsBar, _charts), VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+            copy.Click += (s, a) =>
+            {
+                if (Workspace.Runs.Count == 0) { Workspace.Say(Loc.T("Open a recording first.")); return; }
+                var m = new ContextMenu { PlacementTarget = copy, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+                Action<string, Action> add = (text, act) => { var it = new MenuItem { Header = text }; it.Click += (o, e) => act(); m.Items.Add(it); };
+                add(Loc.T("Copy the graphs as a picture"), () => { try { Workspace.Say(_charts.CopyImage()); } catch (Exception ex) { Workspace.Say(Loc.F("Not copied: {0}", ex.Message)); } });
+                m.Items.Add(new Separator());
+                add(Loc.T("Copy results as text"), () => Export.Copy(Workspace, runsBar.ResultsTable(), false));
+                add(Loc.T("Copy results as Markdown"), () => Export.Copy(Workspace, runsBar.ResultsTable(), true));
+                add(Loc.T("Save results as CSV…"), () => Export.SaveCsv(Workspace, runsBar.ResultsTable(), "MetricLens results"));
+                m.Items.Add(new Separator());
+                add(Loc.T("Copy the range table as text"), () => Export.Copy(Workspace, _readout.RangeTable(), false));
+                add(Loc.T("Copy the range table as Markdown"), () => Export.Copy(Workspace, _readout.RangeTable(), true));
+                add(Loc.T("Save the range table as CSV…"), () => Export.SaveCsv(Workspace, _readout.RangeTable(), "MetricLens range"));
+                m.IsOpen = true;
+            };
+            var chartsCol = new ScrollViewer { Content = Ui.Stack(runsBar, new FramesPanel(Workspace), _charts), VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
             var grid = new Grid();
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 420 });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(370), MinWidth = 260 });
@@ -121,7 +158,7 @@ namespace MetricLens.Viewer
             Grid.SetColumn(readScroll, 1);
             grid.Children.Add(chartsCol);
             grid.Children.Add(readScroll);
-            var splitter = new GridSplitter { Width = 5, HorizontalAlignment = HorizontalAlignment.Left, Background = Brushes.Transparent, ResizeBehavior = GridResizeBehavior.PreviousAndCurrent, ToolTip = "Drag to resize" };
+            var splitter = new GridSplitter { Width = 5, HorizontalAlignment = HorizontalAlignment.Left, Background = Brushes.Transparent, ResizeBehavior = GridResizeBehavior.PreviousAndCurrent, ToolTip = Loc.T("Drag to resize") };
             Grid.SetColumn(splitter, 1);
             grid.Children.Add(splitter);
             var compare = new DockPanel();
@@ -132,12 +169,12 @@ namespace MetricLens.Viewer
 
             // ---------- pages ----------
             var pages = new Grid();
-            foreach (var p in new FrameworkElement[] { _home, _compare, _recordings, _sensors, _settingsHost }) pages.Children.Add(p);
+            foreach (var p in new FrameworkElement[] { _home, _compare, _recordings, _history, _sensors, _stress, _settingsHost }) pages.Children.Add(p);
 
             // ---------- status bar ----------
             var hint = new TextBlock
             {
-                Text = "Wheel: zoom   ·   Drag: zoom to a range   ·   Right-drag: move   ·   Click: pin the cursor   ·   Double-click: everything",
+                Text = Loc.T("Wheel: zoom   ·   Drag: zoom to a range   ·   Right-drag: move   ·   Click: pin the cursor   ·   Double-click: everything"),
                 Foreground = Ui.Muted, FontSize = 11, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 14, 0)
             };
             var statusDock = new DockPanel();
@@ -166,11 +203,11 @@ namespace MetricLens.Viewer
             var pill = new Border
             {
                 Child = pillContent, Background = Ui.Br("#1F2129"), CornerRadius = new CornerRadius(11), Padding = new Thickness(10, 3, 12, 3),
-                Margin = new Thickness(0, 0, 10, 0), Cursor = Cursors.Hand, ToolTip = "The collector records in the background from every start of Windows. Click for its settings."
+                Margin = new Thickness(0, 0, 10, 0), Cursor = Cursors.Hand, ToolTip = Loc.T("The collector records in the background from every start of Windows. Click for its settings.")
             };
             pill.MouseLeftButtonUp += (s, a) => ShowSettings("Collector");
             _update.Click += (s, a) => InstallUpdate();
-            var gear = new Button { Content = Ui.GlyphSettings, ToolTip = "Settings", Style = (Style)Application.Current.FindResource("CaptionBtn"), FontSize = 14 };
+            var gear = new Button { Content = Ui.GlyphSettings, ToolTip = Loc.T("Settings"), Style = (Style)Application.Current.FindResource("CaptionBtn"), FontSize = 14 };
             gear.Click += (s, a) => ShowSettings("Collector");
             var frame = Chrome.Frame(this, "MetricLens", new UIElement[] { pill, _update, gear }, true, main, Ui.Br("#B30E0E10"));
             var root = new Grid();
@@ -179,12 +216,13 @@ namespace MetricLens.Viewer
             Content = root;
 
             Workspace.Message += m => _message.Text = m;
-            _message.Text = "Open a result on Home, or pick recordings on the Recordings page. Point at a graph to compare the runs at that moment.";
+            _message.Text = Loc.T("Open a result on Home, or pick recordings on the Recordings page. Point at a graph to compare the runs at that moment.");
             Drop += OnDrop;
             PreviewKeyDown += (s, a) =>
             {
                 if (a.Key == Key.Escape && Workspace.Pinned) { Workspace.Unpin(); a.Handled = true; }
                 else if (a.Key == Key.O && Keyboard.Modifiers == ModifierKeys.Control) { a.Handled = true; OpenDialog(); }
+                else OnShortcut(a);
             };
             Updater.Changed += ShowUpdate;
             string failed = Updater.LastFailure();
@@ -226,7 +264,7 @@ namespace MetricLens.Viewer
             };
             Closing += (s, a) =>
             {
-                if (!App.Quitting && Workspace.S.CloseToTray && App.HasTray)
+                if (!App.Quitting && !App.Rebuilding && Workspace.S.CloseToTray && App.HasTray)
                 {
                     a.Cancel = true;
                     HideToTray();
@@ -239,7 +277,7 @@ namespace MetricLens.Viewer
                     closeWhenIdle = true;
                     // Quit from the tray while hidden: the window shows why MetricLens is still there.
                     if (!IsVisible) ShowFromTray();
-                    Workspace.Say("MetricLens closes once it has finished " + Workspace.Busy + ". Please wait.");
+                    Workspace.Say(Loc.F("MetricLens closes once it has finished {0}. Please wait.", Workspace.Busy));
                     return;
                 }
                 Workspace.S.Maximized = (WindowState == WindowState.Minimized ? _restoreState : WindowState) == WindowState.Maximized;
@@ -256,6 +294,20 @@ namespace MetricLens.Viewer
         }
 
         WindowState _restoreState = WindowState.Normal;
+
+        // The page shown (a menu item's name).
+        internal string CurrentPage { get { return _page; } }
+
+        // Before App.Rebuild closes this window for a new look: its timers stop (the new window has its own).
+        internal void Retire()
+        {
+            _timer.Stop();
+            Updater.Stop();
+            if (Extras != null && Extras.Replay.Playing) Extras.Replay.Stop();
+        }
+
+        // Compare's combine, replay and report tools.
+        internal CompareExtras Extras { get; private set; }
 
         void HideToTray()
         {
@@ -286,13 +338,13 @@ namespace MetricLens.Viewer
             {
                 list.Children.Add(new TextBlock
                 {
-                    Text = group[0].ToUpperInvariant(), FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = Ui.Muted,
+                    Text = Loc.Of(group[0]).ToUpper(System.Globalization.CultureInfo.CurrentCulture), FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = Ui.Muted,
                     Margin = new Thickness(12, list.Children.Count == 0 ? 4 : 14, 0, 4)
                 });
                 for (int i = 1; i < group.Length; i++)
                 {
                     string name = group[i];
-                    var rb = new RadioButton { Content = name, GroupName = "nav", Style = style };
+                    var rb = new RadioButton { Content = Loc.Of(name), GroupName = "nav", Style = style };
                     rb.Click += (s, a) => ShowPage(name);
                     _nav[name] = rb;
                     list.Children.Add(rb);
@@ -322,6 +374,8 @@ namespace MetricLens.Viewer
                 _compare.Visibility = name == "Compare" ? Visibility.Visible : Visibility.Collapsed;
                 _recordings.Visibility = name == "Recordings" ? Visibility.Visible : Visibility.Collapsed;
                 _sensors.Visibility = name == "Sensors" ? Visibility.Visible : Visibility.Collapsed;
+                _stress.Visibility = name == "Stress test" ? Visibility.Visible : Visibility.Collapsed;
+                _history.Visibility = name == "History" ? Visibility.Visible : Visibility.Collapsed;
                 _settingsHost.Visibility = settings ? Visibility.Visible : Visibility.Collapsed;
                 if (settings)
                 {
@@ -376,7 +430,7 @@ namespace MetricLens.Viewer
             var u = Updater.Latest;
             bool newer = u != null && u.Newer && u.AssetUrl.Length > 0;
             _update.Visibility = newer ? Visibility.Visible : Visibility.Collapsed;
-            if (newer) _update.Content = "Update to " + u.Tag;
+            if (newer) _update.Content = Loc.F("Update to {0}", u.Tag);
             if (newer) _update.Foreground = Ui.Good;
         }
 
@@ -386,16 +440,15 @@ namespace MetricLens.Viewer
         {
             var u = Updater.Latest;
             if (u == null || !u.Newer) return;
-            if (Workspace.Busy != null) { Workspace.Say("Update after MetricLens has finished " + Workspace.Busy + "."); return; }
+            if (Workspace.Busy != null) { Workspace.Say(Loc.F("Update after MetricLens has finished {0}.", Workspace.Busy)); return; }
             string notes = (u.Notes ?? "").Trim();
             if (notes.Length > 700) notes = notes.Substring(0, 700) + "…";
             var r = MessageBox.Show(this,
-                "Install MetricLens " + u.Tag + " (installed: " + Updater.CurrentText + ")?\n\n" +
-                "MetricLens closes and the collector stops for a few seconds (its session file is closed properly and a new one starts). Both start again with the new version. The current version is kept in " + Updater.Backup + ".\n\n" +
-                (notes.Length > 0 ? "What changed:\n" + notes : ""),
-                "Update MetricLens", MessageBoxButton.YesNo, MessageBoxImage.Question);
+                Loc.F("Install MetricLens {0} (installed: {1})?\n\nMetricLens closes and the collector stops for a few seconds (its session file is closed properly and a new one starts). Both start again with the new version. The current version is kept in {2}.\n\n", u.Tag, Updater.CurrentText, Updater.Backup) +
+                (notes.Length > 0 ? Loc.F("What changed:\n{0}", notes) : ""),
+                Loc.T("Update MetricLens"), MessageBoxButton.YesNo, MessageBoxImage.Question);
             if (r != MessageBoxResult.Yes) return;
-            Workspace.Say("Downloading the update…");
+            Workspace.Say(Loc.T("Downloading the update…"));
             // Checked again right before MetricLens closes for the update: a move may have started during the download.
             Updater.Busy = () => Workspace.Busy;
             if (await Updater.InstallAsync()) App.QuitNow();
@@ -404,7 +457,7 @@ namespace MetricLens.Viewer
 
         void OpenDialog()
         {
-            var dlg = new OpenFileDialog { Filter = "Logs (*.csv;*.txt)|*.csv;*.txt|All files|*.*", Multiselect = true };
+            var dlg = new OpenFileDialog { Filter = Loc.T("Logs (*.csv;*.txt)|*.csv;*.txt|All files|*.*"), Multiselect = true };
             if (dlg.ShowDialog(this) == true) foreach (var f in dlg.FileNames) Workspace.OpenFile(f);
         }
 
@@ -424,7 +477,7 @@ namespace MetricLens.Viewer
             bool alive = _state != null && _state.IsAlive();
             if (!alive)
             {
-                _collectorText.Text = "Collector not running";
+                _collectorText.Text = Loc.T("Collector not running");
                 _collectorText.Foreground = Ui.Warn;
                 _collectorDot.Fill = Ui.Warn;
                 _capture.IsEnabled = false;
@@ -432,14 +485,39 @@ namespace MetricLens.Viewer
             }
             bool capturing = _state.CaptureName.Length > 0;
             _collectorText.Text = capturing
-                ? "Capturing " + _state.CaptureName
-                : "Recording " + _state.Columns + " sensors every " + (_state.IntervalMs / 1000.0).ToString("0.##") + " s";
+                ? Loc.F("Capturing {0}", _state.CaptureName)
+                : Loc.F("Recording {0} sensors every {1} s", _state.Columns, (_state.IntervalMs / 1000.0).ToString("0.##"));
+            if (capturing && !string.IsNullOrEmpty(_state.Frames)) _collectorText.Text += "  ·  " + _state.Frames;
             if (_state.Message.Length > 0) _collectorText.Text += "  ·  " + _state.Message;
             _collectorText.ToolTip = _state.Message.Length > 0 ? _state.Message : null;
             _collectorText.Foreground = _state.Message.Length > 0 ? Ui.Warn : Ui.Text;
             _collectorDot.Fill = _state.Message.Length > 0 || capturing ? Ui.Warn : Ui.Good;
             _capture.IsEnabled = true;
-            Ui.SetTool(_capture, capturing ? Ui.GlyphStop : Ui.GlyphRecord, capturing ? "Stop capture" : "Capture");
+            Ui.SetTool(_capture, capturing ? Ui.GlyphStop : Ui.GlyphRecord, capturing ? Loc.T("Stop capture") : Loc.T("Capture"));
+        }
+
+        // Keyboard shortcuts (Views/Shortcuts.cs): pages, capture, marker, search, the list. Keys without Ctrl are left to
+        // text boxes and lists while one has the focus.
+        void OnShortcut(KeyEventArgs a)
+        {
+            var mods = Keyboard.Modifiers;
+            var key = a.Key == Key.System ? a.SystemKey : a.Key;
+            if (mods == ModifierKeys.Control)
+            {
+                string page = Shortcuts.PageFor(key);
+                if (page != null) { a.Handled = true; ShowPage(page); return; }
+                if (key == Key.M) { a.Handled = true; AddMarker(); return; }
+                if (key == Key.F)
+                {
+                    if (_page == "Recordings") { a.Handled = true; _recordings.FocusSearch(); }
+                    else if (_page == "Settings" && _settings != null) { a.Handled = true; _settings.FocusSearch(); }
+                    return;
+                }
+            }
+            if (mods != ModifierKeys.None) return;
+            if (key == Key.F1) { a.Handled = true; Shortcuts.ShowHelp(this); }
+            else if (key == Key.F9) { a.Handled = true; if (_capture.IsEnabled) ToggleCapture(); else Workspace.Say(Loc.T("The collector is not running: nothing can be captured.")); }
+            else if (key == Key.M && !Shortcuts.Typing()) { a.Handled = true; AddMarker(); }
         }
 
         void ToggleCapture()
@@ -449,35 +527,56 @@ namespace MetricLens.Viewer
                 if (_state != null && _state.CaptureName.Length > 0)
                 {
                     CollectorCommand.Send(CollectorCommand.CaptureStop, "");
-                    Workspace.Say("Asked the collector to finish the capture of " + _state.CaptureName + ".");
+                    Workspace.Say(Loc.F("Asked the collector to finish the capture of {0}.", _state.CaptureName));
                 }
                 else
                 {
-                    string name = InputDialog.Ask(this, "Start capture", "Name of this test (for the file name and the start marker):", "Manual test");
+                    string name = InputDialog.Ask(this, Loc.T("Start capture"), Loc.T("Name of this test (for the file name and the start marker):"), Loc.T("Manual test"));
                     if (name == null) return;
-                    CollectorCommand.Send(CollectorCommand.CaptureStart, name);
-                    Workspace.Say("Asked the collector to capture '" + name + "', with the last " + CollectorSettings.Load().PreRollSeconds + " s before now.");
+                    string process = AskFramesProcess();
+                    if (process == null) return;
+                    CollectorCommand.Send(CollectorCommand.CaptureStart, name, process);
+                    Workspace.Say(Loc.F("Asked the collector to capture '{0}', with the last {1} s before now.", name, CollectorSettings.Load().PreRollSeconds));
                 }
             }
-            catch (Exception ex) { Workspace.Say("The collector could not be asked: " + ex.Message); }
+            catch (Exception ex) { Workspace.Say(Loc.F("The collector could not be asked: {0}", ex.Message)); }
+        }
+
+        // With frame times on and PresentMon downloaded: the game whose frames to record ("" for none, null: cancelled).
+        string AskFramesProcess()
+        {
+            try
+            {
+                if (!CollectorSettings.Load().RecordFrames || !Directory.Exists(MetricLens.Tools.PinnedTool.PresentMon.Dir)) return "";
+            }
+            catch { return ""; }
+            while (true)
+            {
+                string p = InputDialog.Ask(this, Loc.T("Frame times"), Loc.T("Program whose frame times to record, for example game.exe (leave empty for none):"), "");
+                if (p == null) return null;
+                if (p.Length == 0) return "";
+                string safe = FrameCapture.SafeProcessName(p);
+                if (safe != null) return safe;
+                MessageBox.Show(this, Loc.T("Enter only the program's file name, like game.exe (no folder, no * or quotes)."), Loc.T("Frame times"), MessageBoxButton.OK, MessageBoxImage.Information);
+            }
         }
 
         void AddMarker()
         {
-            if (_state == null || !_state.IsAlive()) { Workspace.Say("Markers go into the collector's recording, and it is not running."); return; }
-            string text = InputDialog.Ask(this, "Add marker", "Text of the marker (shown on the graphs at this moment):", "");
+            if (_state == null || !_state.IsAlive()) { Workspace.Say(Loc.T("Markers go into the collector's recording, and it is not running.")); return; }
+            string text = InputDialog.Ask(this, Loc.T("Add marker"), Loc.T("Text of the marker (shown on the graphs at this moment):"), "");
             if (text == null) return;
-            try { CollectorCommand.Send(CollectorCommand.Marker, text); Workspace.Say("Marker sent: " + text); }
-            catch (Exception ex) { Workspace.Say("The collector could not be asked: " + ex.Message); }
+            try { CollectorCommand.Send(CollectorCommand.Marker, text); Workspace.Say(Loc.F("Marker sent: {0}", text)); }
+            catch (Exception ex) { Workspace.Say(Loc.F("The collector could not be asked: {0}", ex.Message)); }
         }
 
         void SaveImage()
         {
-            if (Workspace.Runs.Count == 0) { Workspace.Say("Open a recording first."); return; }
-            var dlg = new SaveFileDialog { Filter = "PNG picture (*.png)|*.png", FileName = "MetricLens " + DateTime.Now.ToString("yyyy-MM-dd HH-mm") + ".png" };
+            if (Workspace.Runs.Count == 0) { Workspace.Say(Loc.T("Open a recording first.")); return; }
+            var dlg = new SaveFileDialog { Filter = Loc.T("PNG picture (*.png)|*.png"), FileName = "MetricLens " + DateTime.Now.ToString("yyyy-MM-dd HH-mm") + ".png" };
             if (dlg.ShowDialog(this) != true) return;
             try { Workspace.Say(_charts.SaveImage(dlg.FileName)); }
-            catch (Exception ex) { Workspace.Say("Not saved: " + ex.Message); }
+            catch (Exception ex) { Workspace.Say(Loc.F("Not saved: {0}", ex.Message)); }
         }
     }
 
@@ -495,8 +594,8 @@ namespace MetricLens.Viewer
             ResizeMode = ResizeMode.NoResize;
             WindowStartupLocation = WindowStartupLocation.CenterOwner;
             Background = Ui.Page;
-            var ok = Ui.Button("OK");
-            var cancel = Ui.Button("Cancel");
+            var ok = Ui.Button(Loc.T("OK"));
+            var cancel = Ui.Button(Loc.T("Cancel"));
             ok.IsDefault = true;
             cancel.IsCancel = true;
             ok.Click += (s, a) => { DialogResult = true; };

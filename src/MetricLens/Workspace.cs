@@ -20,11 +20,15 @@ namespace MetricLens.Viewer
         public bool Live;
         public int Slot;
         public double Anchor;
-        public string AnchorText = "Start of the recording";
+        public string AnchorText = Loc.T("Start of the recording");
         public double Offset;
         // Live runs: the markers shown in the runs bar and the graphs' top bar, and failed reads in a row.
         public int MarkersSeen;
         public int ReadErrors;
+        // Custom sensors computed for this run (Settings, Custom sensors); a live run computes its new samples each second.
+        public CustomSeriesSet Custom;
+        // A run made in memory (an aggregate of runs), with no file until it is saved.
+        public bool Synthetic;
 
         public string Letter { get { return ((char)('A' + Slot)).ToString(); } }
         public double ToView(double recT) { return recT - Anchor + Offset; }
@@ -58,16 +62,50 @@ namespace MetricLens.Viewer
             }
         }
 
+        // The run's notes (label, note, tags, score) from its side file, read with the recording off the UI thread and again
+        // through Workspace.MetaChanged. Never null.
+        public RunMeta Meta = new RunMeta();
+
+        // The short name next to the letter (RunLabel: the notes' label, else a kept recording's name), "" for none.
+        public string Label { get { return RunLabel.Of(Meta, Rec.Path); } }
+        // "A" or "A · CO -20".
+        public string Heading { get { return RunLabel.WithLetter(Letter, Label); } }
+        // The same, with the label cut for tight places (tooltip columns, legends).
+        public string ShortHeading { get { return RunLabel.WithLetter(Letter, RunLabel.Short(Label, 16)); } }
+
+        // Time at a limit, the limit bands, energy and heat soak (RunAnalysis): worked out with the summary, again when the
+        // data, the markers or the limit settings changed, for a live run at most every 5 seconds.
+        RunAnalysis _analysis;
+        RunSummary _analysisOf;
+        string _analysisKey;
+        DateTime _analysisAt;
+
+        public RunAnalysis Analysis(LimitSettings limits)
+        {
+            var sum = Summary;
+            string key = limits != null ? limits.Key : "";
+            bool stale = _analysis == null || !ReferenceEquals(_analysisOf, sum) || _analysisKey != key;
+            bool settings = _analysis != null && _analysisKey != key;
+            if (stale && (_analysis == null || settings || !Live || (DateTime.UtcNow - _analysisAt).TotalSeconds >= 5))
+            {
+                _analysis = RunAnalysis.Of(Rec, sum, limits);
+                _analysisOf = sum;
+                _analysisKey = key;
+                _analysisAt = DateTime.UtcNow;
+            }
+            return _analysis;
+        }
+
         public void SetAnchor(Marker m)
         {
             Anchor = m != null ? m.T : 0;
-            AnchorText = m != null ? m.Text : "Start of the recording";
+            AnchorText = m != null ? m.Text : Loc.T("Start of the recording");
         }
 
         // Captures line up at their first benchmark start; sessions at their start.
         public void DefaultAnchor()
         {
-            var start = Rec.Kind == "capture" || Rec.Format == "RogControl" ? Rec.Markers.FirstOrDefault(m => m.Kind == MarkerKind.Start) : null;
+            var start = Rec.Kind == "capture" || Rec.Kind == Aggregate.Kind || Rec.Format == "RogControl" ? Rec.Markers.FirstOrDefault(m => m.Kind == MarkerKind.Start) : null;
             SetAnchor(start);
         }
     }
@@ -201,7 +239,7 @@ namespace MetricLens.Viewer
         {
             double a, b;
             if (BenchmarkSpan(out a, out b)) { ZoomTo(a, b); Follow = false; }
-            else Say("None of the open runs has a benchmark start marker.");
+            else Say(Loc.T("None of the open runs has a benchmark start marker."));
         }
 
         // The last minutes of the data (and keep following it when it is live).
@@ -259,7 +297,7 @@ namespace MetricLens.Viewer
 
         public bool CanAdd(out string why)
         {
-            why = Room <= 0 ? "Up to " + MaxRuns + " runs can be compared. Remove one first (× next to it)." : "";
+            why = Room <= 0 ? Loc.F("Up to {0} runs can be compared. Remove one first (× next to it).", MaxRuns) : "";
             return why.Length == 0;
         }
 
@@ -314,51 +352,72 @@ namespace MetricLens.Viewer
         public async void OpenFile(string path, bool live = false)
         {
             string why;
-            if (IsOpen(path)) { Say(Path.GetFileName(path) + " is already open."); return; }
+            if (IsOpen(path)) { Say(Loc.F("{0} is already open.", Path.GetFileName(path))); return; }
             if (!CanAdd(out why)) { Say(why); return; }
             string full = Path.GetFullPath(path);
             _opening.Add(full);
-            Say("Opening " + Path.GetFileName(path) + "…");
+            Say(Loc.F("Opening {0}…", Path.GetFileName(path)));
             try
             {
                 var reader = new RecordingReader(path);
                 var read = System.Diagnostics.Stopwatch.StartNew();
-                await Task.Run(() => reader.ReadMore(!live));
+                // The run notes (label) and custom sensors come with the recording, on the same worker.
+                RunMeta meta = null;
+                var defs = S.CustomSensors.ToList();
+                CustomSeriesSet custom = null;
+                await Task.Run(() =>
+                {
+                    reader.ReadMore(!live);
+                    meta = RunMeta.Load(path);
+                    custom = CustomSensors.Apply(reader.Rec, defs);
+                });
                 read.Stop();
                 if (reader.Rec.Count == 0 && !live) throw new InvalidDataException("No samples with a time this program understands.");
                 _opening.Remove(full);
                 var shown = System.Diagnostics.Stopwatch.StartNew();
-                bool added = AddRun(reader, live);
+                bool added = AddRun(reader, live, custom, meta);
                 long built = shown.ElapsedMilliseconds;
-                string what = Path.GetFileName(path) + " (" + reader.Rec.Count + " samples x " + reader.Rec.Series.Count + " series)";
+                string what = Loc.F("{0} ({1} samples x {2} series)", Path.GetFileName(path), reader.Rec.Count, reader.Rec.Series.Count);
                 // Loaded runs after the layout and drawing of the graphs.
                 // The application's dispatcher, not Dispatcher.CurrentDispatcher: after an await that one belongs to whatever
                 // thread the code continues on.
                 _ = System.Windows.Application.Current.Dispatcher.BeginInvoke(new Action(() => Log.Info("Timing: opened " + what + ": read in " + read.ElapsedMilliseconds
                     + " ms on a worker, graphs and tables built in " + built + " ms, drawn after " + shown.ElapsedMilliseconds + " ms")), DispatcherPriority.Loaded);
                 if (added) Say(Describe(reader.Rec));
-                else Say(Path.GetFileName(path) + " was not added: " + MaxRuns + " runs are open already.");
+                else Say(Loc.F("{0} was not added: {1} runs are open already.", Path.GetFileName(path), MaxRuns));
             }
             catch (Exception ex)
             {
                 Log.Warn("Open " + path + ": " + ex);
-                Say("Could not open " + Path.GetFileName(path) + ": " + ex.Message);
+                Say(Loc.F("Could not open {0}: {1}", Path.GetFileName(path), ex.Message));
             }
             finally { _opening.Remove(full); }
         }
 
         static string Describe(Recording r)
         {
-            return "Opened " + r.Title + " (" + r.Format + ", " + r.Count + " samples, " + Ui.Dur(r.Duration) + ", " + r.Series.Count + " series"
-                + (r.Markers.Count > 0 ? ", " + r.Markers.Count + " events" : "") + ")."
-                + (r.HasEnd && r.EndNote.StartsWith("unexpected", StringComparison.OrdinalIgnoreCase) ? " It ended unexpectedly (crash or power loss)." : "");
+            return Loc.F("Opened {0} ({1}, {2} samples, {3}, {4} series", r.Title, r.Format, r.Count, Ui.Dur(r.Duration), r.Series.Count)
+                + (r.Markers.Count > 0 ? Loc.F(", {0} events", r.Markers.Count) : "") + ")."
+                + (r.HasEnd && r.EndNote.StartsWith("unexpected", StringComparison.OrdinalIgnoreCase) ? Loc.T(" It ended unexpectedly (crash or power loss).") : "");
         }
 
-        bool AddRun(RecordingReader reader, bool live)
+        bool AddRun(RecordingReader reader, bool live, CustomSeriesSet custom = null, RunMeta meta = null)
+        {
+            return AddRun(reader.Rec, live ? reader : null, live, custom, false, meta);
+        }
+
+        // A recording made in memory (an aggregate of runs) as a run of its own. False when four runs are open.
+        public bool AddRecording(Recording rec)
+        {
+            if (rec == null || Room <= 0) return false;
+            return AddRun(rec, null, false, CustomSensors.Apply(rec, S.CustomSensors), true, null);
+        }
+
+        bool AddRun(Recording rec, RecordingReader reader, bool live, CustomSeriesSet custom, bool synthetic, RunMeta meta)
         {
             if (Runs.Count >= MaxRuns) return false;
             int slot = Enumerable.Range(0, MaxRuns).First(i => Runs.All(r => r.Slot != i));
-            var run = new Run { Rec = reader.Rec, Reader = live ? reader : null, Live = live, Slot = slot, MarkersSeen = reader.Rec.Markers.Count };
+            var run = new Run { Rec = rec, Reader = reader, Live = live, Slot = slot, MarkersSeen = rec.Markers.Count, Custom = custom, Synthetic = synthetic, Meta = meta ?? new RunMeta() };
             run.DefaultAnchor();
             Runs.Add(run);
             Runs.Sort((a, b) => a.Slot.CompareTo(b.Slot));
@@ -400,6 +459,51 @@ namespace MetricLens.Viewer
             r.Offset = offset;
             FireRedraw();
             return true;
+        }
+
+        // ---------- run notes and analysis ----------
+
+        // The run notes of a recording changed (saved by the notes editor, or the side file followed a move): its open run,
+        // if any, reads them again off the UI thread and every place that shows its label is built again. Call it on the
+        // UI thread after RunMeta.Save; a path that is not open is ignored.
+        public async void MetaChanged(string path)
+        {
+            var r = RunOf(path);
+            if (r == null) return;
+            string p = r.Rec.Path;
+            RunMeta meta;
+            try { meta = await Task.Run(() => RunMeta.Load(p)); }
+            catch (Exception ex) { Log.Warn("Run notes of " + p + ": " + ex.Message); return; }
+            if (!Runs.Contains(r)) return;
+            r.Meta = meta ?? new RunMeta();
+            FireRebuild();
+        }
+
+        // Time at a limit, limit bands, energy and heat soak of a run with the user's limit settings (cached per run).
+        public RunAnalysis AnalysisOf(Run r) { return r.Analysis(S.Limits); }
+
+        // The limit settings changed (Settings, Analysis): saved, and the bands and results are worked out again.
+        public void SetLimits(LimitSettings limits)
+        {
+            S.Limits = (limits ?? new LimitSettings()).Clean();
+            S.Save();
+            FireRebuild();
+        }
+
+        // The "Above" value of the range table for a unit, NaN when none is set.
+        public double AboveFor(string unit)
+        {
+            double v;
+            return S.Above.TryGetValue(unit ?? "", out v) ? v : double.NaN;
+        }
+
+        // Sets (or with NaN clears) the "Above" value of a unit; the table works its numbers out again.
+        public void SetAbove(string unit, double value)
+        {
+            unit = unit ?? "";
+            if (double.IsNaN(value) || double.IsInfinity(value)) S.Above.Remove(unit); else S.Above[unit] = value;
+            S.Save();
+            FireRedraw();
         }
 
         // ---------- series ----------
@@ -617,6 +721,40 @@ namespace MetricLens.Viewer
             FireRedraw();
         }
 
+        // Replay (Compare's play button): the pinned cursor moves to t. Only the cursor layer and the values table redraw,
+        // unless the cursor left the window: then the window moves on so the cursor is near its left edge (one full redraw).
+        public void ReplayTo(double t)
+        {
+            Cursor = t;
+            Pinned = true;
+            double span = XMax - XMin;
+            if (t < XMin || t > XMax)
+            {
+                XMin = t - span * 0.05;
+                XMax = XMin + span;
+                double lo, hi;
+                DataRange(out lo, out hi);
+                Follow = XMax >= hi;
+                FireRedraw();
+            }
+            else FireCursor();
+        }
+
+        // The custom sensor definitions changed (Settings): every open run computes them again, and new ones are shown.
+        public void RefreshCustom(IEnumerable<string> show = null)
+        {
+            foreach (var r in Runs)
+            {
+                if (r.Custom != null) r.Custom.Remove();
+                r.Custom = CustomSensors.Apply(r.Rec, S.CustomSensors);
+            }
+            if (show != null) foreach (var id in show) Selected.Add(id);
+            SaveSelection();
+            BuildGroups();
+            HiddenVersion++;
+            FireRebuild();
+        }
+
         // Value of a series of a run at a view time, NaN when there is no sample near it.
         public static double ValueAt(Run r, SeriesInfo s, double viewT, out int index)
         {
@@ -661,6 +799,7 @@ namespace MetricLens.Viewer
                     {
                         if (r.Reader.ReadMore()) changed = true;
                         r.ReadErrors = 0;
+                        if (r.Custom != null) r.Custom.Extend();
                     }
                     catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
                     {
@@ -669,7 +808,7 @@ namespace MetricLens.Viewer
                         r.Live = false;
                         rebuild = true;
                         Log.Warn("Stopped following " + r.Rec.Path + " after " + MaxReadErrors + " failed reads.");
-                        Say("Run " + r.Letter + " is no longer live: its file cannot be read (" + ex.Message + ").");
+                        Say(Loc.F("Run {0} is no longer live: its file cannot be read ({1}).", r.Letter, ex.Message));
                         continue;
                     }
                     // The collector closed the file (a new session started, or it stopped): no longer live.
@@ -699,7 +838,7 @@ namespace MetricLens.Viewer
             var st = CollectorState.Load();
             if (st == null || !st.IsAlive() || string.IsNullOrEmpty(st.SessionPath) || !File.Exists(st.SessionPath))
             {
-                Say("The collector is not running. Open 'Settings' to install or start it.");
+                Say(Loc.T("The collector is not running. Open 'Settings' to install or start it."));
                 return;
             }
             OpenFile(st.SessionPath, true);

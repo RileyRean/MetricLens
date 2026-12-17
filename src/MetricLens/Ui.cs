@@ -17,6 +17,8 @@ namespace MetricLens.Viewer
             lock (Cache)
             {
                 Brush b;
+                // The light theme's value of a dark colour (ThemeColors); the cache holds both themes' brushes.
+                hex = ThemeColors.Map(hex, Theme.IsLight);
                 if (Cache.TryGetValue(hex, out b)) return b;
                 b = (Brush)new BrushConverter().ConvertFromString(hex);
                 b.Freeze();
@@ -25,22 +27,40 @@ namespace MetricLens.Viewer
             }
         }
 
-        public static readonly Brush Text = Br("#E6E6E6");
-        public static readonly Brush Muted = Br("#A8A8A8");
-        public static readonly Brush Good = Br("#7BD88F");
-        public static readonly Brush Warn = Br("#FFB74D");
-        public static readonly Brush Bad = Br("#FF6E6E");
-        public static readonly Brush Accent = Br("#3A5FCD");
-        public static readonly Brush Surface = Br("#242424");
-        public static readonly Brush Page = Br("#1B1B1F");
+        // The named colours, written as their dark values and set again for the theme (Theme.Apply calls Refresh).
+        public static Brush Text { get; private set; }
+        public static Brush Muted { get; private set; }
+        public static Brush Good { get; private set; }
+        public static Brush Warn { get; private set; }
+        public static Brush Bad { get; private set; }
+        public static Brush Accent { get; private set; }
+        public static Brush Surface { get; private set; }
+        public static Brush Page { get; private set; }
 
         // Categorical series colours in fixed order: the dataviz reference palette's dark steps, validated on the #242424
-        // card (lightness band, chroma, colour-blind separation of neighbours, contrast). A ninth series in one chart is grey.
-        public static readonly Brush[] Slots =
+        // card (lightness band, chroma, colour-blind separation of neighbours, contrast); in the light theme the same hues
+        // in darker steps, each at least 3:1 on the white card (ThemeColors.LightSlots, checked by ThemeTests). A ninth
+        // series in one chart is grey.
+        public static Brush[] Slots { get; private set; }
+        public static Brush Extra { get; private set; }
+
+        static Ui() { Refresh(); }
+
+        internal static void Refresh()
         {
-            Br("#338CED"), Br("#E76624"), Br("#00A888"), Br("#D28E05"), Br("#E24D8B"), Br("#0AAC23"), Br("#9887EF"), Br("#EB6263")
-        };
-        public static readonly Brush Extra = Br("#8A8A8A");
+            Text = Br("#E6E6E6");
+            Muted = Br("#A8A8A8");
+            Good = Br("#7BD88F");
+            Warn = Br("#FFB74D");
+            Bad = Br("#FF6E6E");
+            Accent = Br("#3A5FCD");
+            Surface = Br("#242424");
+            Page = Br("#1B1B1F");
+            var slots = new Brush[ThemeColors.DarkSlots.Length];
+            for (int i = 0; i < slots.Length; i++) slots[i] = Br(ThemeColors.DarkSlots[i]);
+            Slots = slots;
+            Extra = Br("#8A8A8A");
+        }
 
         public static Border Card(UIElement child, double bottom = 12)
         {
@@ -207,7 +227,7 @@ namespace MetricLens.Viewer
         // Segoe MDL2 glyphs used in the toolbar.
         public const string GlyphOpen = "\uE8E5", GlyphLive = "\uE768", GlyphFit = "\uE9A6", GlyphZoomOut = "\uE71F",
             GlyphMarker = "\uE7C1", GlyphRecord = "\uE7C8", GlyphStop = "\uE71A", GlyphImage = "\uE722", GlyphSettings = "\uE713",
-            GlyphUpdate = "\uE896";
+            GlyphUpdate = "\uE896", GlyphCopy = "\uE8C8";
 
         // A flat toolbar button with an icon and an optional text.
         // The one main action of a page or window, filled with the accent (App.xaml 'Primary').
@@ -248,11 +268,11 @@ namespace MetricLens.Viewer
             return new Border { Child = row, Background = Br("#1E1F24"), BorderBrush = Br("#34353C"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6), Padding = new Thickness(2), VerticalAlignment = VerticalAlignment.Center };
         }
 
-        public static Expander Advanced(UIElement content, string header = "Advanced settings", bool open = false)
+        public static Expander Advanced(UIElement content, string header = null, bool open = false)
         {
             return new Expander
             {
-                Header = new TextBlock { Text = header, FontWeight = FontWeights.SemiBold, Foreground = Muted },
+                Header = new TextBlock { Text = header ?? Loc.T("Advanced settings"), FontWeight = FontWeights.SemiBold, Foreground = Muted },
                 Content = content,
                 IsExpanded = open,
                 Margin = new Thickness(0, 10, 0, 0)

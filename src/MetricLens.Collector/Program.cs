@@ -80,6 +80,8 @@ namespace MetricLens.CollectorHost
             var engine = new CollectorEngine(s => new SensorHub(s), null)
             {
                 AsService = WindowsServiceHelpers.IsWindowsService(),
+                // Hardware errors from the System event log, on the event log's own thread (CollectorSettings.WatchWhea).
+                OpenWhea = () => new EventLogWheaSource(),
                 Version = Assembly.GetExecutingAssembly().GetName().Version?.ToString() ?? ""
             };
             try

@@ -41,7 +41,7 @@ namespace MetricLens.Viewer
         readonly DispatcherTimer _timer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(30) };
         bool _busy;
 
-        public string Status = "Not checked yet.";
+        public string Status = Loc.T("Not checked yet.");
         public UpdateRelease Latest;
         public event Action Changed;
         // What the viewer is busy with (moving recordings), or null: the update waits for it, it would be cut short.
@@ -59,6 +59,9 @@ namespace MetricLens.Viewer
             };
             _timer.Start();
         }
+
+        // The window that made this checker is made again (App.Rebuild): the new window has its own.
+        public void Stop() { _timer.Stop(); }
 
         public static Version Current
         {
@@ -98,32 +101,32 @@ namespace MetricLens.Viewer
 
         public async Task<UpdateRelease> CheckAsync()
         {
-            if (_busy) { Set("Another update step is running."); return Latest; }
+            if (_busy) { Set(Loc.T("Another update step is running.")); return Latest; }
             _busy = true;
             var info = new UpdateRelease();
             bool answered = false;
             try
             {
-                if (Repo.IndexOf('/') <= 0) { Set("Set the repository as owner/name."); return info; }
-                Set("Checking " + Repo + "…");
+                if (Repo.IndexOf('/') <= 0) { Set(Loc.T("Set the repository as owner/name.")); return info; }
+                Set(Loc.F("Checking {0}…", Repo));
                 var req = new HttpRequestMessage(HttpMethod.Get, "https://api.github.com/repos/" + Repo + "/releases/latest");
                 req.Headers.Accept.ParseAdd("application/vnd.github+json");
                 using (var resp = await Http.SendAsync(req))
                 {
                     string body = await resp.Content.ReadAsStringAsync();
-                    if (resp.StatusCode == HttpStatusCode.NotFound) { Set("No release published yet in " + Repo + "."); return info; }
-                    if (!resp.IsSuccessStatusCode) { Set("GitHub answered " + (int)resp.StatusCode + " " + resp.ReasonPhrase + "."); return info; }
+                    if (resp.StatusCode == HttpStatusCode.NotFound) { Set(Loc.F("No release published yet in {0}.", Repo)); return info; }
+                    if (!resp.IsSuccessStatusCode) { Set(Loc.F("GitHub answered {0} {1}.", (int)resp.StatusCode, resp.ReasonPhrase)); return info; }
                     info = UpdateRelease.Parse(body, Current);
                     answered = true;
                 }
-                if (!info.Found) Set("The latest release has no version tag like v0.2.0.");
-                else if (info.Newer) Set("Update available: " + info.Tag + (info.AssetUrl.Length == 0 ? " (its MetricLens.zip is not attached yet)" : "") + ".");
-                else Set("Up to date (installed " + CurrentText + ", latest release " + info.Tag + ").");
+                if (!info.Found) Set(Loc.T("The latest release has no version tag like v0.2.0."));
+                else if (info.Newer) Set(info.AssetUrl.Length == 0 ? Loc.F("Update available: {0} (its MetricLens.zip is not attached yet).", info.Tag) : Loc.F("Update available: {0}.", info.Tag));
+                else Set(Loc.F("Up to date (installed {0}, latest release {1}).", CurrentText, info.Tag));
             }
             catch (Exception ex)
             {
                 Log.Warn("Update check failed: " + ex.Message);
-                Set("Update check failed: " + ex.Message);
+                Set(Loc.F("Update check failed: {0}", ex.Message));
             }
             finally
             {
@@ -184,10 +187,10 @@ namespace MetricLens.Viewer
         public async Task<bool> InstallAsync()
         {
             var info = Latest;
-            if (_busy) { Set("Another update step is running."); return false; }
-            if (info == null || !info.Found || !info.Newer) { Set("There is no newer version to install."); return false; }
-            if (info.AssetUrl.Length == 0) { Set("The release has no MetricLens.zip attached."); return false; }
-            if (info.ShaUrl.Length == 0) { Set("The release has no " + info.AssetName + ".sha256, so the download cannot be checked. Update cancelled."); return false; }
+            if (_busy) { Set(Loc.T("Another update step is running.")); return false; }
+            if (info == null || !info.Found || !info.Newer) { Set(Loc.T("There is no newer version to install.")); return false; }
+            if (info.AssetUrl.Length == 0) { Set(Loc.T("The release has no MetricLens.zip attached.")); return false; }
+            if (info.ShaUrl.Length == 0) { Set(Loc.F("The release has no {0}.sha256, so the download cannot be checked. Update cancelled.", info.AssetName)); return false; }
             _busy = true;
             try
             {
@@ -201,11 +204,11 @@ namespace MetricLens.Viewer
                 new DirectoryInfo(work).Create(WinAcl.Locked(false));
 
                 string zip = Path.Combine(work, "update.zip"), shaFile = Path.Combine(work, "update.sha256");
-                Set("Downloading " + info.AssetName + "…");
+                Set(Loc.F("Downloading {0}…", info.AssetName));
                 await Download(info.AssetUrl, zip);
                 await Download(info.ShaUrl, shaFile);
                 string want = UpdateRelease.ShaFrom(File.ReadAllText(shaFile));
-                Set("Checking the download…");
+                Set(Loc.T("Checking the download…"));
                 string got = await Task.Run(() =>
                 {
                     using (var sha = SHA256.Create())
@@ -214,7 +217,7 @@ namespace MetricLens.Viewer
                 if (want.Length != 64 || !string.Equals(want, got, StringComparison.OrdinalIgnoreCase))
                 {
                     Log.Error("Update checksum mismatch: expected " + want + ", got " + got);
-                    Set("The download does not match its checksum. Update cancelled.");
+                    Set(Loc.T("The download does not match its checksum. Update cancelled."));
                     return false;
                 }
 
@@ -223,14 +226,14 @@ namespace MetricLens.Viewer
                 string src = files;
                 if (Directory.GetFiles(files).Length == 0 && Directory.GetDirectories(files).Length == 1) src = Directory.GetDirectories(files)[0];
                 foreach (var need in new[] { "MetricLens.exe", "MetricLens.Collector.exe" })
-                    if (!File.Exists(Path.Combine(src, need))) { Set("The zip does not contain " + need + ". Update cancelled."); return false; }
+                    if (!File.Exists(Path.Combine(src, need))) { Set(Loc.F("The zip does not contain {0}. Update cancelled.", need)); return false; }
 
                 string dst = AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar);
                 string problem = UpdateRelease.InstallFolderProblem(dst, src, KnownFolders());
                 if (problem != null)
                 {
                     Log.Warn("Update not installed into " + dst + ": " + problem);
-                    Set("Update not installed: " + dst + " is not a folder of its own (" + problem + "). The update replaces everything in that folder, so move MetricLens into a folder that holds only MetricLens (C:\\Program Files\\MetricLens) and try again.");
+                    Set(Loc.F("Update not installed: {0} is not a folder of its own ({1}). The update replaces everything in that folder, so move MetricLens into a folder that holds only MetricLens (C:\\Program Files\\MetricLens) and try again.", dst, problem));
                     return false;
                 }
                 bool restart = await Task.Run(() => ServiceControl.State()) == "running";
@@ -238,7 +241,7 @@ namespace MetricLens.Viewer
                 string cmd = Path.Combine(work, "update.cmd");
                 File.WriteAllLines(cmd, UpdateRelease.Script(src, dst, Path.Combine(dst, "MetricLens.exe"), Environment.ProcessId, ServiceControl.Name, restart, Backup, FailNote), new UTF8Encoding(false));
                 string busy = Busy != null ? Busy() : null;
-                if (busy != null) { Set("Update not installed: MetricLens is " + busy + ". Install it when that has finished."); return false; }
+                if (busy != null) { Set(Loc.F("Update not installed: MetricLens is {0}. Install it when that has finished.", busy)); return false; }
                 // cmd.exe by its full path. /d: no AutoRun command from the registry (HKCU's is the user's, and this runs
                 // elevated); /e:on /v:off: the script's syntax as written, whatever the user's registry says.
                 // ComSpec too: cmd runs the script's pipes through it, and the user's environment could name another program.
@@ -247,13 +250,13 @@ namespace MetricLens.Viewer
                 psi.Environment["ComSpec"] = shell;
                 Process.Start(psi);
                 Log.Info("Installing " + info.Tag + ": the viewer exits, the collector service is stopped" + (restart ? " and started again" : "") + "; the old version is kept in " + Backup);
-                Set("Installing " + info.Tag + ": MetricLens restarts now.");
+                Set(Loc.F("Installing {0}: MetricLens restarts now.", info.Tag));
                 return true;
             }
             catch (Exception ex)
             {
                 Log.Error("Update failed: " + ex);
-                Set("Update failed: " + ex.Message);
+                Set(Loc.F("Update failed: {0}", ex.Message));
                 return false;
             }
             finally { _busy = false; }

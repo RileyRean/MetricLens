@@ -27,6 +27,68 @@ What changed in each version, newest first. The text of a version can be copied 
 - Quit waits for a move of recordings to finish, like closing the window does.
 - The viewer's own settings and log moved from `%APPDATA%\MetricLens` to `%ProgramData%\MetricLens\users\<your account id>` (only administrators can change it, only you can read it). Your choices are taken over once.
 
+### Frame times and FPS
+- **Frame times** with Intel's PresentMon: captures of a known program (the program a benchmark rule matched, or the program you name when you start a capture by hand) can record every frame. **Frame rate**, average and slowest **frame time** and **display latency** appear as graphs in a new **Frames** group, and the capture gets its average FPS, 1% low, 0.1% low and frame count.
+- Settings, Benchmarks: **Record frame times during captures (PresentMon)**, with PresentMon's state and a **Get PresentMon** button. PresentMon is not shipped with MetricLens: the button downloads exactly PresentMon 2.6.0 and checks its size and SHA-256 before it is put in place.
+- Every frame is kept next to its capture in `<capture>.csv.frames.csv`. It is kept, renamed, moved and deleted together with its capture.
+- Compare: **Avg FPS**, **1% low**, **0.1% low** and **Latency** rows in the runs' results (with the difference to run A), and a **Frame times** card with each run's frame time distribution as a percentile curve or a histogram. The header and the card always show the same numbers.
+- The title bar pill shows "frame times of game.exe: N frames" while such a capture runs.
+
+### Why a run went badly: hardware errors, limits, alerts
+- **Hardware errors**: the collector watches the Windows System log for WHEA-Logger events (corrected and fatal CPU, cache, memory and PCI Express errors). Each one becomes a red marker in the session and in a running capture ("whea: 19 Corrected hardware error, Processor Core"). Errors logged while the collector was stopped, such as a fatal error logged at the boot after a crash, are added at its next start (at most 50 from the last day). On by default: Settings, Collector, **Watch for hardware errors**. Waiting for the event log no longer holds up the collector.
+- The Compare page and the Recordings cards show a red "N hardware errors" count and "N alerts" for each run.
+- **Alerts** (new Settings section): rules such as "CPU temperature above 95 °C for 10 s" are checked at every reading. When one fires, the recording gets an orange marker and the tray icon shows a Windows notification, also while the window is hidden. Rules can be added, changed, switched off and removed, and notifications turned off. Default rules: CPU temperature above 95 °C for 10 s (on), GPU hot spot above 105 °C for 10 s (on), GPU temperature above 87 °C for 30 s (off), any hardware error (on, at most one notification a minute). A rule fires again only after its "again after" time (300 s by default).
+- **Limit bands**: the graphs shade where a run was held back, red for thermal limits and amber for power, current or other limits. They come from limit flags where the log has them (HWiNFO's Thermal Throttling, Power Limit Exceeded, Performance Limit, PROCHOT ...) and from CPU and GPU temperatures at or above a threshold (CPU 95 °C, GPU 83 °C, GPU hot spot and memory junction 100 °C).
+- New Settings section **Analysis** (App): the three temperature thresholds, and switches for limit flags and for temperatures. Saved for you at once.
+- Graph markers: hardware errors are solid red lines and alerts dashed amber lines, so they stand apart from start, end and note markers. Pointing at a marker shows its full text in the cursor tooltip.
+
+### Notes, tags and scores
+- **Notes and score** for every run: right-click a recording, click the notes line or the Score row on Compare, or use the button on Home's latest benchmark. A label ("CO -20"), tags, a note and the benchmark's score with its unit. They are saved next to the recording in `<recording>.csv.meta.json`; the recording itself is never changed.
+- Notes and scores are written only in recordings folders MetricLens can protect (the data folder, or a folder MetricLens made and locked). For recordings in any other folder they are shown read-only, with a hint to move the recordings (Settings, Storage).
+- Recordings cards show the label, #tags and the start of the note, and the score in big numbers with its score per watt.
+- **Search** on the Recordings page (Ctrl+F): name, benchmark, label, note and tags. Every word must match; `#word` looks only at tags; "quoted words" stay together; Esc clears.
+- Scores are imported by themselves: a 3DMark capture gets its score from the result 3DMark saves in Documents\3DMark during the run, and a capture with frame times gets its average FPS. **Import from file…** in the notes window reads a `.3dmark-result`, an exported 3DMark XML or a Cinebench console log (`CB 1234.56`). An imported score never replaces one that is already there.
+- **Score per watt** (the score over the average CPU + GPU power during the benchmark) next to every score: cards, Home, Compare (with % against run A) and History.
+- Runs show their label (or the name a kept recording was given) next to their letter everywhere on Compare: results, graph lanes, a run legend in the overlay layout, the cursor tooltip, the values tables and saved pictures.
+
+### History, combine and reports
+- New page **History** (Analyze): pick a benchmark and see every run over time: score (or the average CPU and GPU clock when no run has a score), score per watt, average CPU and GPU temperature and power, with labels and tags next to the points. Click a point or a row to open that run on Compare.
+- **Combine runs**: select several runs of the same benchmark on Recordings, right-click, **Combine runs…** (or **Combine** on Compare for the open runs) and get one averaged run. Runs are lined up at their benchmark start and averaged per sensor; their min and max can open as two more runs.
+- **Outliers** are marked (with three runs or more: a benchmark average of CPU or GPU temperature, power or clock, or the score, more than 5 % from the median; the threshold can be changed) and left out of the average until ticked.
+- **Stability**: worst run over best run in percent, as in 3DMark's stress test (97 % passes): of the score, the average FPS, or the average CPU and GPU clock.
+- The average opens on Compare as "Average of N runs" and can be saved into the kept folder as a recording of its own. Saved averages do not count as runs in History, **Compare with previous run** or automatic scores.
+- **Report…** (Compare toolbar): the open runs side by side with the sensors you tick: names, labels, dates, benchmark, score, average and peak, and a small graph of each sensor. Saved as a PNG picture, as one HTML file that opens in any browser (no scripts, nothing loaded from elsewhere), or as a CSV file of its numbers (one column per run) for a spreadsheet. These files are how results are shared: MetricLens uploads nothing.
+- **Reopen last comparison** on Home and on the empty Compare page brings back the runs of the last comparison, lined up as they were.
+
+### Analysis in Compare
+- New result rows for each run: **At limit** ("1 m 20 s (thermal)", or "none"), **Energy** ("12.4 Wh (CPU 8.1, GPU 4.3)": CPU package and GPU power over the benchmark) and **Heat soak** (first against last minute of the benchmark for clock, power and temperature: "−180 MHz, −12 W, +4 °C"). Tooltips give the details.
+- The **Visible range** table adds **P1** and **P99** next to Min / Avg / Max, and an **Above** column: how long each sensor was above a value you type under the graph's title (per unit; 95 °C for temperatures at first).
+- **Copy** in the toolbar (next to Save image): copy the graphs as a picture, or the results or the range table as text or a Markdown table, or save them as CSV. Right-click the results or the table for the same.
+- Saved and copied pictures of the graphs get a line on top naming the runs.
+- **Replay**: a play button and speed 1×, 5×, 20× or 60× on the Compare toolbar. The cursor moves through the runs, the values table follows and the graphs scroll on. Pause, Esc or a right click stops it.
+- **Custom sensors** (new Settings section, App): sums, differences, ratios and products of sensors, such as CPU + GPU power or clock per watt. They are computed for every run you open and show like any sensor. Recordings are not changed.
+- The Compare toolbar wraps on narrow windows instead of being cut off.
+
+### Games, RogControl and stress tests
+- **Game captures**: games are captured like benchmarks (on by default, Settings, Benchmarks, **Game captures**). A game you list by name is captured as soon as it runs. A program from a game folder (Steam, Epic Games, GOG, XboxGames, Riot, Ubisoft, EA, Battle.net, Rockstar) counts when it started shortly before the GPU load stayed at or above 60 % for 60 s, and its capture ends when the GPU load stays below that for 60 s, or when it closes. The capture is named after the game's folder. Launchers, crash reporters, anti-cheat programs, installers and launcher background services are ignored.
+- **RogControl settings in each capture**: when RogControl publishes its state file, each capture records the profile, power mode, fan mode, GPU mode, curve optimizer, CPU boost and power limits it was made with. They show as a "RogControl" line on Compare and on the Recordings cards. Can be turned off in Settings, Benchmarks.
+- New page **Stress test** (Analyze): run y-cruncher's stress test or your installed Cinebench for 5, 10, 30 or 60 minutes, recorded as a capture named "Stress <tool> <n> min". y-cruncher is downloaded on request (**Get y-cruncher**) and checked like PresentMon. Stop ends the test and everything it started at once; it also ends when the time is up or MetricLens quits.
+
+### Overlay
+- New Settings section **Overlay**: show live CPU and GPU temperature, power and load, and the frame rate while frame times are recorded, in games through RivaTuner Statistics Server's on-screen display (RTSS must be running). The line is removed when you switch it off or quit MetricLens. The section says why when RTSS cannot be used.
+
+### Appearance and languages
+- New Settings section **Appearance** (App): **Dark**, **Light** or **Follow Windows**. Every page, the graphs, title bar, menu, cards, menus, tooltips and dialogs follow it. In the light theme the series keep their colours in darker steps. Follow Windows switches when Windows changes.
+- **Language**: Windows' display language (when MetricLens has it), English, or any built-in language. MetricLens ships in English for now, and every text of the viewer is ready for translation (`lang/template.json`). Numbers, dates and times keep following Windows' regional format.
+- A change of theme or language makes the window again at once, with the open runs and their alignment, and a live run follows again.
+
+### Quality of life: diagnostics, checklist, search, shortcuts
+- **Copy diagnostics** (Settings, Collector, and Home's checklist) puts versions, Windows, the service and collector state, PawnIO, sensor counts, the folders with their free space and the end of both logs on the clipboard, for a bug report.
+- Home shows a **Getting started** checklist while something is missing (service installed and running, PawnIO, CPU temperature, recordings folder, a first capture), each with its next step as a button. It hides itself when all is done, or with Hide.
+- **Settings search**: a search bar on top of the settings page (Ctrl+F) finds any setting by its text or tooltip, scrolls to it and highlights it; Enter goes to the next hit.
+- **Keyboard shortcuts**: Ctrl+1 to Ctrl+7 for the pages in the menu's order (Home, Compare, Recordings, History, Sensors, Stress test, Settings), F9 starts or stops a capture, M or Ctrl+M adds a marker, Ctrl+F searches, F1 lists them all. Keys without Ctrl are left alone while you type in a box or pick from a list.
+- Deleting a recording deletes its notes and frame times too; Keep, Rename, Stop keeping and moving the recordings folder move them along. The clean-up counts them toward the size limits, and the disk estimate in Settings mentions frame times.
+
 ### Security
 - **Start with Windows** starts `MetricLensStart.exe`, a tiny native program next to MetricLens.exe. It removes the .NET settings from your environment that could load other code into MetricLens or make it write files (which matters because the task starts it with administrator rights and no prompt), then starts MetricLens.
 - The startup task is registered directly with Task Scheduler (no file in between), can only be started by your sign-in (not by hand or by other programs), and only SYSTEM and administrators may change it. .NET startup hooks are switched off in both programs, and a per-user `METRICLENS_DATA` is ignored by the viewer (only a machine-wide one counts).
@@ -37,6 +99,14 @@ What changed in each version, newest first. The text of a version can be copied 
 - The collector allows one copy of itself through a lock file in the admin-only data folder instead of a name any user could take (which would have stopped **Resume recording** from working).
 - The updater starts `cmd.exe` and every tool by its full path in `System32`, without AutoRun or a user-set ComSpec, and refuses program folders with `%`, `^`, `!` or `"` in their name.
 - Starting, stopping or installing the service no longer hangs when `sc.exe` does not answer within 15 seconds.
+- **PresentMon and y-cruncher** are pinned: MetricLens downloads only one version of each from its GitHub release, checks size and SHA-256 (for y-cruncher, of every program and DLL in it) before anything is put in place, and checks the files again before every start. They live in `%ProgramData%\MetricLens\tools`, which only administrators can change; an existing tools folder is checked, never changed. The programs are held open while they run and are started in a job that ends them with MetricLens.
+- **Cinebench** for the stress test is only started from a folder only administrators can change (such as Program Files); one in Downloads is refused with a message.
+- **RogControl's state file** is read only when it is a plain file with one name, at most 64 KB, written in the last 10 minutes, and only administrators, SYSTEM or TrustedInstaller can change it and its folder. Its values end up in recordings every user can read.
+- **Notes and frame-time files** are written, moved and deleted only in recordings folders MetricLens protects, never through a link or a second name of a file. A `sessions`, `captures` or `kept` folder that is a link is no longer listed.
+- The **RTSS overlay** writes only into RTSS's own shared memory (RTSS running from a folder only administrators can change, or memory owned by administrators or SYSTEM), and only when all of it is usable.
+- **Score files** (3DMark results, Cinebench logs) are only read: plain files, size limits for the file and what it unpacks to, and XML without DTDs. They are never opened with another program.
+- The **HTML report** has no scripts and loads nothing from elsewhere; every text in it is escaped.
+- **Custom sensors** are worked out by MetricLens's own small calculator (sensors, numbers, + - * / and parentheses, with size limits); nothing in them is run as code.
 
 ### Fixes
 - Charts no longer break on an empty or impossible time window.

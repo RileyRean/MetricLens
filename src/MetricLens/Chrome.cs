@@ -75,14 +75,14 @@ namespace MetricLens.Viewer
             Button max = null;
             if (minMax)
             {
-                var min = Caption("", "Minimize", "CaptionBtn");
+                var min = Caption("", Loc.T("Minimize"), "CaptionBtn");
                 min.Click += (s, a) => w.WindowState = WindowState.Minimized;
-                max = Caption("", "Maximize", "CaptionBtn");
+                max = Caption("", Loc.T("Maximize"), "CaptionBtn");
                 max.Click += (s, a) => w.WindowState = w.WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
                 buttons.Children.Add(min);
                 buttons.Children.Add(max);
             }
-            var close = Caption("", "Close", "CaptionClose");
+            var close = Caption("", Loc.T("Close"), "CaptionClose");
             close.Click += (s, a) => w.Close();
             buttons.Children.Add(close);
             bar.Children.Add(buttons);
@@ -101,7 +101,7 @@ namespace MetricLens.Viewer
                 if (max != null)
                 {
                     max.Content = isMax ? "" : "";
-                    max.ToolTip = isMax ? "Restore" : "Maximize";
+                    max.ToolTip = isMax ? Loc.T("Restore") : Loc.T("Maximize");
                 }
             };
             w.StateChanged += (s, a) => update();

@@ -371,6 +371,30 @@ namespace MetricLens.Tests
         }
 
         [Fact]
+        public void SideFilesCountTowardTheSizeLimit()
+        {
+            var now = new DateTime(2026, 12, 14, 12, 0, 0);
+            var s = new CollectorSettings { KeepCapturesDays = 3650, MaxCapturesMB = 1 };
+            // Three small captures; the oldest two have 400 KB of frame times each: 800 KB + 3 small files is under 1 MB.
+            string a = Write(Paths.Captures, "a", "capture", "x"), b = Write(Paths.Captures, "b", "capture", "x"), c = Write(Paths.Captures, "c", "capture", "x");
+            File.WriteAllText(FrameLog.PathFor(a), FrameLog.Magic + "\r\n" + new string('1', 400 * 1024));
+            File.WriteAllText(FrameLog.PathFor(b), FrameLog.Magic + "\r\n" + new string('1', 400 * 1024));
+            Age(a, now, 30); Age(b, now, 20); Age(c, now, 10);
+            Retention.Run(s, new string[0], now, Paths.Root);
+            Assert.True(File.Exists(a));
+            // A third one pushes the total over: the oldest goes with its side file, and its side file's size is subtracted
+            // (the next one stays).
+            File.WriteAllText(FrameLog.PathFor(c), FrameLog.Magic + "\r\n" + new string('1', 400 * 1024));
+            Retention.Run(s, new string[0], now, Paths.Root);
+            Assert.False(File.Exists(a));
+            Assert.False(File.Exists(FrameLog.PathFor(a)));
+            Assert.True(File.Exists(b));
+            Assert.True(File.Exists(FrameLog.PathFor(b)));
+            Assert.True(File.Exists(c));
+            Assert.True(CollectorSettings.EstimateFrameBytesPerHour(144) > 5 * 1024 * 1024);
+        }
+
+        [Fact]
         public void CapturesAreCappedBySizeOldestFirst()
         {
             var now = new DateTime(2026, 12, 14, 12, 0, 0);

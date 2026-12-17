@@ -42,6 +42,12 @@ namespace MetricLens.Viewer
 
         // Why the pictures may not be taken, or null: METRICLENS_DATA must name a folder that does not exist yet or is
         // empty, so the demo never writes into (or moves) a real data folder.
+        // Writes error.txt into the pictures folder (the CI prints it). Never throws.
+        public static void WriteError(string outDir, string text)
+        {
+            try { Directory.CreateDirectory(outDir); File.AppendAllText(Path.Combine(outDir, "error.txt"), text + Environment.NewLine); } catch { }
+        }
+
         public static string Refuse()
         {
             string env = Environment.GetEnvironmentVariable("METRICLENS_DATA");
@@ -56,8 +62,8 @@ namespace MetricLens.Viewer
             return null;
         }
 
-        // The demo recordings, written before the window opens (so every page finds them at its start). Returns the two
-        // runs of the same benchmark, the newer first.
+        // The demo recordings, written before the window opens (so every page finds them at its start). Returns the Cinebench
+        // runs (the newer two first, then the older outlier).
         public static List<string> Prepare() { return MakeDemo(); }
 
         public static async void Run(MainWindow w, string outDir, List<string> files)
@@ -92,8 +98,29 @@ namespace MetricLens.Viewer
                     await Task.Delay(500);
                     Shot(w, outDir, "1d-recordings-kept");
                     rec.ShowForShot(0, 0);
+                    rec.SearchForShot("#fans");
+                    await Task.Delay(900);
+                    Shot(w, outDir, "1e-recordings-search");
+                    rec.SearchForShot("");
+                    await Task.Delay(600);
                 }
 
+                // The notes editor of the newest run.
+                var notes = NotesWindow.ForShot(w, w.Workspace, files[0], "Cinebench R23  ·  today", null);
+                notes.Show();
+                await Task.Delay(1000);
+                Shot(notes, outDir, "1f-notes-editor");
+                notes.Close();
+
+                // History of the Cinebench runs (three, with scores and labels).
+                w.ShowPage("History");
+                await Task.Delay(1500);
+                var histPage = Find<HistoryPage>(w);
+                if (histPage != null) { histPage.Choose("Cinebench R23"); await Task.Delay(1500); }
+                Shot(w, outDir, "1g-history");
+
+                // A custom sensor (Settings, Custom sensors), computed for the runs opened below.
+                w.Workspace.S.CustomSensors.Add(new CustomSensorDef { Name = "CPU + GPU power", Unit = "W", Expression = "{/intelcpu/0/power/0} + {/gpu-nvidia/0/power/0}" });
                 foreach (var f in files.Take(2)) w.Workspace.OpenFile(f);
                 for (int i = 0; i < 100 && w.Workspace.Runs.Count < 2; i++) await Task.Delay(100);
                 await Task.Delay(1500);
@@ -101,14 +128,72 @@ namespace MetricLens.Viewer
                 await Task.Delay(800);
                 Shot(w, outDir, "2-compare-side-by-side");
 
+                // Replay at 20x for a moment (the cursor moves on its own).
+                var extras = w.Extras;
+                if (extras != null)
+                {
+                    extras.Replay.SetSpeed(20);
+                    extras.Replay.Start();
+                    await Task.Delay(1500);
+                    Shot(w, outDir, "2b-compare-replay");
+                    extras.Replay.Stop();
+                    w.Workspace.Pin(300);
+                }
+
+                // Combine runs: the three Cinebench captures (one with a low clock: an outlier), then the average in Compare.
+                var combine = CombineWindow.ShowFor(w, null, files.Take(3).ToList());
+                for (int i = 0; i < 100 && !combine.Ready; i++) await Task.Delay(100);
+                await Task.Delay(500);
+                Shot(combine, outDir, "8-combine-runs");
+                combine.OpenForShot();
+                combine.Close();
+                await Task.Delay(1500);
+                Shot(w, outDir, "8b-compare-average");
+                var avgRun = w.Workspace.Runs.FirstOrDefault(r => r.Synthetic);
+                if (avgRun != null) w.Workspace.RemoveRun(avgRun);
+
+                // Report of the compared runs.
+                var report = new ReportWindow(w) { ShowActivated = false };
+                report.Show();
+                await Task.Delay(1500);
+                Shot(report, outDir, "9-report");
+                report.Close();
+
                 // Through the toolbar's own button, so the picture shows it chosen.
                 var layout = Layout(w, "Overlay");
                 if (layout != null) layout.IsChecked = true; else { w.Workspace.S.Stacked = false; w.Workspace.FireRebuild(); }
                 await Task.Delay(1200);
                 Shot(w, outDir, "3-compare-overlay");
+                // The Visible range table (P1, P99, time above) beside the graphs.
+                var rangeMode = Layout(w, "Visible range");
+                if (rangeMode != null)
+                {
+                    rangeMode.IsChecked = true;
+                    await Task.Delay(1000);
+                    Shot(w, outDir, "3b-compare-range-table");
+                    var cursorMode = Layout(w, "At the cursor");
+                    if (cursorMode != null) cursorMode.IsChecked = true;
+                }
+                var hist = Layout(w, "Histogram");
+                if (hist != null)
+                {
+                    hist.IsChecked = true;
+                    await Task.Delay(600);
+                    Shot(w, outDir, "3c-compare-frames-histogram");
+                    var pct = Layout(w, "Percentiles");
+                    if (pct != null) pct.IsChecked = true;
+                }
                 var back = Layout(w, "Side by side");
                 if (back != null) back.IsChecked = true;
                 w.Workspace.S.Stacked = true;
+
+                // The empty Compare page offers the comparison just closed.
+                foreach (var r in w.Workspace.Runs.ToList()) w.Workspace.RemoveRun(r);
+                await Task.Delay(800);
+                Shot(w, outDir, "3b-compare-reopen");
+                w.Workspace.Say(LastCompare.Reopen(w.Workspace));
+                for (int i = 0; i < 100 && w.Workspace.Runs.Count < 2; i++) await Task.Delay(100);
+                await Task.Delay(800);
 
                 w.ShowPage("Sensors");
                 await Task.Delay(1200);
@@ -117,15 +202,76 @@ namespace MetricLens.Viewer
                 w.ShowPage("Collector");
                 await Task.Delay(2000);
                 Shot(w, outDir, "5-settings");
+                w.ShowPage("Benchmarks");
+                await Task.Delay(1200);
+                Shot(w, outDir, "5c-settings-benchmarks-games");
+                w.ShowPage("Alerts");
+                await Task.Delay(1200);
+                Shot(w, outDir, "5d-settings-alerts");
                 w.ShowPage("Startup");
                 await Task.Delay(1200);
                 Shot(w, outDir, "5b-settings-startup");
+                w.ShowPage("Analysis");
+                await Task.Delay(1200);
+                Shot(w, outDir, "5c-settings-analysis");
+                w.ShowPage("Benchmarks");
+                await Task.Delay(1200);
+                Shot(w, outDir, "5c-settings-benchmarks-frames");
+                w.ShowPage("Overlay");
+                await Task.Delay(1200);
+                Shot(w, outDir, "5d-settings-overlay");
+
+                w.ShowPage("Stress test");
+                await Task.Delay(1200);
+                var stress = Find<StressPage>(w);
+                if (stress != null) stress.ShowForShot();
+                await Task.Delay(300);
+                Shot(w, outDir, "8-stress-test");
+                var settingsPage = Find<SettingsPage>(w);
+                if (settingsPage != null)
+                {
+                    settingsPage.SearchForShot("pawnio");
+                    await Task.Delay(500);
+                    Shot(w, outDir, "5c-settings-search");
+                }
+
+                var keys = Shortcuts.ForShot(w);
+                keys.Show();
+                await Task.Delay(800);
+                Shot(keys, outDir, "5d-shortcuts");
+                keys.Close();
+                w.ShowPage("Custom sensors");
+                await Task.Delay(1200);
+                Shot(w, outDir, "5c-settings-custom-sensors");
 
                 var setup = new SetupWindow(w) { ShowActivated = false };
                 setup.Show();
                 await Task.Delay(1500);
                 Shot(setup, outDir, "6-setup");
                 setup.Close();
+
+                // The light theme (Settings, Appearance): the window is made again in the light colours with the same runs,
+                // then made again in the dark ones for the rest.
+                w.Workspace.S.Theme = Theme.Light;
+                w.Workspace.S.Save();
+                App.Restyle("Home");
+                w = App.Shell;
+                await Task.Delay(2500);
+                Shot(w, outDir, "10-light-home");
+                w.ShowPage("Compare");
+                await Task.Delay(2000);
+                Shot(w, outDir, "10b-light-compare");
+                w.ShowPage("Recordings");
+                await Task.Delay(1500);
+                Shot(w, outDir, "10c-light-recordings");
+                w.ShowPage("Appearance");
+                await Task.Delay(1200);
+                Shot(w, outDir, "10d-light-settings-appearance");
+                w.Workspace.S.Theme = Theme.Dark;
+                w.Workspace.S.Save();
+                App.Restyle("Home");
+                w = App.Shell;
+                await Task.Delay(1500);
 
                 // Home before anything was recorded: no collector, no captures, no sensor list.
                 Json.Write(Paths.State, new CollectorState { Running = false, Updated = DateTime.Now.AddDays(-2) });
@@ -202,15 +348,22 @@ namespace MetricLens.Viewer
         }
 
         // Two captures of the same benchmark (the second cooler, after a fan profile change), an older one of another
-        // benchmark and a two-hour session; a sensor list and a collector that seems to run. Returns the two captures.
+        // benchmark and a two-hour session; a sensor list and a collector that seems to run. Returns the Cinebench captures, newest first.
         static List<string> MakeDemo()
         {
             var day = DateTime.Today.AddHours(20);
             string caps = Paths.CapturesIn(Paths.Root), sessions = Paths.SessionsIn(Paths.Root);
             var cols = Sensors.Select(x => x.ToSeries()).ToList();
-            string b = Capture(caps, day.AddMinutes(-1440 * 2), "Cinebench R23", "Cinebench", cols, 0, 0);
-            string a = Capture(caps, day.AddMinutes(-30), "Cinebench R23", "Cinebench", cols, -6, 250);
-            Capture(caps, day.AddMinutes(-1440 * 3), "3DMark Time Spy", "3DMarkTimeSpy", cols, 2, 0);
+            string b = Capture(caps, day.AddMinutes(-1440 * 2), "Cinebench R23", "Cinebench", cols, 0, 0, 60);
+            string a = Capture(caps, day.AddMinutes(-30), "Cinebench R23", "Cinebench", cols, -6, 250, 68);
+            string ts = Capture(caps, day.AddMinutes(-1440 * 3), "3DMark Time Spy", "3DMarkTimeSpy", cols, 2, 0);
+            // A third, older Cinebench run with a low clock (an outlier when the three are combined).
+            string c = Capture(caps, day.AddMinutes(-1440 * 4), "Cinebench R23", "Cinebench", cols, 3, -700);
+            // Notes, tags and scores (RunMeta side files) for the result cards, the Compare header and History.
+            RunMeta.Save(a, new RunMeta { Label = "Fans turbo", Tags = new List<string> { "repaste" }, Note = "Fan profile Turbo after a repaste. Side panel off, room 22 °C.", Score = 28512, ScoreUnit = "pts", ScoreSource = "manual" });
+            RunMeta.Save(b, new RunMeta { Label = "New paste", Score = 27980, ScoreUnit = "pts", ScoreSource = "manual" });
+            RunMeta.Save(c, new RunMeta { Label = "Stock", Tags = new List<string> { "old paste" }, Score = 26410, ScoreUnit = "pts", ScoreSource = "manual" });
+            RunMeta.Save(ts, new RunMeta { Score = 18234, ScoreUnit = "points", ScoreSource = "3dmark" });
             string session = Session(sessions, day.AddHours(-3), cols);
             // The catalog also has the memory's size sensors (not recorded), as LibreHardwareMonitor lists them.
             var catalog = Sensors.Select(x => { var c = S(x.Id, x.Name, x.Hardware, x.HardwareType, x.Type, x.Unit); c.Value = Idle(x, new Random(1)); return c; }).ToList();
@@ -222,7 +375,7 @@ namespace MetricLens.Viewer
                 Running = true, Pid = Environment.ProcessId, Version = "0.0.2", AsService = true, Started = DateTime.Now.AddHours(-3), Updated = DateTime.Now.AddHours(1),
                 IntervalMs = 1000, Columns = Sensors.Length, SessionPath = session, RecordingsBase = Paths.Root
             });
-            return new List<string> { a, b };
+            return new List<string> { a, b, c };
         }
 
         static float Idle(SensorInfo s, Random r)
@@ -239,14 +392,25 @@ namespace MetricLens.Viewer
         }
 
         // pre-roll 60 s idle, benchmark 600 s, post-roll 60 s, one sample a second.
-        static string Capture(string dir, DateTime start, string bench, string process, IList<SeriesInfo> cols, double tempShift, double clockShift)
+        static string Capture(string dir, DateTime start, string bench, string process, IList<SeriesInfo> cols, double tempShift, double clockShift, double fps = 0)
         {
+            var sensorCols = cols;
+            if (fps > 0) cols = cols.Concat(FrameSeries.All()).ToList();
+            var frameTimes = new List<float>();
+            var fr = new Random(7 + (int)fps);
+            // The frames file is opened before the recording, which would otherwise make the folder.
+            Directory.CreateDirectory(dir);
+            FrameLogWriter frames = fps > 0 ? new FrameLogWriter(FrameLog.PathFor(Path.Combine(dir, start.ToString("yyyy-MM-dd HH-mm-ss") + " " + bench + ".csv")), 0) : null;
             string path = Path.Combine(dir, start.ToString("yyyy-MM-dd HH-mm-ss") + " " + bench + ".csv");
             var meta = new List<KeyValuePair<string, string>>
             {
                 new KeyValuePair<string, string>("benchmark", bench), new KeyValuePair<string, string>("process", process),
                 new KeyValuePair<string, string>("interval_ms", "1000"), new KeyValuePair<string, string>("pre_roll_s", "60"), new KeyValuePair<string, string>("post_roll_s", "60")
             };
+            // RogControl's settings (RogControlState): the older Cinebench run at the stock curve, the newer one undervolted.
+            meta.Add(new KeyValuePair<string, string>("rog.profile", tempShift < 0 ? "Silent" : "Performance"));
+            meta.Add(new KeyValuePair<string, string>("rog.powerMode", tempShift < 0 ? "Silent" : "Turbo"));
+            meta.Add(new KeyValuePair<string, string>("rog.curveOptimizer", tempShift < 0 ? "-20" : "0"));
             var r = new Random(bench.Length * 7 + (int)tempShift);
             using (var w = new RecordingWriter(path, "capture", cols, meta, 0))
             {
@@ -255,6 +419,9 @@ namespace MetricLens.Viewer
                 {
                     if (t == 60) w.Event(start.AddSeconds(t), "start: " + bench + " (" + process + ")");
                     if (t == 660) w.Event(start.AddSeconds(t), "end: " + bench);
+                    // The undervolted run: corrected hardware errors and an alert, drawn red and orange.
+                    if (tempShift < 0 && (t == 320 || t == 470)) w.Event(start.AddSeconds(t), "whea: 19 Corrected hardware error, Processor Core");
+                    if (tempShift > 0 && t == 200) w.Event(start.AddSeconds(t), "alert: CPU temperature above 95 °C for 10 s (97.4 °C)");
                     bool run = t >= 60 && t < 660;
                     double inRun = run ? t - 60 : 0, after = t >= 660 ? t - 660 : 0;
                     // Turbo for 56 s, then the long-term power limit; heat follows with a lag; cooling after the end.
@@ -264,7 +431,7 @@ namespace MetricLens.Viewer
                     double cpuTemp = run ? 48 + (inRun < 56 ? 50 * heat : 42 + 6 * Math.Exp(-(inRun - 56) / 20.0)) : (t >= 660 ? 48 + 42 * cool : 47);
                     cpuTemp += tempShift * (run ? 1 : 0.2);
                     double gpuLoad = run ? 18 : 1;
-                    for (int c = 0; c < cols.Count; c++)
+                    for (int c = 0; c < sensorCols.Count; c++)
                     {
                         var s = Sensors[c];
                         double n = r.NextDouble() - 0.5, v;
@@ -287,7 +454,33 @@ namespace MetricLens.Viewer
                         }
                         row[c] = (float)v;
                     }
+                    if (frames != null)
+                    {
+                        // Frames of this second: around the target rate, with a few hitches while the run heats up.
+                        int n = 0;
+                        double sum = 0, max = 0, lat = 0;
+                        for (double ms = 0; ms < 1000;)
+                        {
+                            double ft = 1000.0 / fps * (0.9 + 0.2 * fr.NextDouble());
+                            if (fr.NextDouble() < 0.004) ft *= 3.5;
+                            frames.Add(t + ms / 1000.0, ft, ft * 1.6);
+                            frameTimes.Add((float)ft);
+                            ms += ft; sum += ft; n++; lat += ft * 1.6;
+                            if (ft > max) max = ft;
+                        }
+                        int c0 = sensorCols.Count;
+                        row[c0] = (float)(1000.0 * n / sum);
+                        row[c0 + 1] = (float)(sum / n);
+                        row[c0 + 2] = (float)max;
+                        row[c0 + 3] = (float)(lat / n);
+                    }
                     w.Write(start.AddSeconds(t), row);
+                }
+                if (frames != null)
+                {
+                    frames.Dispose();
+                    var st = FrameStats.Of(frameTimes);
+                    foreach (var kv in FrameCapture.SummaryMeta(st, 1.6 * st.AvgMs)) w.Meta(kv.Key, kv.Value);
                 }
             }
             File.SetLastWriteTime(path, start.AddSeconds(720));

@@ -26,6 +26,10 @@ namespace MetricLens.Data
         public bool HasBenchmark;
         public string Benchmark = "";
         public List<Headline> Items = new List<Headline>();
+        // Hardware errors (WHEA markers) and alerts in the whole recording, and RogControl's settings when the capture
+        // started (its rog.* meta lines, labelled: RogControlState.Describe).
+        public int HardwareErrors, Alerts;
+        public List<KeyValuePair<string, string>> RogControl = new List<KeyValuePair<string, string>>();
 
         public double Seconds { get { return Math.Max(0, To - From); } }
 
@@ -82,7 +86,11 @@ namespace MetricLens.Data
         public static RunSummary Of(Recording rec)
         {
             var r = new RunSummary();
-            if (rec == null || rec.Count == 0) return r;
+            if (rec == null) return r;
+            r.HardwareErrors = Count(rec, MarkerKind.Whea);
+            r.Alerts = Count(rec, MarkerKind.Alert);
+            r.RogControl = RogControlState.Describe(rec.Meta);
+            if (rec.Count == 0) return r;
             Window(rec, out r.From, out r.To, out r.HasBenchmark, out r.Benchmark);
             // No sample between the markers (a start marker at the very end, or start and end with nothing between):
             // the whole recording rather than no numbers at all.
@@ -99,6 +107,27 @@ namespace MetricLens.Data
             }
             return r;
         }
+
+        // How many markers of this kind a recording has ("whea: 5 more hardware errors ..." counts as 5).
+        public static int Count(Recording rec, MarkerKind kind)
+        {
+            int n = 0;
+            if (rec == null) return 0;
+            foreach (var m in rec.Markers)
+            {
+                if (m.Kind != kind) continue;
+                int more;
+                string t = m.Text ?? "";
+                int sp = t.IndexOf(' ', 6);
+                if (kind == MarkerKind.Whea && t.IndexOf("more hardware errors", StringComparison.OrdinalIgnoreCase) > 0 && sp > 6
+                    && int.TryParse(t.Substring(6, sp - 6), out more) && more > 0) n += more;
+                else n++;
+            }
+            return n;
+        }
+
+        // "3 hardware errors", "1 hardware error", "" for none.
+        public static string ErrorsText(int n) { return n <= 0 ? "" : n == 1 ? "1 hardware error" : n + " hardware errors"; }
 
         // From the first benchmark start marker to the end marker after it (or the end of the recording).
         public static void Window(Recording rec, out double from, out double to, out bool bench, out string name)

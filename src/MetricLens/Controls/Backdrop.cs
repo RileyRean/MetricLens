@@ -25,6 +25,11 @@ namespace MetricLens.Viewer
         static readonly double[] GreyLow = { 0x22, 0x22, 0x26 };
         static readonly double[] GreyHigh = { 0x5C, 0x5C, 0x64 };
         static readonly double[] Red = { 0x8C, 0x2A, 0x32 };
+        // The light theme: the same pattern as soft grey dots on an off-white page, with a faint rose tint.
+        static readonly double[] LightBase = { 0xF2, 0xF2, 0xF4 };
+        static readonly double[] LightGreyLow = { 0xE8, 0xE8, 0xEC };
+        static readonly double[] LightGreyHigh = { 0xC2, 0xC3, 0xCB };
+        static readonly double[] LightRed = { 0xE6, 0xB4, 0xB9 };
 
         readonly DispatcherTimer _wait = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(150) };
         int _generation;
@@ -44,7 +49,7 @@ namespace MetricLens.Viewer
         }
 
         // The colour behind the dots, for the window's own background.
-        public static Color BaseColor { get { return Color.FromRgb((byte)Base[0], (byte)Base[1], (byte)Base[2]); } }
+        public static Color BaseColor { get { var b = Theme.IsLight ? LightBase : Base; return Color.FromRgb((byte)b[0], (byte)b[1], (byte)b[2]); } }
 
         void Render()
         {
@@ -58,7 +63,8 @@ namespace MetricLens.Viewer
             double k = Math.Max(0.8, Math.Min(1.7, Math.Sqrt(w * w + h * h) / BaseDiagonal));
             double pitch = BasePitch * k, noiseScale = BaseNoiseScale * k;
             int gen = Interlocked.Increment(ref _generation);
-            Task.Run(() => Pixels(pw, ph, scale, pitch, noiseScale)).ContinueWith(t =>
+            bool lightTheme = Theme.IsLight;
+            Task.Run(() => Pixels(pw, ph, scale, pitch, noiseScale, lightTheme)).ContinueWith(t =>
             {
                 if (t.IsFaulted || gen != Volatile.Read(ref _generation)) return;
                 try
@@ -113,8 +119,10 @@ namespace MetricLens.Viewer
 
         static double SmoothStep(double a, double b, double v) { double t = Clamp01((v - a) / (b - a)); return t * t * (3 - 2 * t); }
 
-        static int[] Pixels(int pw, int ph, double scale, double pitch, double noiseScale)
+        static int[] Pixels(int pw, int ph, double scale, double pitch, double noiseScale, bool lightTheme)
         {
+            double[] Base = lightTheme ? LightBase : Backdrop.Base, GreyLow = lightTheme ? LightGreyLow : Backdrop.GreyLow,
+                GreyHigh = lightTheme ? LightGreyHigh : Backdrop.GreyHigh, Red = lightTheme ? LightRed : Backdrop.Red;
             double wd = pw / scale, hd = ph / scale;
             int cols = (int)(wd / pitch) + 2, rows = (int)(hd / pitch) + 2;
             double maxRadius = pitch * 0.5;
