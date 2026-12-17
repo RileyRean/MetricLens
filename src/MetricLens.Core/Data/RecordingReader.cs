@@ -35,8 +35,11 @@ namespace MetricLens.Data
         // Seconds added to every row since the clock went back (daylight saving, a time sync), so T keeps increasing.
         double _shift;
         int _badRows;
-        // Read buffer, kept between calls (the live view reads every second).
+        // Read buffer and its decoded text, kept between calls (the live view reads every second).
         byte[] _buf;
+        char[] _chars;
+        // Room for the rest of the file was made once (no list growing by doubling while a large file loads).
+        bool _sized;
         // Generic logs with only a time of day: the day of the first row, a day more each time the time goes back past midnight.
         DateTime _day;
         TimeSpan _lastTimeOfDay;
@@ -105,9 +108,10 @@ namespace MetricLens.Data
                     if (_enc == null) _enc = DetectEncoding(buf, 0, total);
                     int last = Array.LastIndexOf(buf, (byte)'\n', total - 1, total);
                     if (last < 0) { carry = total; continue; }
-                    Process(_enc.GetString(buf, 0, last + 1));
+                    Process(Decode(buf, last + 1));
                     if (KeepLast > 0 && Rec.Count > KeepLast * 2) Trim(Rec.Count - KeepLast);
                     _pos += last + 1;
+                    if (!_sized && KeepLast == 0) Reserve(fs.Length - _pos);
                     carry = total - (last + 1);
                     Buffer.BlockCopy(buf, last + 1, buf, 0, carry);
                 }
@@ -115,12 +119,36 @@ namespace MetricLens.Data
                 {
                     if (_enc == null) _enc = DetectEncoding(buf, 0, carry);
                     // A MetricLens line always ends with a line break: a last data row without one was cut off by a crash.
-                    if (_fmt != Fmt.MetricLens || buf[0] == (byte)'#') Process(_enc.GetString(buf, 0, carry));
+                    if (_fmt != Fmt.MetricLens || buf[0] == (byte)'#') Process(Decode(buf, carry));
                     _pos += carry;
                 }
             }
             if (KeepLast > 0 && Rec.Count > KeepLast * 2) Trim(Rec.Count - KeepLast);
             return Rec.Count != before || Rec.Markers.Count != markers;
+        }
+
+        // Decodes the first count bytes of the buffer into the reused char buffer. The bytes always end at a line break (or
+        // the end of the file), so no character is cut in two.
+        ReadOnlySpan<char> Decode(byte[] buf, int count)
+        {
+            int max = _enc.GetMaxCharCount(count);
+            if (_chars == null || _chars.Length < max) _chars = new char[Math.Max(max, 1 << 16)];
+            int n = _enc.GetChars(buf, 0, count, _chars, 0);
+            return new ReadOnlySpan<char>(_chars, 0, n);
+        }
+
+        // After the first block of samples: makes room for the samples still to come (estimated from the bytes per
+        // sample so far), so a large file does not copy its value lists again each time they double.
+        void Reserve(long bytesLeft)
+        {
+            if (Rec.Count < 100 || _pos <= 0) return;
+            _sized = true;
+            double perRow = (double)_pos / Rec.Count;
+            long more = (long)(bytesLeft / perRow * 1.02) + 16;
+            if (more <= 0 || Rec.Count + more > int.MaxValue / 2) return;
+            int cap = Rec.Count + (int)more;
+            Rec.T.EnsureCapacity(cap);
+            foreach (var s in Rec.Series) s.Values.EnsureCapacity(cap);
         }
 
         // Reads the head (up to the header row) from the start, then moves on to the first whole line of the last
@@ -139,7 +167,7 @@ namespace MetricLens.Data
                 if (nl < 0) return; // a head longer than 1 MB: read the whole file as usual
                 int len = nl - start;
                 if (len > 0 && head[nl - 1] == (byte)'\r') len--;
-                if (len > 0) Line(_enc.GetString(head, start, len));
+                if (len > 0) Line(_enc.GetString(head, start, len).AsSpan());
                 start = nl + 1;
             }
             _pos += start;
@@ -196,33 +224,33 @@ namespace MetricLens.Data
             return count;
         }
 
-        void Process(string text)
+        // Splits the text into lines without a string per line.
+        void Process(ReadOnlySpan<char> text)
         {
-            int i = 0;
-            while (i < text.Length)
+            while (text.Length > 0)
             {
-                int nl = text.IndexOf('\n', i);
+                int nl = text.IndexOf('\n');
                 int end = nl < 0 ? text.Length : nl;
-                int len = end - i;
+                int len = end;
                 if (len > 0 && text[end - 1] == '\r') len--;
-                if (len > 0) Line(text.Substring(i, len));
-                i = end + 1;
+                if (len > 0) Line(text.Slice(0, len));
+                text = nl < 0 ? ReadOnlySpan<char>.Empty : text.Slice(end + 1);
             }
         }
 
-        void Line(string line)
+        void Line(ReadOnlySpan<char> line)
         {
             if (!_headerDone)
             {
                 if (line.StartsWith("sep=", StringComparison.OrdinalIgnoreCase)) { if (line.Length > 4) { _sep = line[4]; _sepLine = true; } return; }
-                if (line.StartsWith("#")) { Meta(line, false); return; }
-                Header(line);
+                if (line[0] == '#') { Meta(line.ToString(), false); return; }
+                Header(line.ToString());
                 return;
             }
-            bool meta = line.StartsWith("#");
+            bool meta = line[0] == '#';
             bool wasSample = _lastWasSample;
             _lastWasSample = false;
-            if (meta) { Meta(line, wasSample); return; }
+            if (meta) { Meta(line.ToString(), wasSample); return; }
             Row(line);
         }
 
@@ -354,18 +382,15 @@ namespace MetricLens.Data
 
         // ---------- rows ----------
 
-        string _timeText, _dateText, _eventText, _modeText, _busyText;
-
-        void Row(string line)
+        void Row(ReadOnlySpan<char> line)
         {
             for (int k = 0; k < _vals.Length; k++) _vals[k] = float.NaN;
-            _timeText = _dateText = _eventText = _modeText = _busyText = null;
+            ReadOnlySpan<char> timeText = default, dateText = default, eventText = default, busyText = default;
             bool any = false;
             int col = 0, i = 0, n = line.Length;
             while (i <= n)
             {
                 ReadOnlySpan<char> cell;
-                string quoted = null;
                 if (i < n && line[i] == '"')
                 {
                     var sb = new StringBuilder();
@@ -382,22 +407,21 @@ namespace MetricLens.Data
                         i++;
                     }
                     while (i < n && line[i] != _sep) i++;
-                    quoted = sb.ToString();
-                    cell = quoted.AsSpan();
+                    cell = sb.ToString().AsSpan();
                 }
                 else
                 {
-                    int j = line.IndexOf(_sep, i);
-                    if (j < 0) j = n;
-                    cell = line.AsSpan(i, j - i);
+                    int j = line.Slice(i).IndexOf(_sep);
+                    j = j < 0 ? n : i + j;
+                    cell = line.Slice(i, j - i);
                     i = j;
                 }
 
-                if (col == _timeCol) _timeText = quoted ?? cell.ToString();
-                else if (col == _dateCol) _dateText = quoted ?? cell.ToString();
-                else if (col == _eventCol) _eventText = quoted ?? cell.ToString();
-                else if (col == _modeCol) _modeText = quoted ?? cell.ToString();
-                else if (col == _busyCol) _busyText = quoted ?? cell.ToString();
+                if (col == _timeCol) timeText = cell;
+                else if (col == _dateCol) dateText = cell;
+                else if (col == _eventCol) eventText = cell;
+                else if (col == _modeCol) { }
+                else if (col == _busyCol) busyText = cell;
                 else if (col < _cols.Length && _cols[col] != null)
                 {
                     float v;
@@ -418,7 +442,7 @@ namespace MetricLens.Data
             if (_fmt == Fmt.MetricLens && col < _cols.Length) return;
 
             DateTime time;
-            if (!ParseTime(out time)) { _badRows++; return; }
+            if (!ParseTime(timeText, dateText, out time)) { _badRows++; return; }
             if (Rec.Start == DateTime.MinValue) Rec.Start = time;
             double tsec = (time - Rec.Start).TotalSeconds + _shift;
             // The clock went back (daylight saving, a time sync): go on one step after the last sample and keep that shift
@@ -430,16 +454,16 @@ namespace MetricLens.Data
                 tsec = next;
             }
 
-            string ev = (_eventText ?? "").Trim();
-            if (ev.Length > 0) AddMarker(time, tsec, ev);
+            var ev = eventText.Trim();
+            if (ev.Length > 0) AddMarker(time, tsec, ev.ToString());
             if (_fmt == Fmt.RogControl)
             {
-                string busy = (_busyText ?? "").Trim();
-                if (busy != _busyPrev)
+                var busy = busyText.Trim();
+                if (!busy.SequenceEqual(_busyPrev.AsSpan()))
                 {
                     if (_busyPrev.Length > 0) AddMarker(time, tsec, "end: " + _busyPrev);
-                    if (busy.Length > 0) AddMarker(time, tsec, "start: " + busy);
-                    _busyPrev = busy;
+                    _busyPrev = busy.ToString();
+                    if (_busyPrev.Length > 0) AddMarker(time, tsec, "start: " + _busyPrev);
                 }
             }
             // An event row of a MetricLens file carries no values.
@@ -477,12 +501,46 @@ namespace MetricLens.Data
         // A number; with another separator than the comma (a European CSV), a decimal comma too. No string per value.
         bool Num(ReadOnlySpan<char> t, out float v)
         {
-            if (float.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out v)) return true;
+            if (FastFloat(t, out v) || float.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out v)) return true;
             if (_sep == ',' || t.Length > 64 || t.IndexOf(',') < 0) return false;
             Span<char> copy = stackalloc char[t.Length];
             t.CopyTo(copy);
             copy.Replace(',', '.');
             return float.TryParse(copy, NumberStyles.Float, CultureInfo.InvariantCulture, out v);
+        }
+
+        static readonly float[] Pow10 = { 1f, 10f, 100f, 1e3f, 1e4f, 1e5f, 1e6f, 1e7f, 1e8f, 1e9f, 1e10f };
+
+        // Plain decimals ("-12", "45.125", the collector writes "0.###") without float.TryParse: the digits make an integer
+        // below 2^24 and a power of ten up to 10^10, both exact in a float, so the one division is rounded correctly and
+        // gives the same float as TryParse. Anything else (exponents, more digits, a decimal comma) goes to TryParse.
+        internal static bool FastFloat(ReadOnlySpan<char> t, out float v)
+        {
+            v = 0;
+            int i = 0, n = t.Length;
+            bool neg = false;
+            if (n > 0 && t[0] == '-') { neg = true; i = 1; }
+            if (i >= n || n - i > 9) return false;
+            int m = 0, digits = 0, frac = -1;
+            for (; i < n; i++)
+            {
+                char c = t[i];
+                if (c == '.')
+                {
+                    if (frac >= 0) return false;
+                    frac = 0;
+                    continue;
+                }
+                int d = c - '0';
+                if ((uint)d > 9) return false;
+                m = m * 10 + d;
+                digits++;
+                if (frac >= 0) frac++;
+            }
+            if (digits == 0 || m >= 1 << 24) return false;
+            float f = frac > 0 ? m / Pow10[frac] : m;
+            v = neg ? -f : f;
+            return true;
         }
 
         static readonly string[] HwinfoFormats =
@@ -492,21 +550,21 @@ namespace MetricLens.Data
             "d/M/yyyy H:m:s.fff", "d/M/yyyy H:m:s"
         };
 
-        bool ParseTime(out DateTime t)
+        bool ParseTime(ReadOnlySpan<char> timeText, ReadOnlySpan<char> dateText, out DateTime t)
         {
             t = DateTime.MinValue;
-            string s = (_timeText ?? "").Trim();
+            var s = timeText.Trim();
             if (s.Length == 0) return false;
             var inv = CultureInfo.InvariantCulture;
             if (_fmt == Fmt.HWiNFO)
             {
-                string d = (_dateText ?? "").Trim();
-                return DateTime.TryParseExact(d + " " + s, HwinfoFormats, inv, DateTimeStyles.AllowWhiteSpaces, out t);
+                string d = dateText.Trim().ToString();
+                return DateTime.TryParseExact(d + " " + s.ToString(), HwinfoFormats, inv, DateTimeStyles.AllowWhiteSpaces, out t);
             }
-            if (!_secondsTime && !_timeOnly && DateTime.TryParseExact(s, ExactFormats, inv, DateTimeStyles.None, out t)) return true;
+            if (!_secondsTime && !_timeOnly && (FastTime(s, out t) || DateTime.TryParseExact(s, ExactFormats, inv, DateTimeStyles.None, out t))) return true;
             if (_fmt != Fmt.Generic) return false;
             double sec;
-            if ((_secondsTime || Rec.Count == 0) && double.TryParse(_sep != ',' ? s.Replace(',', '.') : s, NumberStyles.Float, inv, out sec))
+            if ((_secondsTime || Rec.Count == 0) && double.TryParse(_sep != ',' ? s.ToString().Replace(',', '.') : s, NumberStyles.Float, inv, out sec))
             {
                 _secondsTime = true;
                 t = SecondsBase.AddSeconds(sec);
@@ -527,6 +585,32 @@ namespace MetricLens.Data
             if (_timeOnly) return false;
             return DateTime.TryParse(s, inv, DateTimeStyles.AllowWhiteSpaces, out t)
                 || DateTime.TryParse(s, CultureInfo.CurrentCulture, DateTimeStyles.AllowWhiteSpaces, out t);
+        }
+
+        // RecordingWriter.TimeFormat ("yyyy-MM-dd HH:mm:ss.fff", every MetricLens row) read by hand: several times faster
+        // than TryParseExact. Anything else (or an impossible date) is left to TryParseExact, so the result is the same.
+        internal static bool FastTime(ReadOnlySpan<char> s, out DateTime t)
+        {
+            t = default;
+            if (s.Length != 23 || s[4] != '-' || s[7] != '-' || s[10] != ' ' || s[13] != ':' || s[16] != ':' || s[19] != '.') return false;
+            int y = D(s, 0, 4), mo = D(s, 5, 2), d = D(s, 8, 2), h = D(s, 11, 2), mi = D(s, 14, 2), sec = D(s, 17, 2), ms = D(s, 20, 3);
+            if (y < 1 || mo < 1 || mo > 12 || d < 1 || h < 0 || h > 23 || mi < 0 || mi > 59 || sec < 0 || sec > 59 || ms < 0) return false;
+            if (d > DateTime.DaysInMonth(y, mo)) return false;
+            t = new DateTime(y, mo, d, h, mi, sec, ms);
+            return true;
+        }
+
+        // The number of `count` digits at `at`, or -1 when one of them is not a digit.
+        static int D(ReadOnlySpan<char> s, int at, int count)
+        {
+            int v = 0;
+            for (int k = 0; k < count; k++)
+            {
+                int c = s[at + k] - '0';
+                if ((uint)c > 9) return -1;
+                v = v * 10 + c;
+            }
+            return v;
         }
     }
 }
