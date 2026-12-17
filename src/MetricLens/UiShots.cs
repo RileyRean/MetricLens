@@ -42,6 +42,12 @@ namespace MetricLens.Viewer
 
         // Why the pictures may not be taken, or null: METRICLENS_DATA must name a folder that does not exist yet or is
         // empty, so the demo never writes into (or moves) a real data folder.
+        // Writes error.txt into the pictures folder (the CI prints it). Never throws.
+        public static void WriteError(string outDir, string text)
+        {
+            try { Directory.CreateDirectory(outDir); File.AppendAllText(Path.Combine(outDir, "error.txt"), text + Environment.NewLine); } catch { }
+        }
+
         public static string Refuse()
         {
             string env = Environment.GetEnvironmentVariable("METRICLENS_DATA");

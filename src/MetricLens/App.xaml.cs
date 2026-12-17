@@ -73,7 +73,12 @@ namespace MetricLens.Viewer
             // Colours and language before the first window is made (Settings, Appearance). The picture mode never
             // reads or writes the user's own settings.
             if (shots >= 0 && shots + 1 < e.Args.Length) ViewerSettings.ReadOnly = true;
-            ApplyLook(ViewerSettings.Load());
+            try { ApplyLook(ViewerSettings.Load()); }
+            catch (Exception ex) when (shots >= 0 && shots + 1 < e.Args.Length)
+            {
+                Log.Error("Look not applied: " + ex);
+                UiShots.WriteError(e.Args[shots + 1], "Look not applied: " + ex);
+            }
             if (shots >= 0 && shots + 1 < e.Args.Length)
             {
                 // Only into a data folder of its own: the demo writes recordings, the collector state and the sensor list,
@@ -89,11 +94,21 @@ namespace MetricLens.Viewer
                 ViewerSettings.ReadOnly = true;
                 List<string> demo;
                 try { demo = UiShots.Prepare(); }
-                catch (Exception ex) { Log.Error("Demo data not written: " + ex); Shutdown(3); return; }
-                var sw = new MainWindow { Width = 1440, Height = 900, WindowState = WindowState.Normal, WindowStartupLocation = WindowStartupLocation.Manual, Left = 0, Top = 0 };
-                sw.Show();
-                _main = sw;
-                UiShots.Run(sw, e.Args[shots + 1], demo);
+                catch (Exception ex) { Log.Error("Demo data not written: " + ex); UiShots.WriteError(e.Args[shots + 1], "Demo data not written: " + ex); Shutdown(3); return; }
+                try
+                {
+                    var sw = new MainWindow { Width = 1440, Height = 900, WindowState = WindowState.Normal, WindowStartupLocation = WindowStartupLocation.Manual, Left = 0, Top = 0 };
+                    sw.Show();
+                    _main = sw;
+                    UiShots.Run(sw, e.Args[shots + 1], demo);
+                }
+                catch (Exception ex)
+                {
+                    // The CI log shows error.txt: without it a failed start leaves no trace there.
+                    Log.Error("Pictures not taken: " + ex);
+                    UiShots.WriteError(e.Args[shots + 1], "Main window failed: " + ex);
+                    Shutdown(4);
+                }
                 return;
             }
             bool first;
