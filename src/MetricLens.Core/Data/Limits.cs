@@ -201,6 +201,7 @@ namespace MetricLens.Data
             double step = rec.TypicalStep(), gap = GapLimit(rec);
             var reasons = (LimitReason[])Enum.GetValues(typeof(LimitReason));
             var open = new LimitBand[reasons.Length];
+            var byReason = reasons.Select(x => sources.Where(src => src.Reason == x).ToArray()).ToArray();
             int n = rec.Count;
             for (int i = 0; i < n; i++)
             {
@@ -208,9 +209,9 @@ namespace MetricLens.Data
                 for (int r = 0; r < reasons.Length; r++)
                 {
                     Source hit = null;
-                    foreach (var src in sources)
+                    foreach (var src in byReason[r])
                     {
-                        if (src.Reason != reasons[r] || i >= src.Data.Values.Count) continue;
+                        if (i >= src.Data.Values.Count) continue;
                         float v = src.Data.Values[i];
                         if (!float.IsNaN(v) && v >= src.At) { hit = src; break; }
                     }

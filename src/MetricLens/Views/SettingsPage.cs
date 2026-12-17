@@ -267,6 +267,9 @@ namespace MetricLens.Viewer
                     Ui.Note("Recordings you keep (Recordings page, right-click, Keep) are never deleted, so you can compare against them months later."))));
             CheckFolder();
 
+            // ---------- analysis (the viewer's own choices, saved at once) ----------
+            AddAnalysisSection(owner.Workspace);
+
             // ---------- startup and tray (the viewer's own choices, saved at once like the update choice) ----------
             var vs = owner.Workspace.S;
             var startWin = Ui.Check("Start MetricLens when I sign in to Windows");
@@ -349,6 +352,68 @@ namespace MetricLens.Viewer
             IsVisibleChanged += (s, a) => { if (IsVisible) { _timer.Start(); ShowState(); } else _timer.Stop(); };
             Unloaded += (s, a) => _timer.Stop();
             ShowState();
+        }
+
+        // When a run counts as at a limit (the shaded bands on the Compare page and "At limit" in its results). Saved for
+        // this user at once (Enter or leaving a box), like the startup choices; the open runs are worked out again.
+        void AddAnalysisSection(Workspace ws)
+        {
+            var cur = ws.S.Limits;
+            var cpu = Ui.Number(56);
+            var gpu = Ui.Number(56);
+            var hot = Ui.Number(56);
+            var flags = Ui.Check("Use limit flags where the recording has them (HWiNFO's Thermal Throttling, Power Limit Exceeded, Performance Limit and the like)");
+            var temps = Ui.Check("Count CPU and GPU temperatures at or above these values as a thermal limit");
+            var state = Ui.Status();
+            cpu.Text = cur.CpuTemp.ToString("0.#", CultureInfo.CurrentCulture);
+            gpu.Text = cur.GpuTemp.ToString("0.#", CultureInfo.CurrentCulture);
+            hot.Text = cur.GpuHotSpot.ToString("0.#", CultureInfo.CurrentCulture);
+            flags.IsChecked = cur.UseFlags;
+            temps.IsChecked = cur.UseTemperatures;
+            Func<TextBox, double, double> read = (box, old) =>
+            {
+                double v;
+                string t = box.Text.Trim();
+                if ((double.TryParse(t, NumberStyles.Float, CultureInfo.CurrentCulture, out v) || double.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out v)) && LimitSettings.ValidTemp(v)) return v;
+                box.Text = old.ToString("0.#", CultureInfo.CurrentCulture);
+                state.Foreground = Ui.Warn;
+                state.Text = "Temperatures from 30 to 150 °C. '" + t + "' was not taken.";
+                return old;
+            };
+            Action apply = () =>
+            {
+                var now = ws.S.Limits;
+                var next = now.Clone();
+                state.Foreground = Ui.Muted;
+                state.Text = "";
+                next.CpuTemp = read(cpu, now.CpuTemp);
+                next.GpuTemp = read(gpu, now.GpuTemp);
+                next.GpuHotSpot = read(hot, now.GpuHotSpot);
+                next.UseFlags = flags.IsChecked == true;
+                next.UseTemperatures = temps.IsChecked == true;
+                if (next.Key == now.Key) return;
+                ws.SetLimits(next);
+                if (state.Text.Length == 0) state.Text = "Saved. The open runs show the new limit bands.";
+            };
+            foreach (var box in new[] { cpu, gpu, hot })
+            {
+                box.KeyDown += (s, a) => { if (a.Key == System.Windows.Input.Key.Enter) apply(); };
+                box.LostKeyboardFocus += (s, a) => apply();
+            }
+            flags.Click += (s, a) => apply();
+            temps.Click += (s, a) => apply();
+            Func<string, TextBlock> unit = t => new TextBlock { Text = t, Foreground = Ui.Muted, VerticalAlignment = VerticalAlignment.Center };
+            AddSection("Analysis", Ui.Card(Ui.Stack(
+                Ui.Title("Thermal, power and current limits"),
+                Ui.Note("The Compare page shades the stretches where a run was held back by a limit (red: thermal, amber: power, current or other) and shows the time at a limit in each run's results. LibreHardwareMonitor gives no throttle flags of its own, so MetricLens recordings use the temperatures below; HWiNFO logs also have limit flags."),
+                flags,
+                temps,
+                Ui.Row("CPU at or above", cpu, unit("°C (most CPUs throttle from 95 to 105 °C)")),
+                Ui.Row("GPU at or above", gpu, unit("°C (NVIDIA GPUs lower their clocks from about 83 °C)")),
+                Ui.Row("GPU hot spot or memory junction at or above", hot, unit("°C")),
+                state,
+                Ui.Section("Visible range table"),
+                Ui.Note("The table beside the graphs shows Min, the 1st percentile (P1), Avg, the 99th percentile (P99) and Max over the time shown, and the time above a value you set under each graph's title in the table (95 °C for temperatures at first; any unit can have one). Right-click the table or the results, or use Copy in the toolbar, to copy them as text or Markdown or save them as CSV."))));
         }
 
         void ShowUpdate()

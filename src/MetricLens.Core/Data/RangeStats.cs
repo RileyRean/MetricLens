@@ -23,8 +23,8 @@ namespace MetricLens.Data
 
         public RangeStats Of(Recording rec, SeriesData s, double from, double to, double above = double.NaN)
         {
-            var r = new RangeStats { Basic = SeriesStats.Of(rec, s, from, to), P1 = double.NaN, P99 = double.NaN, Above = double.NaN };
-            if (!r.Basic.Ok) { if (!double.IsNaN(above) && rec != null && s != null) r.Above = 0; return r; }
+            var r = new RangeStats { Basic = new SeriesStats { Min = double.NaN, Max = double.NaN, Avg = double.NaN }, P1 = double.NaN, P99 = double.NaN, Above = double.NaN };
+            if (rec == null || s == null || rec.Count == 0) return r;
             int i0 = rec.LowerBound(from);
             int i1 = rec.LowerBound(to);
             if (i1 < rec.Count && rec.T[i1] <= to) i1++;
@@ -33,11 +33,15 @@ namespace MetricLens.Data
             int n = 0;
             double over = 0, step = rec.TypicalStep(), gap = Limits.GapLimit(rec);
             bool count = !double.IsNaN(above);
+            double sum = 0, lo = double.MaxValue, hi = double.MinValue;
             for (int i = i0; i < end; i++)
             {
                 float v = s.Values[i];
                 if (float.IsNaN(v)) continue;
                 _buf[n++] = v;
+                sum += v;
+                if (v < lo) lo = v;
+                if (v > hi) hi = v;
                 if (count && v > above)
                 {
                     double a = rec.T[i], b = a + Limits.Span(rec, i, step, gap);
@@ -46,6 +50,8 @@ namespace MetricLens.Data
             }
             if (count) r.Above = over;
             if (n == 0) return r;
+            // The same numbers as SeriesStats.Of, from the same pass.
+            r.Basic = new SeriesStats { Count = n, Min = lo, Max = hi, Avg = sum / n };
             int k99 = Rank(0.99, n), k1 = Rank(0.01, n);
             r.P99 = Select(_buf, 0, n - 1, k99);
             // Everything left of k99 is at most the 99th percentile now: the 1st is found among those.

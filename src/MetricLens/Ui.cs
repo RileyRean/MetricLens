@@ -207,7 +207,7 @@ namespace MetricLens.Viewer
         // Segoe MDL2 glyphs used in the toolbar.
         public const string GlyphOpen = "\uE8E5", GlyphLive = "\uE768", GlyphFit = "\uE9A6", GlyphZoomOut = "\uE71F",
             GlyphMarker = "\uE7C1", GlyphRecord = "\uE7C8", GlyphStop = "\uE71A", GlyphImage = "\uE722", GlyphSettings = "\uE713",
-            GlyphUpdate = "\uE896";
+            GlyphUpdate = "\uE896", GlyphCopy = "\uE8C8";
 
         // A flat toolbar button with an icon and an optional text.
         // The one main action of a page or window, filled with the accent (App.xaml 'Primary').

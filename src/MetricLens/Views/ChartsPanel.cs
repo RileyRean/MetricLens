@@ -165,7 +165,8 @@ namespace MetricLens.Viewer
                 {
                     string what = r.Rec.Benchmark.Length > 0 ? r.Rec.Benchmark : r.Rec.Title;
                     string when = r.Rec.Start.Year > 2000 ? "  ·  " + r.Rec.Start.ToString("d MMM HH:mm", System.Globalization.CultureInfo.CurrentCulture) : "";
-                    body.Children.Add(new TextBlock { Text = r.Letter + "  ·  " + what + when, Foreground = Ui.Muted, FontSize = 11, Margin = new Thickness(0, 6, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis });
+                    string label = r.Label;
+                    body.Children.Add(new TextBlock { Text = r.Letter + (label.Length > 0 ? "  ·  " + label : "") + "  ·  " + what + when, Foreground = Ui.Muted, FontSize = 11, Margin = new Thickness(0, 6, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis });
                     body.Children.Add(Add(new Chart(_ws, g, r, 120)));
                 }
             }
@@ -182,6 +183,7 @@ namespace MetricLens.Viewer
             var extra = g.Series.Where(s => _ws.ColorOf(s.Id) == Ui.Extra).ToList();
             foreach (var s in g.Series.Where(s => _ws.ColorOf(s.Id) != Ui.Extra)) main.Children.Add(Entry(g, s));
             box.Children.Add(main);
+            if (!_ws.S.Stacked && _ws.Runs.Count > 1) box.Children.Add(RunsLegend());
             if (extra.Count == 0) return box;
 
             bool open = _openLegends.Contains(g.Key);
@@ -207,6 +209,22 @@ namespace MetricLens.Viewer
             return box;
         }
 
+        // In the overlay, runs differ by line style: one entry per run with its style, letter and label.
+        UIElement RunsLegend()
+        {
+            var row = new WrapPanel { Margin = new Thickness(0, 2, 0, 0) };
+            foreach (var r in _ws.Runs)
+            {
+                var item = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 1, 16, 1), ToolTip = "Run " + r.Heading + ": " + r.Rec.Title };
+                var dash = new Line { X1 = 0, X2 = 18, Y1 = 1.5, Y2 = 1.5, Stroke = Ui.Muted, StrokeThickness = 2, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) };
+                if (r.Dash != null) dash.StrokeDashArray = new DoubleCollection(r.Dash);
+                item.Children.Add(dash);
+                item.Children.Add(new TextBlock { Text = r.ShortHeading, Foreground = Ui.Muted, FontSize = 11.5 });
+                row.Children.Add(item);
+            }
+            return row;
+        }
+
         UIElement Entry(Group g, SeriesInfo s)
         {
             bool on = _ws.Visible(s);
@@ -226,24 +244,60 @@ namespace MetricLens.Viewer
         // Saves the graphs as a PNG at twice the screen resolution.
         public string SaveImage(string path)
         {
+            var bmp = Render();
+            if (bmp == null) return "Nothing to save.";
+            var enc = new PngBitmapEncoder();
+            enc.Frames.Add(BitmapFrame.Create(bmp));
+            using (var fs = File.Create(path)) enc.Save(fs);
+            return "Saved " + System.IO.Path.GetFileName(path) + ".";
+        }
+
+        // Puts the graphs on the clipboard as a picture (for a chat or a forum post).
+        public string CopyImage()
+        {
+            var bmp = Render();
+            if (bmp == null) return "Nothing to copy.";
+            Clipboard.SetImage(bmp);
+            return "The graphs are on the clipboard as a picture.";
+        }
+
+        // The graphs at twice the screen resolution, with a line on top that names the runs (letter, label, benchmark,
+        // date), so a picture shared alone still says what it shows. Null when there is nothing to draw.
+        BitmapSource Render()
+        {
             double w = ActualWidth, h = ActualHeight;
-            if (w < 10 || h < 10) return "Nothing to save.";
+            if (w < 10 || h < 10) return null;
             // Graphs scrolled out of view skipped their last redraws: draw them now.
             foreach (var c in _charts) c.RefreshAll();
             UpdateLayout();
             const double scale = 2;
-            var rtb = new RenderTargetBitmap((int)(w * scale), (int)(h * scale), 96 * scale, 96 * scale, PixelFormats.Pbgra32);
+            var head = new FormattedText(RunsCaption(), System.Globalization.CultureInfo.CurrentCulture, FlowDirection.LeftToRight, new Typeface("Segoe UI"), 12, Ui.Text, 1.0)
+            {
+                MaxTextWidth = Math.Max(10, w - 28), MaxLineCount = 4, Trimming = TextTrimming.CharacterEllipsis
+            };
+            double top = Math.Ceiling(head.Height + 12);
+            var rtb = new RenderTargetBitmap((int)(w * scale), (int)((h + top) * scale), 96 * scale, 96 * scale, PixelFormats.Pbgra32);
             var dv = new DrawingVisual();
             using (var dc = dv.RenderOpen())
             {
-                dc.DrawRectangle(Ui.Page, null, new Rect(0, 0, w, h));
-                dc.DrawRectangle(new VisualBrush(this) { Stretch = Stretch.None, AlignmentX = AlignmentX.Left, AlignmentY = AlignmentY.Top }, null, new Rect(0, 0, w, h));
+                dc.DrawRectangle(Ui.Page, null, new Rect(0, 0, w, h + top));
+                dc.DrawText(head, new Point(14, 10));
+                dc.DrawRectangle(new VisualBrush(this) { Stretch = Stretch.None, AlignmentX = AlignmentX.Left, AlignmentY = AlignmentY.Top }, null, new Rect(0, top, w, h));
             }
             rtb.Render(dv);
-            var enc = new PngBitmapEncoder();
-            enc.Frames.Add(BitmapFrame.Create(rtb));
-            using (var fs = File.Create(path)) enc.Save(fs);
-            return "Saved " + System.IO.Path.GetFileName(path) + ".";
+            rtb.Freeze();
+            return rtb;
+        }
+
+        // "A · CO -20: Cinebench R23, 14 Dec 20:15    B: Cinebench R23, 12 Dec 19:40"
+        string RunsCaption()
+        {
+            return string.Join("     ", _ws.Runs.Select(r =>
+            {
+                string what = r.Rec.Benchmark.Length > 0 ? r.Rec.Benchmark : r.Rec.Title;
+                string when = r.Rec.Start.Year > 2000 ? ", " + r.Rec.Start.ToString("d MMM HH:mm", System.Globalization.CultureInfo.CurrentCulture) : "";
+                return r.Heading + ": " + what + when;
+            }));
         }
     }
 }

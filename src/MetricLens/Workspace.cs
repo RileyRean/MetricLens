@@ -58,6 +58,40 @@ namespace MetricLens.Viewer
             }
         }
 
+        // The run's notes (label, note, tags, score) from its side file, read with the recording off the UI thread and again
+        // through Workspace.MetaChanged. Never null.
+        public RunMeta Meta = new RunMeta();
+
+        // The short name next to the letter (RunLabel: the notes' label, else a kept recording's name), "" for none.
+        public string Label { get { return RunLabel.Of(Meta, Rec.Path); } }
+        // "A" or "A · CO -20".
+        public string Heading { get { return RunLabel.WithLetter(Letter, Label); } }
+        // The same, with the label cut for tight places (tooltip columns, legends).
+        public string ShortHeading { get { return RunLabel.WithLetter(Letter, RunLabel.Short(Label, 16)); } }
+
+        // Time at a limit, the limit bands, energy and heat soak (RunAnalysis): worked out with the summary, again when the
+        // data, the markers or the limit settings changed, for a live run at most every 5 seconds.
+        RunAnalysis _analysis;
+        RunSummary _analysisOf;
+        string _analysisKey;
+        DateTime _analysisAt;
+
+        public RunAnalysis Analysis(LimitSettings limits)
+        {
+            var sum = Summary;
+            string key = limits != null ? limits.Key : "";
+            bool stale = _analysis == null || !ReferenceEquals(_analysisOf, sum) || _analysisKey != key;
+            bool settings = _analysis != null && _analysisKey != key;
+            if (stale && (_analysis == null || settings || !Live || (DateTime.UtcNow - _analysisAt).TotalSeconds >= 5))
+            {
+                _analysis = RunAnalysis.Of(Rec, sum, limits);
+                _analysisOf = sum;
+                _analysisKey = key;
+                _analysisAt = DateTime.UtcNow;
+            }
+            return _analysis;
+        }
+
         public void SetAnchor(Marker m)
         {
             Anchor = m != null ? m.T : 0;
@@ -323,12 +357,14 @@ namespace MetricLens.Viewer
             {
                 var reader = new RecordingReader(path);
                 var read = System.Diagnostics.Stopwatch.StartNew();
-                await Task.Run(() => reader.ReadMore(!live));
+                // The run notes (label) come with the recording, on the same worker.
+                RunMeta meta = null;
+                await Task.Run(() => { reader.ReadMore(!live); meta = RunMeta.Load(path); });
                 read.Stop();
                 if (reader.Rec.Count == 0 && !live) throw new InvalidDataException("No samples with a time this program understands.");
                 _opening.Remove(full);
                 var shown = System.Diagnostics.Stopwatch.StartNew();
-                bool added = AddRun(reader, live);
+                bool added = AddRun(reader, live, meta);
                 long built = shown.ElapsedMilliseconds;
                 string what = Path.GetFileName(path) + " (" + reader.Rec.Count + " samples x " + reader.Rec.Series.Count + " series)";
                 // Loaded runs after the layout and drawing of the graphs.
@@ -354,11 +390,11 @@ namespace MetricLens.Viewer
                 + (r.HasEnd && r.EndNote.StartsWith("unexpected", StringComparison.OrdinalIgnoreCase) ? " It ended unexpectedly (crash or power loss)." : "");
         }
 
-        bool AddRun(RecordingReader reader, bool live)
+        bool AddRun(RecordingReader reader, bool live, RunMeta meta = null)
         {
             if (Runs.Count >= MaxRuns) return false;
             int slot = Enumerable.Range(0, MaxRuns).First(i => Runs.All(r => r.Slot != i));
-            var run = new Run { Rec = reader.Rec, Reader = live ? reader : null, Live = live, Slot = slot, MarkersSeen = reader.Rec.Markers.Count };
+            var run = new Run { Rec = reader.Rec, Reader = live ? reader : null, Live = live, Slot = slot, MarkersSeen = reader.Rec.Markers.Count, Meta = meta ?? new RunMeta() };
             run.DefaultAnchor();
             Runs.Add(run);
             Runs.Sort((a, b) => a.Slot.CompareTo(b.Slot));
@@ -400,6 +436,51 @@ namespace MetricLens.Viewer
             r.Offset = offset;
             FireRedraw();
             return true;
+        }
+
+        // ---------- run notes and analysis ----------
+
+        // The run notes of a recording changed (saved by the notes editor, or the side file followed a move): its open run,
+        // if any, reads them again off the UI thread and every place that shows its label is built again. Call it on the
+        // UI thread after RunMeta.Save; a path that is not open is ignored.
+        public async void MetaChanged(string path)
+        {
+            var r = RunOf(path);
+            if (r == null) return;
+            string p = r.Rec.Path;
+            RunMeta meta;
+            try { meta = await Task.Run(() => RunMeta.Load(p)); }
+            catch (Exception ex) { Log.Warn("Run notes of " + p + ": " + ex.Message); return; }
+            if (!Runs.Contains(r)) return;
+            r.Meta = meta ?? new RunMeta();
+            FireRebuild();
+        }
+
+        // Time at a limit, limit bands, energy and heat soak of a run with the user's limit settings (cached per run).
+        public RunAnalysis AnalysisOf(Run r) { return r.Analysis(S.Limits); }
+
+        // The limit settings changed (Settings, Analysis): saved, and the bands and results are worked out again.
+        public void SetLimits(LimitSettings limits)
+        {
+            S.Limits = (limits ?? new LimitSettings()).Clean();
+            S.Save();
+            FireRebuild();
+        }
+
+        // The "Above" value of the range table for a unit, NaN when none is set.
+        public double AboveFor(string unit)
+        {
+            double v;
+            return S.Above.TryGetValue(unit ?? "", out v) ? v : double.NaN;
+        }
+
+        // Sets (or with NaN clears) the "Above" value of a unit; the table works its numbers out again.
+        public void SetAbove(string unit, double value)
+        {
+            unit = unit ?? "";
+            if (double.IsNaN(value) || double.IsInfinity(value)) S.Above.Remove(unit); else S.Above[unit] = value;
+            S.Save();
+            FireRedraw();
         }
 
         // ---------- series ----------
