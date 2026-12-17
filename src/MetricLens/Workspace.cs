@@ -307,10 +307,19 @@ namespace MetricLens.Viewer
             try
             {
                 var reader = new RecordingReader(path);
+                var read = System.Diagnostics.Stopwatch.StartNew();
                 await Task.Run(() => reader.ReadMore(!live));
+                read.Stop();
                 if (reader.Rec.Count == 0 && !live) throw new InvalidDataException("No samples with a time this program understands.");
                 _opening.Remove(full);
-                if (AddRun(reader, live)) Say(Describe(reader.Rec));
+                var shown = System.Diagnostics.Stopwatch.StartNew();
+                bool added = AddRun(reader, live);
+                long built = shown.ElapsedMilliseconds;
+                string what = Path.GetFileName(path) + " (" + reader.Rec.Count + " samples x " + reader.Rec.Series.Count + " series)";
+                // Loaded runs after the layout and drawing of the graphs.
+                _ = Dispatcher.CurrentDispatcher.BeginInvoke(new Action(() => Log.Info("Timing: opened " + what + ": read in " + read.ElapsedMilliseconds
+                    + " ms on a worker, graphs and tables built in " + built + " ms, drawn after " + shown.ElapsedMilliseconds + " ms")), DispatcherPriority.Loaded);
+                if (added) Say(Describe(reader.Rec));
                 else Say(Path.GetFileName(path) + " was not added: " + MaxRuns + " runs are open already.");
             }
             catch (Exception ex)
