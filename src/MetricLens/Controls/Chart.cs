@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -13,7 +14,8 @@ namespace MetricLens.Viewer
     // One line chart: the series of one group (one type and unit, so one y axis), for all runs (overlay, runs told apart
     // by line style) or for one run (stacked lanes). The y scale is shared by every lane of a group, so lanes compare fairly.
     // Drawing comes from RogControl's Statistics chart: 2 px lines, gaps break the line, and with more samples than
-    // pixels each pixel column keeps its lowest and highest value so short peaks stay visible.
+    // pixels each pixel column keeps its lowest and highest value so short peaks stay visible (Core's LineDecimator: the
+    // sample positions are worked out once per run for all lines of a graph, then each line reads only its values).
     //
     // Mouse: point = cursor in every chart, with a tooltip of every run's values in the chart under the pointer;
     // wheel = zoom in or out at the pointer (Shift + wheel scrolls the page); click = pin the cursor (right click or Esc
@@ -185,9 +187,11 @@ namespace MetricLens.Viewer
                     if (!_ws.Visible(s)) continue;
                     var d = r.Rec.Get(s.Id);
                     if (d == null) continue;
-                    for (int i = i0; i <= i1 && i < d.Values.Count; i++)
+                    var vals = CollectionsMarshal.AsSpan(d.Values);
+                    int end = Math.Min(i1, vals.Length - 1);
+                    for (int i = i0; i <= end; i++)
                     {
-                        float v = d.Values[i];
+                        float v = vals[i];
                         if (float.IsNaN(v) || float.IsInfinity(v)) continue;
                         if (v < lo) lo = v;
                         if (v > hi) hi = v;
@@ -247,11 +251,25 @@ namespace MetricLens.Viewer
             {
                 bool overlay = _only == null && _ws.Runs.Count > 1;
                 foreach (var r in DrawRuns)
-                    foreach (var s in _g.Series.Where(_ws.Visible))
+                {
+                    // The run's sample positions are worked out once for all of this graph's lines.
+                    int i0, i1;
+                    Window(r, out i0, out i1);
+                    if (i1 < i0) continue;
+                    bool prepared = false;
+                    foreach (var s in _g.Series)
                     {
-                        var geo = BuildLine(r, s);
-                        if (geo != null) _geos.Add(Tuple.Create(s, geo, overlay ? r.Dash : null));
+                        if (!_ws.Visible(s)) continue;
+                        var values = r.Rec.Get(s.Id);
+                        if (values == null) continue;
+                        if (!prepared)
+                        {
+                            Lines.Prepare(r.Rec, i0, i1, Math.Max(5, r.Rec.TypicalStep() * 3), r.Anchor, r.Offset, _ws.XMin, _ws.XMax, Left, PlotWidth);
+                            prepared = true;
+                        }
+                        _geos.Add(Tuple.Create(s, BuildLine(values), overlay ? r.Dash : null));
                     }
+                }
                 _geosValid = true;
             }
             // The highlighted series last, on top; the others faded while one is highlighted.
@@ -485,70 +503,22 @@ namespace MetricLens.Viewer
             return p;
         }
 
-        // The line of one series of one run in the window, in pixels of the current size and y scale; null when the run
-        // has no such series or no samples there.
-        StreamGeometry BuildLine(Run r, SeriesInfo s)
+        // Shared by every chart (all draw on the UI thread): the decimation and its point buffer are reused.
+        static readonly LineDecimator Lines = new LineDecimator();
+        static readonly List<LinePoint> LinePoints = new List<LinePoint>();
+
+        // The line of one series of the run Lines was prepared for, in pixels of the current size and y scale: gaps break
+        // it, and in a dense window each pixel column keeps its lowest and highest value (LineDecimator).
+        StreamGeometry BuildLine(SeriesData data)
         {
-            var data = r.Rec.Get(s.Id);
-            if (data == null) return null;
-            int i0, i1;
-            Window(r, out i0, out i1);
-            if (i1 < i0) return null;
-            double gap = Math.Max(5, r.Rec.TypicalStep() * 3);
-            double pw = PlotWidth;
-            bool dense = i1 - i0 > pw * 2;
-            var T = r.Rec.T;
-            var V = data.Values;
+            Lines.Build(data.Values, LinePoints);
             var geo = new StreamGeometry();
             using (var ctx = geo.Open())
-            {
-                bool open = false;
-                double prev = double.NaN;
-                int lastCol = int.MinValue;
-                double cMin = 0, cMax = 0, cMinT = 0, cMaxT = 0;
-                Action flush = () =>
+                foreach (var p in LinePoints)
                 {
-                    if (lastCol == int.MinValue) return;
-                    var a = cMinT <= cMaxT ? new Point(X(r.ToView(cMinT)), Y(cMin)) : new Point(X(r.ToView(cMaxT)), Y(cMax));
-                    var b = cMinT <= cMaxT ? new Point(X(r.ToView(cMaxT)), Y(cMax)) : new Point(X(r.ToView(cMinT)), Y(cMin));
-                    if (!open) { ctx.BeginFigure(a, false, false); open = true; } else ctx.LineTo(a, true, true);
-                    if (cMin != cMax) ctx.LineTo(b, true, true);
-                };
-                for (int i = i0; i <= i1 && i < V.Count; i++)
-                {
-                    double v = V[i];
-                    double t = T[i];
-                    bool broken = double.IsNaN(v) || (!double.IsNaN(prev) && t - prev > gap);
-                    if (broken)
-                    {
-                        if (dense) flush();
-                        lastCol = int.MinValue;
-                        open = false;
-                        if (double.IsNaN(v)) { prev = double.NaN; continue; }
-                    }
-                    prev = t;
-                    if (!dense)
-                    {
-                        var p = new Point(X(r.ToView(t)), Y(v));
-                        if (!open) { ctx.BeginFigure(p, false, false); open = true; } else ctx.LineTo(p, true, true);
-                        continue;
-                    }
-                    int col = (int)X(r.ToView(t));
-                    if (col != lastCol)
-                    {
-                        flush();
-                        lastCol = col;
-                        cMin = cMax = v;
-                        cMinT = cMaxT = t;
-                    }
-                    else
-                    {
-                        if (v < cMin) { cMin = v; cMinT = t; }
-                        if (v > cMax) { cMax = v; cMaxT = t; }
-                    }
+                    var pt = new Point(p.X, Y(p.V));
+                    if (p.Begin) ctx.BeginFigure(pt, false, false); else ctx.LineTo(pt, true, true);
                 }
-                if (dense) flush();
-            }
             geo.Freeze();
             return geo;
         }

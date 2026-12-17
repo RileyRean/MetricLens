@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
@@ -110,6 +111,138 @@ namespace MetricLens.Tests
             DateTime d;
             foreach (var t in new[] { "2026-02-29 00:00:00.000", "2026-13-01 00:00:00.000", "2026-12-14 24:00:00.000", "2026-12-14 13:45:10", "2026-12-14T13:45:10.123", "2026-12-14 13:-5:10.123", "0000-01-01 00:00:00.000" })
                 Assert.False(RecordingReader.FastTime(t.AsSpan(), out d), t);
+        }
+
+        // The chart's line building before LineDecimator (Chart.BuildLine), point for point, as the reference.
+        static List<LinePoint> OldLine(Recording rec, SeriesData data, int i0, int i1, double gap, double anchor, double offset, double xMin, double xMax, double left, double pw)
+        {
+            var pts = new List<LinePoint>();
+            Func<double, double> X = t => left + (t - anchor + offset - xMin) / (xMax - xMin) * pw;
+            bool dense = i1 - i0 > pw * 2;
+            var T = rec.T;
+            var V = data.Values;
+            bool open = false;
+            double prev = double.NaN;
+            int lastCol = int.MinValue;
+            double cMin = 0, cMax = 0, cMinT = 0, cMaxT = 0;
+            Action<double, double, bool> add = (x, v, begin) => pts.Add(new LinePoint { X = x, V = v, Begin = begin });
+            Action flush = () =>
+            {
+                if (lastCol == int.MinValue) return;
+                if (cMinT <= cMaxT) add(X(cMinT), cMin, !open); else add(X(cMaxT), cMax, !open);
+                open = true;
+                if (cMin != cMax) { if (cMinT <= cMaxT) add(X(cMaxT), cMax, false); else add(X(cMinT), cMin, false); }
+            };
+            for (int i = i0; i <= i1 && i < V.Count; i++)
+            {
+                double v = V[i];
+                double t = T[i];
+                bool broken = double.IsNaN(v) || (!double.IsNaN(prev) && t - prev > gap);
+                if (broken)
+                {
+                    if (dense) flush();
+                    lastCol = int.MinValue;
+                    open = false;
+                    if (double.IsNaN(v)) { prev = double.NaN; continue; }
+                }
+                prev = t;
+                if (!dense) { add(X(t), v, !open); open = true; continue; }
+                int col = (int)X(t);
+                if (col != lastCol)
+                {
+                    flush();
+                    lastCol = col;
+                    cMin = cMax = v;
+                    cMinT = cMaxT = t;
+                }
+                else
+                {
+                    if (v < cMin) { cMin = v; cMinT = t; }
+                    if (v > cMax) { cMax = v; cMaxT = t; }
+                }
+            }
+            if (dense) flush();
+            return pts;
+        }
+
+        static Recording Noisy(int samples, int series, int seed)
+        {
+            var rnd = new Random(seed);
+            var rec = new Recording();
+            for (int c = 0; c < series; c++) rec.AddSeries(new SeriesInfo { Id = "s" + c });
+            double t = 0;
+            for (int i = 0; i < samples; i++)
+            {
+                rec.T.Add(t);
+                // Mostly one second; now and then the same time again, or a gap of a minute.
+                int r = rnd.Next(100);
+                t += r < 3 ? 0 : r < 5 ? 60 : 1;
+                for (int c = 0; c < series; c++)
+                    rec.Series[c].Values.Add(rnd.Next(40) == 0 ? float.NaN : (float)Math.Round(rnd.NextDouble() * 100, rnd.Next(3)));
+            }
+            return rec;
+        }
+
+        [Fact]
+        public void LineDecimatorDrawsTheSamePointsAsBefore()
+        {
+            var dec = new LineDecimator();
+            var pts = new List<LinePoint>();
+            foreach (int samples in new[] { 0, 1, 2, 50, 1500, 20000 })
+            {
+                var rec = Noisy(samples, 4, samples);
+                foreach (double pw in new[] { 300.0, 1234.5 })
+                    foreach (var w in new[] { Tuple.Create(0.0, 0.0, -10.0, rec.Duration + 10), Tuple.Create(100.0, -3.5, 50.0, 900.0), Tuple.Create(7.0, 2.0, 1000.0, 1000.0 + rec.Duration / 3) })
+                    {
+                        double anchor = w.Item1, offset = w.Item2, xMin = w.Item3, xMax = Math.Max(w.Item4, xMin + 2);
+                        int i0 = Math.Max(0, rec.LowerBound(xMin + anchor - offset) - 1);
+                        int i1 = Math.Min(rec.Count - 1, rec.LowerBound(xMax + anchor - offset));
+                        if (i1 < i0) continue;
+                        dec.Prepare(rec, i0, i1, 5, anchor, offset, xMin, xMax, 56, pw);
+                        foreach (var s in rec.Series)
+                        {
+                            var want = OldLine(rec, s, i0, i1, 5, anchor, offset, xMin, xMax, 56, pw);
+                            dec.Build(s.Values, pts);
+                            Assert.Equal(want.Count, pts.Count);
+                            for (int k = 0; k < want.Count; k++)
+                            {
+                                Assert.Equal(want[k].X, pts[k].X);
+                                Assert.Equal(want[k].V, pts[k].V);
+                                Assert.Equal(want[k].Begin, pts[k].Begin);
+                            }
+                        }
+                    }
+            }
+        }
+
+        // A graph of 30 sensors over a whole day at one sample a second, 1200 pixels wide: what every zoom step, move and
+        // live second costs per graph.
+        [Fact]
+        public void LineDecimatorIsQuickForADay()
+        {
+            const int samples = 24 * 3600, series = 30;
+            var rec = Noisy(samples, series, 1);
+            double xMax = rec.Duration;
+            var dec = new LineDecimator();
+            var pts = new List<LinePoint>();
+            // Warm-up for both, so the times are not the JIT's.
+            OldLine(rec, rec.Series[0], 0, 1000, 5, 0, 0, 0, 1000, 56, 1200);
+            dec.Prepare(rec, 0, 1000, 5, 0, 0, 0, 1000, 56, 1200);
+            dec.Build(rec.Series[0].Values, pts);
+
+            var old = Stopwatch.StartNew();
+            int oldPoints = 0;
+            foreach (var s in rec.Series) oldPoints += OldLine(rec, s, 0, samples - 1, 5, 0, 0, 0, xMax, 56, 1200).Count;
+            old.Stop();
+            var now = Stopwatch.StartNew();
+            int newPoints = 0;
+            dec.Prepare(rec, 0, samples - 1, 5, 0, 0, 0, xMax, 56, 1200);
+            foreach (var s in rec.Series) { dec.Build(s.Values, pts); newPoints += pts.Count; }
+            now.Stop();
+            _out.WriteLine(string.Format(CultureInfo.InvariantCulture, "PERF lines of {0} sensors x {1} samples into 1200 px: before {2:0.0} ms, now {3:0.0} ms ({4} points)",
+                series, samples, old.Elapsed.TotalMilliseconds, now.Elapsed.TotalMilliseconds, newPoints));
+            Assert.Equal(oldPoints, newPoints);
+            Assert.True(now.ElapsedMilliseconds < 5000, "Lines took " + now.ElapsedMilliseconds + " ms");
         }
 
         [Fact]
