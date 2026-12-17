@@ -68,17 +68,57 @@ namespace MetricLens.Tests
         [Fact]
         public void ScriptStopsAndRestartsTheService()
         {
-            var lines = UpdateRelease.Script(@"C:\up\files", @"C:\Program Files\MetricLens", @"C:\Program Files\MetricLens\MetricLens.exe", 1234, "MetricLens", true, @"C:\ProgramData\MetricLens Update\previous", @"C:\ProgramData\MetricLens Update\update-failed.txt");
+            var lines = UpdateRelease.Script(@"C:\up\files", @"C:\Program Files\MetricLens", @"C:\Program Files\MetricLens\MetricLens.exe", 1234, "MetricLens", true, @"C:\ProgramData\MetricLens Update\previous", @"C:\ProgramData\MetricLens Update\update-failed.txt", @"C:\Windows\System32");
             string all = string.Join("\n", lines);
-            int stop = Array.FindIndex(lines, l => l.StartsWith("sc stop"));
+            int stop = Array.FindIndex(lines, l => l.StartsWith("\"C:\\Windows\\System32\\sc.exe\" stop"));
             int copy = Array.FindIndex(lines, l => l.Contains("\"%SRC%\" \"%DST%\""));
-            int start = Array.FindIndex(lines, l => l.Contains("sc start"));
+            int start = Array.FindIndex(lines, l => l.Contains("sc.exe\" start"));
             Assert.True(stop >= 0 && copy > stop && start > copy);
             Assert.Contains("set \"RESTART=1\"", all);
             Assert.DoesNotContain(lines, l => l.TrimStart().StartsWith("if") && l.Contains("("));
             // Nothing is written next to the program folder (the folder above it may be open to users).
             Assert.DoesNotContain(".previous", all);
             Assert.DoesNotContain("%DST%.", all);
+        }
+
+        // The script runs elevated: every program by its full path in system32, never found through PATH or the current
+        // folder, and never %SystemRoot% (an environment variable).
+        [Fact]
+        public void ScriptNamesProgramsByFullPath()
+        {
+            var lines = UpdateRelease.Script(@"C:\up\files", @"C:\Program Files\MetricLens", @"C:\Program Files\MetricLens\MetricLens.exe", 1234, "MetricLens", true, @"C:\ProgramData\MetricLens Update\previous", @"C:\ProgramData\MetricLens Update\update-failed.txt", @"C:\Windows\System32\");
+            string all = string.Join("\n", lines);
+            foreach (var tool in new[] { "chcp.com", "tasklist.exe", "findstr.exe", "timeout.exe", "sc.exe", "find.exe", "robocopy.exe" })
+                Assert.Contains("\"C:\\Windows\\System32\\" + tool + "\"", all);
+            Assert.DoesNotContain("SystemRoot", all, StringComparison.OrdinalIgnoreCase);
+            var bare = new System.Text.RegularExpressions.Regex(@"(^|[|&]\s*|\s)(chcp|tasklist|findstr|timeout|sc|find|robocopy)(\.exe|\.com)?\s");
+            foreach (var l in lines)
+                if (!l.StartsWith("set ") && !l.StartsWith("echo ")) Assert.DoesNotMatch(bare, l);
+        }
+
+        [Theory]
+        [InlineData(@"C:\Program Files\Metric%PATH%Lens")]
+        [InlineData(@"C:\Program Files\Metric^Lens")]
+        [InlineData(@"C:\Program Files\Metric!Lens")]
+        [InlineData("C:\\Program Files\\Metric\"Lens")]
+        public void PathsCmdWouldReadAsCodeAreRefused(string bad)
+        {
+            Assert.Contains("cannot use", UpdateRelease.ScriptPathProblem(bad));
+            Assert.Null(UpdateRelease.ScriptPathProblem(@"C:\Program Files\MetricLens (x64) & co"));
+            Assert.Throws<ArgumentException>(() => UpdateRelease.Script(@"C:\up\files", bad, bad + @"\MetricLens.exe", 1, "MetricLens", false, @"C:\b", @"C:\n.txt", @"C:\Windows\System32"));
+            Assert.Throws<ArgumentException>(() => UpdateRelease.Script(@"C:\up\files", @"C:\MetricLens", @"C:\MetricLens\MetricLens.exe", 1, "MetricLens", false, bad, @"C:\n.txt", @"C:\Windows\System32"));
+            Assert.Throws<ArgumentException>(() => UpdateRelease.Script(bad, @"C:\MetricLens", @"C:\MetricLens\MetricLens.exe", 1, "MetricLens", false, @"C:\b", @"C:\n.txt", @"C:\Windows\System32"));
+        }
+
+        [Fact]
+        public void InstallFolderWithScriptCharactersIsRefused()
+        {
+            string src = Path.Combine(_dir, "src"), dst = Path.Combine(_dir, "Metric%Lens");
+            Directory.CreateDirectory(src);
+            Directory.CreateDirectory(dst);
+            File.WriteAllText(Path.Combine(src, "MetricLens.exe"), "");
+            Assert.Contains("'%'", UpdateRelease.InstallFolderProblem(dst, src, new string[0]));
+            Assert.Contains("'!'", UpdateRelease.InstallFolderProblem(Path.Combine(_dir, "MetricLens"), Path.Combine(_dir, "s!rc"), new string[0]));
         }
     }
 }
