@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -38,7 +40,9 @@ namespace MetricLens.Viewer
         readonly Button _capture;
         readonly DispatcherTimer _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
         CollectorState _state;
-        bool _navigating;
+        bool _navigating, _stateLoading;
+        // Pages shown at least once (their first build and layout is timed in the log).
+        readonly HashSet<string> _timedPages = new HashSet<string>();
         string _page = "";
 
         // Menu: group heading, then its items. The Collector and App items are sections of the settings page.
@@ -51,6 +55,7 @@ namespace MetricLens.Viewer
 
         public MainWindow()
         {
+            var built = Stopwatch.StartNew();
             Title = "MetricLens";
             Background = new SolidColorBrush(Backdrop.BaseColor);
             Width = Math.Max(1180, Workspace.S.Width);
@@ -183,7 +188,16 @@ namespace MetricLens.Viewer
             Updater.Changed += ShowUpdate;
             string failed = Updater.LastFailure();
             if (failed != null) _message.Text = failed;
-            _timer.Tick += (s, a) => ShowCollector();
+            // state.json is read on a worker: a slow disk or a virus scan must not stall the window every 2 s.
+            _timer.Tick += async (s, a) =>
+            {
+                if (_stateLoading) return;
+                _stateLoading = true;
+                CollectorState st;
+                try { st = await Task.Run(() => CollectorState.Load()); }
+                finally { _stateLoading = false; }
+                ShowCollector(st);
+            };
             _timer.Start();
             ShowCollector();
             ShowPage("Home");
@@ -209,6 +223,13 @@ namespace MetricLens.Viewer
                 Workspace.S.Maximized = WindowState == WindowState.Maximized;
                 if (WindowState == WindowState.Normal) { Workspace.S.Width = Width; Workspace.S.Height = Height; }
                 Workspace.S.Save();
+            };
+            Log.Info("Timing: main window built in " + built.ElapsedMilliseconds + " ms");
+            ContentRendered += (s, a) =>
+            {
+                double sinceStart = -1;
+                try { using (var me = Process.GetCurrentProcess()) sinceStart = (DateTime.Now - me.StartTime).TotalMilliseconds; } catch { }
+                Log.Info("Timing: first frame " + built.ElapsedMilliseconds + " ms after the main window started, " + sinceStart.ToString("0") + " ms after the process started");
             };
         }
 
@@ -248,6 +269,7 @@ namespace MetricLens.Viewer
         {
             if (_navigating) return;
             _navigating = true;
+            var shown = Stopwatch.StartNew();
             try
             {
                 bool settings = IsSettings(name);
@@ -263,7 +285,9 @@ namespace MetricLens.Viewer
                     // builds it again after the setup changed the saved settings.
                     if (_settings == null)
                     {
+                        var build = Stopwatch.StartNew();
                         _settings = new SettingsPage(this);
+                        Log.Info("Timing: settings page built in " + build.ElapsedMilliseconds + " ms");
                         _settings.SectionInView += sec =>
                         {
                             RadioButton rb;
@@ -279,6 +303,12 @@ namespace MetricLens.Viewer
                 }
                 RadioButton nav;
                 if (_nav.TryGetValue(name, out nav)) nav.IsChecked = true;
+                // The first visit of each page: how long until it is laid out and drawn (Loaded runs after the render).
+                if (_timedPages.Add(_page))
+                {
+                    string page = _page;
+                    Dispatcher.BeginInvoke(new Action(() => Log.Info("Timing: " + page + " page shown in " + shown.ElapsedMilliseconds + " ms (first visit)")), DispatcherPriority.Loaded);
+                }
             }
             finally { _navigating = false; }
         }
@@ -342,9 +372,11 @@ namespace MetricLens.Viewer
         }
 
         // The pill in the title bar: green dot while collecting, orange when capturing or something needs attention.
-        void ShowCollector()
+        void ShowCollector() { ShowCollector(CollectorState.Load()); }
+
+        void ShowCollector(CollectorState st)
         {
-            _state = CollectorState.Load();
+            _state = st;
             bool alive = _state != null && _state.IsAlive();
             if (!alive)
             {
