@@ -99,7 +99,7 @@ The download is staged in `%ProgramData%\MetricLens Update`, which only administ
 | `%ProgramData%\MetricLens\sensors.json` | Every sensor the collector found, with its last value. |
 | `%ProgramData%\MetricLens\state.json`, `collector.log` | Collector status and log. |
 | `%ProgramData%\MetricLens\users\<account id>\viewer.json`, `viewer.log` | The viewer's choices (shown sensors, colours, layout, startup and tray) and its log. Before 0.2 these were in `%APPDATA%\MetricLens`; the choices are taken over once. |
-| Task Scheduler, `MetricLens viewer <account id>` | Only with **Start with Windows**: starts MetricLens at your sign-in. |
+| Task Scheduler, `MetricLens viewer <account id>` | Only with **Start with Windows**: starts `MetricLensStart.exe` at your sign-in, which starts MetricLens. |
 
 Recordings go to the folder chosen in the setup (`%ProgramData%\MetricLens` unless you pick another), in `sessions`, `captures` and `kept`. Sessions are deleted after 30 days (or earlier when they take more than 4 GB together), captures after 90 days (or earlier when they take more than 2 GB together; captures you keep until you delete them never are), and kept recordings never. All of this can be changed under **Storage** in the menu, which can also move the existing recordings to a new folder.
 
@@ -126,6 +126,8 @@ dotnet build MetricLens.sln
 ```bash
 dotnet test tests/MetricLens.Tests
 ```
+`MetricLensStart.exe`, the small native program that **Start with Windows** runs, is C (`src/MetricLensStart/start.c`) and is built with Visual Studio's C compiler in GitHub Actions: `cl /O1 /MT /DUNICODE /D_UNICODE start.c /link /SUBSYSTEM:WINDOWS`.
+
 The Windows projects also build on Linux and macOS (`EnableWindowsTargeting`), and the tests run anywhere. Release builds come from GitHub Actions: publishing a release (or running the workflow with a tag) attaches `MetricLens.zip` and its SHA-256.
 
 ## License

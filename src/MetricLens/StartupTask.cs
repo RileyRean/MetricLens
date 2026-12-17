@@ -15,7 +15,7 @@ namespace MetricLens.Viewer
     // otherwise any program of the user could swap MetricLens.exe and be started as administrator at the next sign-in.
     public static class StartupTask
     {
-        // Given to MetricLens.exe by the task, so it knows it was started with Windows (see ViewerSettings.StartInTray).
+        // Given to MetricLens.exe by MetricLensStart.exe, so it knows it was started with Windows (see ViewerSettings.StartInTray).
         public const string AutostartArg = "--autostart";
 
         static string Sid
@@ -25,7 +25,11 @@ namespace MetricLens.Viewer
 
         public static string TaskName { get { return "MetricLens viewer " + Sid; } }
 
-        public static string Exe { get { return Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "MetricLens.exe"); } }
+        // What the task starts: MetricLensStart.exe, a small native program next to MetricLens.exe (src/MetricLensStart). The
+        // task runs with administrator rights and no prompt, but with the user's own environment, and .NET acts on some of
+        // its variables before any MetricLens code runs (a profiler DLL, EventPipe and dump files). The starter removes
+        // them and starts MetricLens.exe --autostart. A task that starts MetricLens.exe directly is made again.
+        public static string Exe { get { return Path.Combine(AppContext.BaseDirectory, "MetricLensStart.exe"); } }
 
         // Task Scheduler's own COM interface (the one schtasks uses): no XML file anybody could swap on its way, and no
         // console text to read (which is in the language of Windows). Error 0x80070002 is "no such task".
@@ -64,10 +68,11 @@ namespace MetricLens.Viewer
             if (problem != null)
                 return "MetricLens starts with Windows with administrator rights, so this only works from a folder that only administrators can change. " +
                        AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar) + " is not (" + problem + "). Copy the MetricLens folder to " + ServiceControl.SafePlace + " and start it from there.";
+            if (!File.Exists(Exe)) return "MetricLensStart.exe is missing next to MetricLens.exe: download MetricLens again.";
             try
             {
                 // The access list goes in both ways (the XML's and the argument), so it holds whichever Windows applies.
-                Root().RegisterTask(TaskName, StartupTaskXml.Build(Exe, Sid, AutostartArg), CreateOrUpdate, null, null, InteractiveToken, StartupTaskXml.Sddl(Sid));
+                Root().RegisterTask(TaskName, StartupTaskXml.Build(Exe, Sid, ""), CreateOrUpdate, null, null, InteractiveToken, StartupTaskXml.Sddl(Sid));
                 Log.Info("Startup task created for " + Exe);
                 return null;
             }

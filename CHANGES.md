@@ -28,6 +28,7 @@ What changed in each version, newest first. The text of a version can be copied 
 - The viewer's own settings and log moved from `%APPDATA%\MetricLens` to `%ProgramData%\MetricLens\users\<your account id>` (only administrators can change it, only you can read it). Your choices are taken over once.
 
 ### Security
+- **Start with Windows** starts `MetricLensStart.exe`, a tiny native program next to MetricLens.exe. It removes the .NET settings from your environment that could load other code into MetricLens or make it write files (which matters because the task starts it with administrator rights and no prompt), then starts MetricLens.
 - The startup task is registered directly with Task Scheduler (no file in between), can only be started by your sign-in (not by hand or by other programs), and only SYSTEM and administrators may change it. .NET startup hooks are switched off in both programs, and a per-user `METRICLENS_DATA` is ignored by the viewer (only a machine-wide one counts).
 - The viewer checks the data folder before it writes there, and makes it safe as the service does when someone else made it first.
 - The PawnIO install only runs `winget.exe` from your user folder when it is App Installer's own app link pointing into `Program Files\WindowsApps`; any other `winget.exe` there is refused (install with `winget install namazso.PawnIO` instead).

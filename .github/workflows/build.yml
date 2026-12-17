@@ -57,6 +57,33 @@ jobs:
             Write-Output "UISHOT-END $($f.Name)"
           }
 
+      # MetricLensStart.exe, the native starter that "Start with Windows" runs (src/MetricLensStart/start.c): built with
+      # MSVC, then tested: started next to a probe named MetricLens.exe, with .NET variables set, the probe must get
+      # --autostart and none of them.
+      - name: Native starter
+        shell: pwsh
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vs) { Write-Error 'MSVC was not found'; exit 1 }
+          $bat = Join-Path $vs 'VC\Auxiliary\Build\vcvars64.bat'
+          New-Item -ItemType Directory -Force native, native\probe | Out-Null
+          cmd /d /c "`"$bat`" >nul && cl /nologo /O1 /W4 /WX /MT /GS /DUNICODE /D_UNICODE src\MetricLensStart\start.c /Fenative\MetricLensStart.exe /Fonative\ /link /SUBSYSTEM:WINDOWS /DYNAMICBASE /NXCOMPAT kernel32.lib && cl /nologo /W4 /WX /MT /DUNICODE /D_UNICODE tests\LauncherProbe\probe.c /Fenative\probe\MetricLens.exe /Fonative\probe\ /link kernel32.lib"
+          if ($LASTEXITCODE -ne 0) { Write-Error 'The native starter did not build'; exit 1 }
+          Copy-Item native\MetricLensStart.exe native\probe\
+          $env:CORECLR_ENABLE_PROFILING = '1'; $env:CORECLR_PROFILER_PATH = 'C:\x.dll'; $env:DOTNET_EnableEventPipe = '1'
+          $env:complus_EnableDiagnostics = '1'; $env:COREHOST_TRACE = '1'; $env:METRICLENS_DATA = 'C:\elsewhere'; $env:KEEP_ME = 'yes'
+          $p = Start-Process (Resolve-Path native\probe\MetricLensStart.exe) -PassThru -Wait
+          if ($p.ExitCode -ne 0) { Write-Error "The starter ended with $($p.ExitCode)"; exit 1 }
+          $out = 'native\probe\probe-out.txt'
+          for ($i = 0; $i -lt 50 -and -not (Test-Path $out); $i++) { Start-Sleep -Milliseconds 200 }
+          Start-Sleep -Milliseconds 500
+          $lines = Get-Content $out
+          $bad = $lines | Where-Object { $_ -match '^(DOTNET_|COMPLUS_|CORECLR_|COREHOST_|METRICLENS_DATA=)' }
+          if ($bad) { Write-Error "Not removed: $($bad -join ', ')"; exit 1 }
+          if (-not ($lines -contains 'KEEP_ME=yes')) { Write-Error 'Other variables were lost'; exit 1 }
+          if (-not ($lines | Where-Object { $_ -like 'CMDLINE *MetricLens.exe" --autostart' })) { Write-Error "Wrong command line: $($lines[0])"; exit 1 }
+          Write-Output "Native starter OK: $($lines[0])"
+
       - name: Publish
         shell: pwsh
         run: |
@@ -73,7 +100,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit 1 }
           dotnet publish src/MetricLens.Collector/MetricLens.Collector.csproj -c Release -r win-x64 --self-contained true @ver -o publish
           if ($LASTEXITCODE -ne 0) { exit 1 }
-          foreach ($f in 'MetricLens.exe', 'MetricLens.Collector.exe', 'MetricLens.Core.dll', 'LibreHardwareMonitorLib.dll') {
+          Copy-Item native\MetricLensStart.exe publish\
+          foreach ($f in 'MetricLens.exe', 'MetricLensStart.exe', 'MetricLens.Collector.exe', 'MetricLens.Core.dll', 'LibreHardwareMonitorLib.dll') {
             if (-not (Test-Path "publish\$f")) { Write-Error "$f is missing from the build"; exit 1 }
           }
           Copy-Item README.md, LICENSE, CREDITS.md publish\
