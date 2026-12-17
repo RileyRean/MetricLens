@@ -93,6 +93,8 @@ namespace MetricLens.Collector
                 }
                 if (!Paths.IsPlainFile(f.FullName)) return false;
                 f.Delete();
+                // Its notes and frame times go with it (plain files only, see Library.DeleteSideFiles).
+                Library.DeleteSideFiles(f.FullName);
                 Log.Info("Deleted " + f.FullName + " (" + why + ")");
                 return true;
             }
