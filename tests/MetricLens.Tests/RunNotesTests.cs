@@ -500,6 +500,29 @@ namespace MetricLens.Tests
             Assert.Empty(History.Build(items, "", null, null));
         }
 
+        [Fact]
+        public void HistoryLeavesOutScoresInAnotherUnit()
+        {
+            var t = new DateTime(2026, 12, 1);
+            var items = new List<LibraryItem>
+            {
+                new LibraryItem { Path = "a", Kind = "capture", Benchmark = "Cinebench", Started = t },
+                new LibraryItem { Path = "b", Kind = "capture", Benchmark = "Cinebench", Started = t.AddDays(1) },
+                new LibraryItem { Path = "c", Kind = "capture", Benchmark = "Cinebench", Started = t.AddDays(2) },
+            };
+            var metas = new Dictionary<string, RunMeta>
+            {
+                { "a", new RunMeta { Score = 26000, ScoreUnit = "pts" } },
+                { "b", new RunMeta { Score = 28000, ScoreUnit = "PTS" } },
+                { "c", new RunMeta { Score = 67.3, ScoreUnit = "FPS", ScoreSource = "presentmon" } },
+            };
+            var pts = History.Build(items, "Cinebench", null, i => metas[i.Path]);
+            Assert.Equal(26000, pts[0].Score);
+            Assert.Equal(28000, pts[1].Score);
+            Assert.True(double.IsNaN(pts[2].Score));
+            Assert.True(double.IsNaN(pts[2].PerWatt));
+        }
+
         // ---------- diagnostics and checklist ----------
 
         [Fact]

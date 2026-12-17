@@ -107,6 +107,8 @@ namespace MetricLens.Viewer
             {
                 double y = Math.Round(Y(v)) + 0.5;
                 dc.DrawLine(GridPen, new Point(Left, y), new Point(w - Right, y));
+                // Math.Ceiling(-0.4) is -0, which would print as "-0".
+                if (Math.Abs(v) < step * 1e-9) v = 0;
                 var t = Text(_format(v), 11, Ui.Muted);
                 dc.DrawText(t, new Point(Left - 8 - t.Width, y - t.Height / 2));
             }

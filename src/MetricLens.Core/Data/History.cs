@@ -82,6 +82,16 @@ namespace MetricLens.Data
                 if (s != null && m != null) p.PerWatt = Scores.PerWatt(m.Score, s);
                 list.Add(p);
             }
+            // One unit per chart (AI_README rule 6): scores in another unit than most runs have (an imported average FPS
+            // next to typed points) are left out of the score charts.
+            string unit = ScoreUnit(list);
+            if (unit.Length > 0)
+                foreach (var p in list)
+                    if (!double.IsNaN(p.Score) && !string.Equals(p.ScoreUnit, unit, StringComparison.OrdinalIgnoreCase))
+                    {
+                        p.Score = double.NaN;
+                        p.PerWatt = double.NaN;
+                    }
             return list;
         }
 

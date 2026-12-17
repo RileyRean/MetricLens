@@ -360,13 +360,11 @@ namespace MetricLens.Viewer
             // A third, older Cinebench run with a low clock (an outlier when the three are combined).
             string c = Capture(caps, day.AddMinutes(-1440 * 4), "Cinebench R23", "Cinebench", cols, 3, -700);
             // Notes, tags and scores (RunMeta side files) for the result cards, the Compare header and History.
-            RunMeta.Save(a, new RunMeta { Label = "Fan curve B", Tags = new List<string> { "fans turbo" }, Note = "Side panel off, room 22 °C.", Score = 28512, ScoreUnit = "pts", ScoreSource = "manual" });
+            RunMeta.Save(a, new RunMeta { Label = "Fans turbo", Tags = new List<string> { "repaste" }, Note = "Fan profile Turbo after a repaste. Side panel off, room 22 °C.", Score = 28512, ScoreUnit = "pts", ScoreSource = "manual" });
             RunMeta.Save(b, new RunMeta { Label = "New paste", Score = 27980, ScoreUnit = "pts", ScoreSource = "manual" });
             RunMeta.Save(c, new RunMeta { Label = "Stock", Tags = new List<string> { "old paste" }, Score = 26410, ScoreUnit = "pts", ScoreSource = "manual" });
             RunMeta.Save(ts, new RunMeta { Score = 18234, ScoreUnit = "points", ScoreSource = "3dmark" });
             string session = Session(sessions, day.AddHours(-3), cols);
-            // A label for the newer run (shown next to its letter on the Compare page).
-            RunMeta.Save(a, new RunMeta { Label = "Fans turbo", Note = "Fan profile Turbo after a repaste." });
             // The catalog also has the memory's size sensors (not recorded), as LibreHardwareMonitor lists them.
             var catalog = Sensors.Select(x => { var c = S(x.Id, x.Name, x.Hardware, x.HardwareType, x.Type, x.Unit); c.Value = Idle(x, new Random(1)); return c; }).ToList();
             catalog.Add(new SensorInfo { Id = "/ram/data/0", Name = "Memory Used", Hardware = "Total Memory", HardwareType = "Memory", Type = "Data", Unit = "GB", Value = 12.4 });
