@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Threading;
 
@@ -19,7 +20,8 @@ namespace MetricLens.Collector
 
     // Where WHEA events come from: the System event log on Windows (MetricLens.Collector's EventLogWheaSource), a fake in
     // the tests. Start calls found on any thread, for events with a RecordId after afterRecordId (0: only new events),
-    // until it is disposed. It must never block the caller for long.
+    // until it is disposed, possibly twice for one event (WheaInbox drops repeats). It must return at once: the backlog is
+    // read on a worker.
     public interface IWheaSource : IDisposable
     {
         void Start(long afterRecordId, Action<WheaEvent> found);
@@ -84,17 +86,34 @@ namespace MetricLens.Collector
         }
     }
 
-    // Events from the WHEA source's thread to the engine's: a bounded queue (a storm of corrected errors cannot fill the
-    // memory), with a count of the events that did not fit.
+    // Events from the WHEA source's threads to the engine's: a bounded queue (a storm of corrected errors cannot fill the
+    // memory), with a count of the events that did not fit. An event with a RecordId already added (the source's watcher
+    // and its backlog read can both see one logged at the start) is dropped without a count; the last SeenCapacity ids are
+    // remembered.
     public sealed class WheaInbox
     {
-        public const int Capacity = 200;
+        public const int Capacity = 200, SeenCapacity = 4096;
         readonly ConcurrentQueue<WheaEvent> _q = new ConcurrentQueue<WheaEvent>();
+        readonly HashSet<long> _seen = new HashSet<long>();
+        readonly Queue<long> _seenOrder = new Queue<long>();
         int _count, _dropped;
+
+        // False when the RecordId was added before.
+        bool FirstTime(long recordId)
+        {
+            if (recordId <= 0) return true;
+            lock (_seen)
+            {
+                if (!_seen.Add(recordId)) return false;
+                _seenOrder.Enqueue(recordId);
+                if (_seenOrder.Count > SeenCapacity) _seen.Remove(_seenOrder.Dequeue());
+                return true;
+            }
+        }
 
         public void Add(WheaEvent e)
         {
-            if (e == null) return;
+            if (e == null || !FirstTime(e.RecordId)) return;
             if (Interlocked.Increment(ref _count) > Capacity)
             {
                 Interlocked.Decrement(ref _count);

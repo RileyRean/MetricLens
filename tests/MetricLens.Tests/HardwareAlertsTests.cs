@@ -95,6 +95,29 @@ namespace MetricLens.Tests
         }
 
         [Fact]
+        public void WheaInboxDropsAnEventSeenTwice()
+        {
+            // The watcher and the backlog read (on a worker) can both deliver an event logged at the start.
+            var box = new WheaInbox();
+            box.Add(new WheaEvent { Id = 19, RecordId = 500 });
+            box.Add(new WheaEvent { Id = 19, RecordId = 498 });
+            box.Add(new WheaEvent { Id = 19, RecordId = 500 });
+            var ids = new List<long>();
+            WheaEvent e;
+            while (box.TryTake(out e)) ids.Add(e.RecordId);
+            Assert.Equal(new long[] { 500, 498 }, ids);
+            box.Add(new WheaEvent { Id = 19, RecordId = 498 });
+            Assert.True(box.IsEmpty);
+            Assert.Equal(0, box.TakeDropped());
+            // Events without a record id are never taken for repeats.
+            box.Add(new WheaEvent { Id = 19 });
+            box.Add(new WheaEvent { Id = 19 });
+            int n = 0;
+            while (box.TryTake(out e)) n++;
+            Assert.Equal(2, n);
+        }
+
+        [Fact]
         public void WheaInboxIsBoundedAndCountsWhatItDropped()
         {
             var box = new WheaInbox();

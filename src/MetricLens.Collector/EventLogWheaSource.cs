@@ -5,10 +5,12 @@ using MetricLens.Collector;
 
 namespace MetricLens.CollectorHost
 {
-    // WHEA-Logger events from the Windows System log. Events already in the log after the last one the collector wrote
-    // (afterRecordId, from state.json: a fatal error is logged at the boot after the crash, often before the service
-    // starts) are read once at the start, at most MaxBacklog of the last day; new ones arrive through an EventLogWatcher
-    // on a thread pool thread. Nothing here runs on the collector's poll: events go into the engine's WheaInbox.
+    // WHEA-Logger events from the Windows System log. New ones arrive through an EventLogWatcher on a thread pool thread,
+    // enabled first; then the events already in the log after the last one the collector wrote (afterRecordId, from
+    // state.json: a fatal error is logged at the boot after the crash, often before the service starts) are read once, at
+    // most MaxBacklog of the last day, on a worker (Task.Run): Start returns at once and never holds up the collector's
+    // tick. An event logged while both run can come twice; WheaInbox drops the second by its RecordId. Nothing here runs
+    // on the collector's poll: events go into the engine's WheaInbox.
     public sealed class EventLogWheaSource : IWheaSource
     {
         const int MaxBacklog = 50;
@@ -20,10 +22,10 @@ namespace MetricLens.CollectorHost
         public void Start(long afterRecordId, Action<WheaEvent> found)
         {
             _found = found;
-            if (afterRecordId > 0) ReadBacklog(afterRecordId);
             _watcher = new EventLogWatcher(new EventLogQuery("System", PathType.LogName, Query));
             _watcher.EventRecordWritten += OnEvent;
             _watcher.Enabled = true;
+            if (afterRecordId > 0) System.Threading.Tasks.Task.Run(() => ReadBacklog(afterRecordId));
         }
 
         void ReadBacklog(long after)
@@ -45,7 +47,7 @@ namespace MetricLens.CollectorHost
                         }
                     }
                     found.Reverse();
-                    foreach (var e in found) _found(e);
+                    foreach (var e in found) { if (_closed) break; _found(e); }
                 }
             }
             catch (Exception ex) { Log.Warn("Earlier hardware errors not read from the event log: " + ex.Message); }
