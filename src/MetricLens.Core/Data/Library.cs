@@ -395,6 +395,26 @@ namespace MetricLens.Data
             return list;
         }
 
+        // Whether a file lies directly in sessions\, captures\ or kept\ of a recordings folder MetricLens uses (the folder in
+        // use, the data folder, the earlier folders). Only there does the elevated viewer write side files: those folders
+        // are admin-only, while a log opened from anywhere else may sit in a folder the user's programs can change (a link
+        // planted at the side file's name would make the viewer write elsewhere).
+        public static bool InRecordingsFolder(CollectorSettings s, string path)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(path)) return false;
+                string dir = System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(path));
+                string sub = System.IO.Path.GetFileName(dir);
+                if (!(string.Equals(sub, "sessions", StringComparison.OrdinalIgnoreCase) || string.Equals(sub, "captures", StringComparison.OrdinalIgnoreCase) || string.Equals(sub, "kept", StringComparison.OrdinalIgnoreCase))) return false;
+                string parent = System.IO.Path.GetDirectoryName(dir);
+                var bases = new List<string> { Paths.Root };
+                if (s != null) { bases.Add(Paths.RecordingsBase(s)); bases.AddRange(Paths.OldRecordingsBases(s)); }
+                return bases.Any(b => Paths.SameFolder(b, parent));
+            }
+            catch { return false; }
+        }
+
         // Whether a file name is a side file of a recording ("x.csv.meta.json", "x.csv.frames.csv").
         public static bool IsSideFile(string name)
         {

@@ -154,6 +154,18 @@ namespace MetricLens.Tests
             HasSides(cap, false);
         }
 
+        [Fact]
+        public void NotesOnlyForRecordingsInRecordingsFolders()
+        {
+            var s = new CollectorSettings();
+            string cap = Write(Paths.CapturesIn(Paths.Root), "2026-12-14 12-00-00 Time Spy", "capture", "Time Spy");
+            Assert.True(Library.InRecordingsFolder(s, cap));
+            Assert.True(Library.InRecordingsFolder(s, Path.Combine(Paths.KeptIn(Paths.Root), "x.csv")));
+            Assert.False(Library.InRecordingsFolder(s, Path.Combine(_rec, "captures", "x.csv")));
+            Assert.False(Library.InRecordingsFolder(s, Path.Combine(Paths.Root, "x.csv")));
+            Assert.False(Library.InRecordingsFolder(s, ""));
+        }
+
         // ---------- 3DMark ----------
 
         const string ResultXml = @"<?xml version=""1.0"" encoding=""UTF-8"" standalone=""no""?>

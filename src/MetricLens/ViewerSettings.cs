@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace MetricLens.Viewer
 {
@@ -37,11 +38,29 @@ namespace MetricLens.Viewer
         // No longer used: updates always come from UpdateRelease.DefaultRepo (kept so older viewer.json files still load).
         public string UpdateRepo { get; set; } = "";
 
+        // Home's first-run checklist was hidden with its Hide button (it also hides itself once everything is done).
+        public bool ChecklistHidden { get; set; } = false;
+
+        // The last comparison on the Compare page: its runs (full paths) with their alignment, for "Reopen last
+        // comparison" on Home and on the empty Compare page. Saved whenever the runs or their alignment change.
+        public List<LastRun> LastCompare { get; set; } = new List<LastRun>();
+
+        public sealed class LastRun
+        {
+            public string Path { get; set; } = "";
+            // The event that is time 0 ("" for the start of the recording) and its time in the recording, and the shift.
+            public string AnchorText { get; set; } = "";
+            public double AnchorT { get; set; }
+            public double Offset { get; set; }
+        }
+
         public static ViewerSettings Load()
         {
             var s = Json.Read<ViewerSettings>(Paths.ViewerSettings) ?? Legacy() ?? new ViewerSettings();
             if (s.Selected == null) s.Selected = new List<string>();
             if (s.Collapsed == null) s.Collapsed = new List<string>();
+            if (s.LastCompare == null) s.LastCompare = new List<LastRun>();
+            s.LastCompare = s.LastCompare.Where(r => r != null && !string.IsNullOrWhiteSpace(r.Path)).Take(4).ToList();
             if (s.Colors == null) s.Colors = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             else s.Colors = new Dictionary<string, int>(s.Colors, StringComparer.OrdinalIgnoreCase);
             return s;

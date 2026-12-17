@@ -289,6 +289,11 @@ namespace MetricLens.Viewer
             FireRebuild();
         }
 
+        // A recording's notes, tags or score (RunMeta side file) were saved. Worker C adds the real method (labels in
+        // legends and tooltips); this empty stub keeps the two branches easy to merge: keep C's body. The pages that show
+        // notes listen to RunMetaCache.Changed.
+        public void MetaChanged(string path) {}
+
         // Whether the collector is writing this file now (its session or its capture): such a file opens live.
         public static bool BeingWritten(CollectorState st, string path)
         {
