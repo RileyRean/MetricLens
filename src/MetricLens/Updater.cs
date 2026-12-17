@@ -241,7 +241,11 @@ namespace MetricLens.Viewer
                 if (busy != null) { Set("Update not installed: MetricLens is " + busy + ". Install it when that has finished."); return false; }
                 // cmd.exe by its full path. /d: no AutoRun command from the registry (HKCU's is the user's, and this runs
                 // elevated); /e:on /v:off: the script's syntax as written, whatever the user's registry says.
-                Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "cmd.exe"), "/d /e:on /v:off /c \"\"" + cmd + "\"\"") { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = work });
+                // ComSpec too: cmd runs the script's pipes through it, and the user's environment could name another program.
+                string shell = Path.Combine(Environment.SystemDirectory, "cmd.exe");
+                var psi = new ProcessStartInfo(shell, "/d /e:on /v:off /c \"\"" + cmd + "\"\"") { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = work };
+                psi.Environment["ComSpec"] = shell;
+                Process.Start(psi);
                 Log.Info("Installing " + info.Tag + ": the viewer exits, the collector service is stopped" + (restart ? " and started again" : "") + "; the old version is kept in " + Backup);
                 Set("Installing " + info.Tag + ": MetricLens restarts now.");
                 return true;

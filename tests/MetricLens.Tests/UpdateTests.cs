@@ -91,6 +91,9 @@ namespace MetricLens.Tests
             foreach (var tool in new[] { "chcp.com", "tasklist.exe", "findstr.exe", "timeout.exe", "sc.exe", "find.exe", "robocopy.exe" })
                 Assert.Contains("\"C:\\Windows\\System32\\" + tool + "\"", all);
             Assert.DoesNotContain("SystemRoot", all, StringComparison.OrdinalIgnoreCase);
+            // Pipes start cmd through %COMSPEC%: set before the first pipe.
+            int comspec = Array.FindIndex(lines, l => l == "set \"COMSPEC=C:\\Windows\\System32\\cmd.exe\"");
+            Assert.True(comspec >= 0 && comspec < Array.FindIndex(lines, l => l.Contains("|")));
             var bare = new System.Text.RegularExpressions.Regex(@"(^|[|&]\s*|\s)(chcp|tasklist|findstr|timeout|sc|find|robocopy)(\.exe|\.com)?\s");
             foreach (var l in lines)
                 if (!l.StartsWith("set ") && !l.StartsWith("echo ")) Assert.DoesNotMatch(bare, l);

@@ -160,6 +160,8 @@ namespace MetricLens.Update
             return new[]
             {
                 "@echo off",
+                // cmd starts each side of a pipe through %COMSPEC%, which the user's own environment could set.
+                "set \"COMSPEC=" + system32 + "\\cmd.exe\"",
                 chcp + " 65001 >nul",
                 "set \"SRC=" + src + "\"",
                 "set \"DST=" + dst + "\"",
