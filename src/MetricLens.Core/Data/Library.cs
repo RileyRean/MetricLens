@@ -76,6 +76,18 @@ namespace MetricLens.Data
             return list.OrderByDescending(x => x.Started).ToList();
         }
 
+        // Whether an item is a run of a benchmark: a capture or a kept recording with a benchmark, never a saved aggregate
+        // (Aggregate.Kind: an average of runs is not one more run to compare with, chart or score).
+        public static bool IsRun(LibraryItem x)
+        {
+            return x != null && !IsAggregate(x) && (x.Kept || x.Kind == "capture") && !string.IsNullOrWhiteSpace(x.Benchmark);
+        }
+
+        public static bool IsAggregate(LibraryItem x)
+        {
+            return x != null && string.Equals(x.Kind, Aggregate.Kind, StringComparison.OrdinalIgnoreCase);
+        }
+
         // Earlier runs of the same benchmark (captures and kept recordings that started before the item), newest first,
         // for "compare with the previous run".
         public static List<LibraryItem> Previous(LibraryItem item, List<LibraryItem> all)
@@ -89,13 +101,13 @@ namespace MetricLens.Data
         {
             var map = new Dictionary<string, LibraryItem>(StringComparer.OrdinalIgnoreCase);
             if (all == null) return map;
-            var runs = all.Where(x => x != null && (x.Kept || x.Kind == "capture") && !string.IsNullOrWhiteSpace(x.Benchmark))
+            var runs = all.Where(IsRun)
                 .GroupBy(x => x.Benchmark, StringComparer.OrdinalIgnoreCase)
                 .ToDictionary(g => g.Key, g => g.OrderByDescending(x => x.Started).ToList(), StringComparer.OrdinalIgnoreCase);
             foreach (var it in all)
             {
                 List<LibraryItem> list;
-                if (it == null || string.IsNullOrWhiteSpace(it.Benchmark) || map.ContainsKey(it.Path) || !runs.TryGetValue(it.Benchmark, out list)) continue;
+                if (it == null || IsAggregate(it) || string.IsNullOrWhiteSpace(it.Benchmark) || map.ContainsKey(it.Path) || !runs.TryGetValue(it.Benchmark, out list)) continue;
                 var p = list.FirstOrDefault(x => x != it && !string.Equals(x.Path, it.Path, StringComparison.OrdinalIgnoreCase) && x.Started < it.Started);
                 if (p != null) map[it.Path] = p;
             }
@@ -106,9 +118,8 @@ namespace MetricLens.Data
         public static List<LibraryItem> Others(LibraryItem item, List<LibraryItem> all)
         {
             if (item == null || all == null || string.IsNullOrWhiteSpace(item.Benchmark)) return new List<LibraryItem>();
-            return all.Where(x => x != null && x != item
+            return all.Where(x => x != item && IsRun(x)
                     && !string.Equals(x.Path, item.Path, StringComparison.OrdinalIgnoreCase)
-                    && (x.Kept || x.Kind == "capture")
                     && string.Equals(x.Benchmark, item.Benchmark, StringComparison.OrdinalIgnoreCase))
                 .OrderByDescending(x => x.Started)
                 .ToList();

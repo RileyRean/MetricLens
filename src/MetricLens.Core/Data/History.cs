@@ -48,10 +48,8 @@ namespace MetricLens.Data
                 .ToList();
         }
 
-        static bool IsRun(LibraryItem x)
-        {
-            return x != null && (x.Kept || x.Kind == "capture") && !string.IsNullOrWhiteSpace(x.Benchmark);
-        }
+        // Captures and kept runs with a benchmark; saved aggregates are not runs (Library.IsRun).
+        internal static bool IsRun(LibraryItem x) { return Library.IsRun(x); }
 
         // The runs of one benchmark, oldest first. summary and meta may return null (not readable): the point still shows
         // with what is known.

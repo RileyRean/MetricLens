@@ -245,6 +245,40 @@ namespace MetricLens.Tests
             Assert.True(File.Exists(victim));
         }
 
+        [Fact]
+        public void SavedAggregatesAreNotRuns()
+        {
+            string a = Write(Paths.CapturesIn(Paths.Root), "2026-12-14 12-00-00 Time Spy", "capture", "Time Spy");
+            string b = Write(Paths.CapturesIn(Paths.Root), "2026-12-14 13-00-00 Time Spy", "capture", "Time Spy");
+            // As the Combine window saves one: a recording of kind "aggregate" in kept\, newer than both runs.
+            Directory.CreateDirectory(Paths.KeptIn(Paths.Root));
+            string agg = Path.Combine(Paths.KeptIn(Paths.Root), "Average of 2 runs.csv");
+            var cols = new List<SeriesInfo> { new SeriesInfo { Id = "/cpu/0/temperature/0", Name = "Package", Hardware = "CPU", Type = "Temperature", Unit = "°C" } };
+            var meta = new List<KeyValuePair<string, string>> { new KeyValuePair<string, string>("benchmark", "Time Spy"), new KeyValuePair<string, string>("aggregate", "2"), new KeyValuePair<string, string>("started", "2026-12-14T14:00:00+00:00") };
+            using (var w = new RecordingWriter(agg, Aggregate.Kind, cols, meta, 0))
+            {
+                w.Write(new DateTime(2026, 12, 14, 14, 0, 0), new[] { 50f });
+                w.Meta("frames.avg_fps", "120");
+                w.Close("clean");
+            }
+            var all = Library.List(null);
+            var aggItem = all.Single(x => x.Path == agg);
+            Assert.Equal(Aggregate.Kind, aggItem.Kind);
+            Assert.True(aggItem.Kept);
+            Assert.False(Library.IsRun(aggItem));
+            Assert.False(History.IsRun(aggItem));
+            Assert.Equal(new[] { "Time Spy" }, History.Benchmarks(all));
+            Assert.Equal(2, History.Build(all, "Time Spy", null, null).Count);
+            var bItem = all.Single(x => x.Path == b);
+            Assert.DoesNotContain(Library.Others(bItem, all), x => x.Path == agg);
+            Assert.Equal(new[] { a }, Library.Previous(bItem, all).Select(x => x.Path));
+            var prev = Library.PreviousOfEach(all);
+            Assert.False(prev.ContainsKey(agg));
+            Assert.DoesNotContain(prev.Values, x => x.Path == agg);
+            Assert.Equal(a, prev[b].Path);
+            Assert.Null(ScoreImport.Auto(aggItem, null, new string[0]));
+        }
+
         // ---------- 3DMark ----------
 
         const string ResultXml = @"<?xml version=""1.0"" encoding=""UTF-8"" standalone=""no""?>

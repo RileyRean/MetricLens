@@ -359,7 +359,8 @@ namespace MetricLens.Data
         // 3DMark capture gets the 3DMark result made during it; any capture with PresentMon frames gets its average FPS.
         public static ImportedScore Auto(LibraryItem it, RunMeta current, IEnumerable<string> threeDMarkFolders)
         {
-            if (it == null || (current != null && current.Score.HasValue) || it.Kind == "session") return null;
+            // Not for sessions, nor for saved aggregates (their score is the average the Combine window wrote).
+            if (it == null || (current != null && current.Score.HasValue) || it.Kind == "session" || Library.IsAggregate(it)) return null;
             string name = (it.Benchmark ?? "") + " " + (it.Name ?? "");
             if (name.IndexOf("3dmark", StringComparison.OrdinalIgnoreCase) >= 0)
             {
