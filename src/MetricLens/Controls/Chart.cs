@@ -293,7 +293,7 @@ namespace MetricLens.Viewer
             DrawTimes(dc, pw, h);
             if (!data)
             {
-                var t = Text(_only != null && _only.Rec.Series.All(x => _g.Series.All(y => y.Id != x.Info.Id)) ? "This run has none of these sensors" : "No data in this time span", Ui.Muted);
+                var t = Text(_only != null && _only.Rec.Series.All(x => _g.Series.All(y => y.Id != x.Info.Id)) ? Loc.T("This run has none of these sensors") : Loc.T("No data in this time span"), Ui.Muted);
                 dc.DrawText(t, new Point(Left + (pw - t.Width) / 2, Top + (ph - t.Height) / 2));
                 return;
             }
@@ -376,7 +376,7 @@ namespace MetricLens.Viewer
             // Columns: name | A..D | B−A..D−A
             int cols = 1 + n + Math.Max(0, n - 1);
             var header = new FormattedText[cols];
-            header[0] = Text(Ui.Dur(t, true) + (_ws.Pinned ? "  pinned" : ""), Ui.Muted, 11);
+            header[0] = Text(Ui.Dur(t, true) + (_ws.Pinned ? Loc.T("  pinned") : ""), Ui.Muted, 11);
             if (n > 1)
             {
                 for (int i = 0; i < n; i++) header[1 + i] = Text(runs[i].ShortHeading, Ui.Muted, 11);
@@ -411,7 +411,7 @@ namespace MetricLens.Viewer
                 if (header[c] != null && c > 0) widths[c] = header[c].Width;
                 foreach (var r in rows) if (r[c] != null) widths[c] = Math.Max(widths[c], c == 0 ? r[c].Width + sw + 5 : r[c].Width);
             }
-            var moreText = more > 0 ? Text("+" + more + " more in the table", Ui.Muted, 11) : null;
+            var moreText = more > 0 ? Text(Loc.F("+{0} more in the table", more), Ui.Muted, 11) : null;
             // The full text of markers at the cursor (WHEA errors, alerts, notes), in their colour, under the time.
             var marks = MarkerTexts(t, _only == null && n > 1);
             double w = widths.Sum() + gap * (cols - 1);

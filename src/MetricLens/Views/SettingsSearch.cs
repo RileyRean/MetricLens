@@ -16,7 +16,7 @@ namespace MetricLens.Viewer
     {
         readonly ScrollViewer _scroll;
         readonly FrameworkElement _page;
-        readonly SearchBox _box = new SearchBox("Find a setting (Ctrl+F)", 300);
+        readonly SearchBox _box = new SearchBox(Loc.T("Find a setting (Ctrl+F)"), 300);
         readonly TextBlock _count = new TextBlock { Foreground = Ui.Muted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0) };
         readonly DispatcherTimer _fade = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1600) };
         List<FrameworkElement> _hits = new List<FrameworkElement>();
@@ -77,7 +77,7 @@ namespace MetricLens.Viewer
             var inText = all.Where(kv => RunSearch.Matches(words, new[] { kv.Value.Split('\n')[0] }, null)).Select(kv => kv.Key);
             var inTip = all.Where(kv => RunSearch.Matches(words, new[] { kv.Value }, null)).Select(kv => kv.Key);
             _hits = inText.Concat(inTip).Distinct().ToList();
-            if (_hits.Count == 0) { _count.Text = "Not found"; return; }
+            if (_hits.Count == 0) { _count.Text = Loc.T("Not found"); return; }
             Go(0);
         }
 
@@ -86,7 +86,7 @@ namespace MetricLens.Viewer
             if (_hits.Count == 0) return;
             _at = ((i % _hits.Count) + _hits.Count) % _hits.Count;
             var e = _hits[_at];
-            _count.Text = (_at + 1) + " of " + _hits.Count + (_hits.Count > 1 ? "  ·  Enter: next" : "");
+            _count.Text = Loc.F("{0} of {1}", _at + 1, _hits.Count) + (_hits.Count > 1 ? Loc.T("  ·  Enter: next") : "");
             // Open folded parts on the way up.
             for (DependencyObject d = e; d != null && d != _page; d = LogicalTreeHelper.GetParent(d))
             {
@@ -96,7 +96,7 @@ namespace MetricLens.Viewer
             _scroll.UpdateLayout();
             try
             {
-                if (!e.IsVisible) { _count.Text += "  (hidden by another choice)"; return; }
+                if (!e.IsVisible) { _count.Text += Loc.T("  (hidden by another choice)"); return; }
                 double y = e.TransformToAncestor(_page).Transform(new Point(0, 0)).Y;
                 _scroll.ScrollToVerticalOffset(Math.Max(0, y - 90));
             }

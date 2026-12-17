@@ -12,27 +12,27 @@ namespace MetricLens.Viewer
     {
         public static void Copy(Workspace ws, ResultTable t, bool markdown)
         {
-            if (t == null || t.Rows.Count == 0) { ws.Say("Nothing to copy: open a recording first."); return; }
+            if (t == null || t.Rows.Count == 0) { ws.Say(Loc.T("Nothing to copy: open a recording first.")); return; }
             try
             {
                 Clipboard.SetText(markdown ? t.ToMarkdown() : t.ToText());
-                ws.Say((t.Title.Length > 0 ? t.Title : "The table") + " copied as " + (markdown ? "Markdown." : "text."));
+                ws.Say(markdown ? Loc.F("{0} copied as Markdown.", t.Title.Length > 0 ? t.Title : Loc.T("The table")) : Loc.F("{0} copied as text.", t.Title.Length > 0 ? t.Title : Loc.T("The table")));
             }
-            catch (Exception ex) { ws.Say("Not copied: " + ex.Message); }
+            catch (Exception ex) { ws.Say(Loc.F("Not copied: {0}", ex.Message)); }
         }
 
         // A save dialog, then the CSV in UTF-8 with a byte order mark (so Excel shows °C and the labels right).
         public static void SaveCsv(Workspace ws, ResultTable t, string name)
         {
-            if (t == null || t.Rows.Count == 0) { ws.Say("Nothing to save: open a recording first."); return; }
-            var dlg = new SaveFileDialog { Filter = "CSV file (*.csv)|*.csv", FileName = name + " " + DateTime.Now.ToString("yyyy-MM-dd HH-mm") + ".csv" };
+            if (t == null || t.Rows.Count == 0) { ws.Say(Loc.T("Nothing to save: open a recording first.")); return; }
+            var dlg = new SaveFileDialog { Filter = Loc.T("CSV file (*.csv)|*.csv"), FileName = name + " " + DateTime.Now.ToString("yyyy-MM-dd HH-mm") + ".csv" };
             if (dlg.ShowDialog(Application.Current.MainWindow) != true) return;
             try
             {
                 File.WriteAllText(dlg.FileName, t.ToCsv(), new UTF8Encoding(true));
-                ws.Say("Saved " + Path.GetFileName(dlg.FileName) + ".");
+                ws.Say(Loc.F("Saved {0}.", Path.GetFileName(dlg.FileName)));
             }
-            catch (Exception ex) { ws.Say("Not saved: " + ex.Message); }
+            catch (Exception ex) { ws.Say(Loc.F("Not saved: {0}", ex.Message)); }
         }
     }
 }

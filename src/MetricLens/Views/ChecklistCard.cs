@@ -26,13 +26,13 @@ namespace MetricLens.Viewer
             _main = main;
             _runSetup = runSetup;
             Visibility = Visibility.Collapsed;
-            var hide = Ui.Button("Hide", "Hide this list (it also goes away by itself once everything is done).");
+            var hide = Ui.Button(Loc.T("Hide"), Loc.T("Hide this list (it also goes away by itself once everything is done)."));
             hide.Click += (s, a) => { _main.Workspace.S.ChecklistHidden = true; _main.Workspace.S.Save(); Visibility = Visibility.Collapsed; };
-            var diag = Ui.Button("Copy diagnostics", "Copy versions, states and the end of both logs to the clipboard, for a bug report.");
+            var diag = Ui.Button(Loc.T("Copy diagnostics"), Loc.T("Copy versions, states and the end of both logs to the clipboard, for a bug report."));
             diag.Click += (s, a) => DiagnosticsReport.Copy(m => { _status.Text = m; _main.Workspace.Say(m); });
             var card = Ui.Card(Ui.Stack(
-                Ui.Title("Getting started", diag, hide),
-                Ui.Note("A few things MetricLens needs to record every benchmark by itself. Each line has its next step."),
+                Ui.Title(Loc.T("Getting started"), diag, hide),
+                Ui.Note(Loc.T("A few things MetricLens needs to record every benchmark by itself. Each line has its next step.")),
                 _rows, _status));
             card.Margin = new Thickness(0);
             Child = card;
@@ -126,7 +126,7 @@ namespace MetricLens.Viewer
                 case Checklist.ActSetup: _runSetup(); Refresh(); break;
                 case Checklist.ActStartService:
                     b.IsEnabled = false;
-                    _status.Text = "Starting the collector service…";
+                    _status.Text = Loc.T("Starting the collector service…");
                     _status.Text = await Task.Run(() => ServiceControl.Start());
                     await Task.Delay(3000);
                     Refresh();

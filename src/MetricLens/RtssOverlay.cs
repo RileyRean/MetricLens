@@ -41,6 +41,9 @@ namespace MetricLens.Viewer
             _timer.Start();
         }
 
+        // The overlay shows MetricLens's line now (for the status colour).
+        public bool Showing { get; private set; }
+
         async void Tick()
         {
             if (_busy) return;
@@ -50,9 +53,9 @@ namespace MetricLens.Viewer
                 bool on = _s.RtssOverlay;
                 var show = new HashSet<string>(_s.RtssValues ?? new List<string>());
                 string status = await Task.Run(() => on ? Write(show) : Off());
-                if (status != Status) { Status = status; Changed?.Invoke(); }
+                if (status != Status) { Status = status; Showing = on && _claimed; Changed?.Invoke(); }
             }
-            catch (Exception ex) { Status = "Overlay error: " + ex.Message; }
+            catch (Exception ex) { Status = Loc.F("Overlay error: {0}", ex.Message); }
             finally { _busy = false; }
         }
 
@@ -63,7 +66,7 @@ namespace MetricLens.Viewer
                 if (_claimed) Release();
                 _session = _capture = null;
                 _sessionPath = _capturePath = "";
-                return "Off.";
+                return Loc.T("Off.");
             }
         }
 
@@ -78,8 +81,8 @@ namespace MetricLens.Viewer
                     // Only RTSS's own shared memory: a program of the user could make one of that name first.
                     string untrusted;
                     _map = RtssMapping.Open(MappingName, out untrusted);
-                    if (untrusted != null) return "Off: " + untrusted;
-                    if (_map == null) return "RivaTuner Statistics Server is not running (its shared memory is not there). Start RTSS; MetricLens writes to it once it is.";
+                    if (untrusted != null) return Loc.F("Off: {0}", untrusted);
+                    if (_map == null) return Loc.T("RivaTuner Statistics Server is not running (its shared memory is not there). Start RTSS; MetricLens writes to it once it is.");
                 }
                 string why = _map.Uncommitted();
                 if (why == null)
@@ -93,10 +96,10 @@ namespace MetricLens.Viewer
                     _map.Dispose();
                     _map = null;
                     _claimed = false;
-                    return "Not shown: " + why + ".";
+                    return Loc.F("Not shown: {0}.", why);
                 }
                 _claimed = true;
-                return text.Length > 0 ? "Showing: " + text.Replace("MetricLens  ", "") : "Showing (no values yet: the collector is not recording).";
+                return text.Length > 0 ? Loc.F("Showing: {0}", text.Replace("MetricLens  ", "")) : Loc.T("Showing (no values yet: the collector is not recording).");
             }
         }
 
@@ -186,22 +189,22 @@ namespace MetricLens.Viewer
         static string Untrusted(MemoryMappedFile f)
         {
             string rtss = RtssProcess(out string folderWhy);
-            if (rtss == null) return "the shared memory is there, but RTSS.exe is not running (another program may have made it).";
+            if (rtss == null) return Loc.T("the shared memory is there, but RTSS.exe is not running (another program may have made it).");
             if (folderWhy == null) return null;
             try
             {
                 IntPtr owner, group, dacl, sacl, sd;
                 uint err = GetSecurityInfo(f.SafeMemoryMappedFileHandle, KernelObject, OwnerInfo, out owner, out group, out dacl, out sacl, out sd);
-                if (err != 0) return "the owner of RTSS's shared memory could not be read (Windows error " + err + ").";
+                if (err != 0) return Loc.F("the owner of RTSS's shared memory could not be read (Windows error {0}).", err);
                 try
                 {
                     var sid = new System.Security.Principal.SecurityIdentifier(owner);
                     if (WinAcl.Trusted(sid)) return null;
-                    return "RTSS's shared memory belongs to " + WinAcl.Name(sid) + " and " + rtss + " is in a folder others may change (" + folderWhy + "). Install RTSS in Program Files.";
+                    return Loc.F("RTSS's shared memory belongs to {0} and {1} is in a folder others may change ({2}). Install RTSS in Program Files.", WinAcl.Name(sid), rtss, folderWhy);
                 }
                 finally { LocalFree(sd); }
             }
-            catch (Exception ex) { return "RTSS's shared memory could not be checked (" + ex.Message + ")."; }
+            catch (Exception ex) { return Loc.F("RTSS's shared memory could not be checked ({0}).", ex.Message); }
         }
 
         // WinAcl.WhoMayChange per RTSS folder, kept 10 minutes (it walks the whole folder).
@@ -211,7 +214,7 @@ namespace MetricLens.Viewer
         // folder passes, else why not.
         static string RtssProcess(out string folderWhy)
         {
-            folderWhy = "no RTSS.exe found";
+            folderWhy = Loc.T("no RTSS.exe found");
             string found = null;
             foreach (var p in System.Diagnostics.Process.GetProcessesByName("RTSS"))
             {
@@ -227,7 +230,7 @@ namespace MetricLens.Viewer
                         if (Folders.TryGetValue(dir, out t) && (DateTime.UtcNow - t.Item2).TotalMinutes < 10) why = t.Item1;
                         else
                         {
-                            try { why = WinAcl.WhoMayChange(dir); } catch (Exception ex) { why = "not checked: " + ex.Message; }
+                            try { why = WinAcl.WhoMayChange(dir); } catch (Exception ex) { why = Loc.F("not checked: {0}", ex.Message); }
                             Folders[dir] = Tuple.Create(why, DateTime.UtcNow);
                         }
                     }
@@ -254,15 +257,15 @@ namespace MetricLens.Viewer
                 while (at < end)
                 {
                     MemoryInfo mi;
-                    if (VirtualQuery((IntPtr)at, out mi, (IntPtr)size) == IntPtr.Zero) return "RTSS's shared memory could not be checked";
-                    if (mi.State != MemCommit) return "RTSS's shared memory is not all usable (reserved pages)";
+                    if (VirtualQuery((IntPtr)at, out mi, (IntPtr)size) == IntPtr.Zero) return Loc.T("RTSS's shared memory could not be checked");
+                    if (mi.State != MemCommit) return Loc.T("RTSS's shared memory is not all usable (reserved pages)");
                     long next = (long)mi.BaseAddress + (long)mi.RegionSize;
-                    if (next <= at) return "RTSS's shared memory could not be checked";
+                    if (next <= at) return Loc.T("RTSS's shared memory could not be checked");
                     at = next;
                 }
                 return null;
             }
-            catch (Exception ex) { return "RTSS's shared memory could not be checked (" + ex.Message + ")"; }
+            catch (Exception ex) { return Loc.F("RTSS's shared memory could not be checked ({0})", ex.Message); }
         }
 
         const uint MemCommit = 0x1000, OwnerInfo = 1;

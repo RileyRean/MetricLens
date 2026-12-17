@@ -24,7 +24,7 @@ namespace MetricLens.Viewer
         {
             Margin = new Thickness(18, 12, 18, 14);
             var head = new StackPanel();
-            var t = new TextBlock { Text = title, FontSize = 20, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 2), VerticalAlignment = VerticalAlignment.Center };
+            var t = new TextBlock { Text = Loc.Of(title), FontSize = 20, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 2), VerticalAlignment = VerticalAlignment.Center };
             DockPanel.SetDock(t, Dock.Left);
             TitleRow.Children.Add(t);
             head.Children.Add(TitleRow);
@@ -60,7 +60,7 @@ namespace MetricLens.Viewer
         Dictionary<string, LibraryItem> _previous = new Dictionary<string, LibraryItem>(StringComparer.OrdinalIgnoreCase);
         // Notes, tags and scores by path (RunMetaCache, read with the list), and the search words.
         Dictionary<string, RunMeta> _metas = new Dictionary<string, RunMeta>(StringComparer.OrdinalIgnoreCase);
-        readonly SearchBox _search = new SearchBox("Search name, label, note, #tag", 240);
+        readonly SearchBox _search = new SearchBox(Loc.T("Search name, label, note, #tag"), 240);
         List<string> _words = new List<string>();
         CollectorState _state;
         CollectorSettings _settings = new CollectorSettings();
@@ -70,15 +70,15 @@ namespace MetricLens.Viewer
 
 
         public RecordingsPage(Workspace ws, Action toCompare)
-            : base("Recordings", "Each benchmark run is saved with the minute before and after; sessions hold everything since a start of Windows. Click runs to choose them, then Compare. Recordings you keep are never deleted.")
+            : base("Recordings", Loc.T("Each benchmark run is saved with the minute before and after; sessions hold everything since a start of Windows. Click runs to choose them, then Compare. Recordings you keep are never deleted."))
         {
             _ws = ws;
             _toCompare = toCompare;
-            _filters = new[] { "Benchmarks", "Sessions", "Kept", "All" }.Select(n => new RadioButton { Content = n }).ToArray();
-            _filters[Benchmarks].ToolTip = "Benchmark runs and captures, with their headline numbers";
-            _filters[Sessions].ToolTip = "Everyday recordings: everything since a start of Windows";
-            _filters[KeptOnly].ToolTip = "Recordings you kept: never deleted by the clean-up";
-            _filters[All].ToolTip = "Everything, the kept recordings first";
+            _filters = new[] { Loc.T("Benchmarks"), Loc.T("Sessions"), Loc.T("Kept"), Loc.T("All") }.Select(n => new RadioButton { Content = n }).ToArray();
+            _filters[Benchmarks].ToolTip = Loc.T("Benchmark runs and captures, with their headline numbers");
+            _filters[Sessions].ToolTip = Loc.T("Everyday recordings: everything since a start of Windows");
+            _filters[KeptOnly].ToolTip = Loc.T("Recordings you kept: never deleted by the clean-up");
+            _filters[All].ToolTip = Loc.T("Everything, the kept recordings first");
             _filters[_filter].IsChecked = true;
             for (int i = 0; i < _filters.Length; i++)
             {
@@ -92,7 +92,7 @@ namespace MetricLens.Viewer
             TitleRow.Children.Add(seg);
             // Search by name, benchmark, label, note and tags (every word must be found; #word only in tags). Ctrl+F.
             _search.Margin = new Thickness(12, 0, 0, 0);
-            _search.Box.ToolTip = "Find runs by name, benchmark, label, note or tag (#tag). Every word must match. Ctrl+F; Esc clears.";
+            _search.Box.ToolTip = Loc.T("Find runs by name, benchmark, label, note or tag (#tag). Every word must match. Ctrl+F; Esc clears.");
             _search.Search += q => { _words = RunSearch.Words(q); _limit = Batch; _anchor = null; Show(); };
             DockPanel.SetDock(_search, Dock.Left);
             TitleRow.Children.Add(_search);
@@ -105,9 +105,9 @@ namespace MetricLens.Viewer
                 foreach (var e in _shown.Where(x => string.Equals(x.Item.Path, path, StringComparison.OrdinalIgnoreCase))) e.SetMeta(m);
             };
 
-            _compare = Ui.Primary(Ui.Button("Compare", "Open the chosen runs side by side on the Compare page (click 2 to 4 runs to choose them)."));
-            var folder = Ui.Button("Open folder", "Show the recordings folder in Explorer.");
-            _clear = new Button { Content = "Clear", Style = (Style)Application.Current.FindResource("Tool"), ToolTip = "Choose none (Esc)", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
+            _compare = Ui.Primary(Ui.Button(Loc.T("Compare"), Loc.T("Open the chosen runs side by side on the Compare page (click 2 to 4 runs to choose them).")));
+            var folder = Ui.Button(Loc.T("Open folder"), Loc.T("Show the recordings folder in Explorer."));
+            _clear = new Button { Content = Loc.T("Clear"), Style = (Style)Application.Current.FindResource("Tool"), ToolTip = Loc.T("Choose none (Esc)"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
             _compare.Click += (s, a) => AddSelected();
             ToolTipService.SetShowOnDisabled(_compare, true);
             folder.Click += (s, a) => OpenFolder();
@@ -172,7 +172,7 @@ namespace MetricLens.Viewer
                     return d;
                 });
             }
-            catch (Exception ex) { if (gen == _fillGen) _libStatus.Text = "The recordings could not be listed: " + ex.Message; return; }
+            catch (Exception ex) { if (gen == _fillGen) _libStatus.Text = Loc.F("The recordings could not be listed: {0}", ex.Message); return; }
             if (gen != _fillGen) return;
             _items = list;
             _state = st;
@@ -253,7 +253,7 @@ namespace MetricLens.Viewer
             {
                 if (n >= _limit)
                 {
-                    var more = Ui.Button("Show " + Math.Min(Batch, items.Count - n) + " more", (items.Count - n) + " older recordings are not shown yet.");
+                    var more = Ui.Button(Loc.F("Show {0} more", Math.Min(Batch, items.Count - n)), Loc.F("{0} older recordings are not shown yet.", (items.Count - n)));
                     more.HorizontalAlignment = HorizontalAlignment.Center;
                     more.Click += (s, a) => { _limit += Batch; Show(); };
                     _list.Children.Add(more);
@@ -261,7 +261,7 @@ namespace MetricLens.Viewer
                 }
                 // In All the kept recordings come first, under their own heading and with their date.
                 bool inKept = _filter == All && it.Kept;
-                if (inKept && !keptHead) { Heading("Kept  ·  never deleted"); keptHead = true; }
+                if (inKept && !keptHead) { Heading(Loc.T("Kept  ·  never deleted")); keptHead = true; }
                 if (!inKept)
                 {
                     string d = DayName(it.Started);
@@ -317,11 +317,12 @@ namespace MetricLens.Viewer
 
         string StatusText(int shown)
         {
-            if (!_listed) return "Reading the recordings…";
+            if (!_listed) return Loc.T("Reading the recordings…");
             string where = Paths.RecordingsBase(_settings);
             if (_items.Count == 0) return "";
-            return (shown == 0 ? "Recordings are" : shown + (shown == 1 ? " recording" : " recordings")) + " in " + where + ". Sessions are deleted after " + _settings.KeepSessionsDays + " days"
-                + (_settings.KeepCapturesDays > 0 ? ", benchmark runs after " + _settings.KeepCapturesDays + " days" : "") + "; kept ones stay.";
+            return (shown == 0 ? Loc.F("Recordings are in {0}.", where) : shown == 1 ? Loc.F("1 recording in {0}.", where) : Loc.F("{0} recordings in {1}.", shown, where))
+                + Loc.F(" Sessions are deleted after {0} days", _settings.KeepSessionsDays)
+                + (_settings.KeepCapturesDays > 0 ? Loc.F(", benchmark runs after {0} days", _settings.KeepCapturesDays) : "") + Loc.T("; kept ones stay.");
         }
 
         // What an empty filter says, and what to do about it.
@@ -330,33 +331,33 @@ namespace MetricLens.Viewer
             string title, text;
             int sessions = _items.Count(i => i.Kind == "session"), runs = _items.Count(i => i.Kind != "session");
             bool setUp = Directory.Exists(Paths.RecordingsBase(_settings));
-            if (!_listed) { title = "Reading the recordings…"; text = ""; }
+            if (!_listed) { title = Loc.T("Reading the recordings…"); text = ""; }
             else if (_words.Count > 0 && ByFilter().Count > 0)
             {
-                title = "Nothing matches '" + _search.Text.Trim() + "'";
-                text = "The search looks at names, benchmarks, labels, notes and tags (#tag looks at tags only). Esc in the search box shows everything again.";
+                title = Loc.F("Nothing matches '{0}'", _search.Text.Trim());
+                text = Loc.T("The search looks at names, benchmarks, labels, notes and tags (#tag looks at tags only). Esc in the search box shows everything again.");
             }
             else if (_items.Count == 0)
             {
-                title = "No recordings yet";
-                text = setUp ? "The collector saves a session from every start of Windows and a capture of every benchmark it recognizes. They show here as soon as there is one."
-                    : "Run the setup (Settings, Run setup) to record from every start of Windows and save every benchmark run.";
+                title = Loc.T("No recordings yet");
+                text = setUp ? Loc.T("The collector saves a session from every start of Windows and a capture of every benchmark it recognizes. They show here as soon as there is one.")
+                    : Loc.T("Run the setup (Settings, Run setup) to record from every start of Windows and save every benchmark run.");
             }
             else switch (_filter)
             {
                 case Benchmarks:
-                    title = "No benchmark runs yet";
-                    text = "Start a benchmark the collector knows (Benchmarks in the menu lists them) and its run is saved here with the minute before and after, or use Capture on the Compare page for any test."
-                        + (sessions > 0 ? " Your everyday recordings are under Sessions (" + sessions + ")." : "");
+                    title = Loc.T("No benchmark runs yet");
+                    text = Loc.T("Start a benchmark the collector knows (Benchmarks in the menu lists them) and its run is saved here with the minute before and after, or use Capture on the Compare page for any test.")
+                        + (sessions > 0 ? Loc.F(" Your everyday recordings are under Sessions ({0}).", sessions) : "");
                     break;
                 case Sessions:
-                    title = "No sessions";
-                    text = "Sessions are the everyday recordings, one from every start of Windows; the collector deletes them after " + _settings.KeepSessionsDays + " days."
-                        + (runs > 0 ? " Benchmark runs are under Benchmarks (" + runs + ")." : "");
+                    title = Loc.T("No sessions");
+                    text = Loc.F("Sessions are the everyday recordings, one from every start of Windows; the collector deletes them after {0} days.", _settings.KeepSessionsDays)
+                        + (runs > 0 ? Loc.F(" Benchmark runs are under Benchmarks ({0}).", runs) : "");
                     break;
                 default:
-                    title = "Nothing kept yet";
-                    text = "Right-click a recording and choose Keep to give it a name, for example 'Before repaste'. Kept recordings are never deleted, for comparisons over months.";
+                    title = Loc.T("Nothing kept yet");
+                    text = Loc.T("Right-click a recording and choose Keep to give it a name, for example 'Before repaste'. Kept recordings are never deleted, for comparisons over months.");
                     break;
             }
             var s = new StackPanel { Margin = new Thickness(4, 8, 4, 4) };
@@ -368,8 +369,8 @@ namespace MetricLens.Viewer
         static string DayName(DateTime t)
         {
             var d = t.Date;
-            if (d == DateTime.Today) return "Today";
-            if (d == DateTime.Today.AddDays(-1)) return "Yesterday";
+            if (d == DateTime.Today) return Loc.T("Today");
+            if (d == DateTime.Today.AddDays(-1)) return Loc.T("Yesterday");
             if ((DateTime.Today - d).TotalDays < 7) return d.ToString("dddd", CultureInfo.CurrentCulture);
             return d.ToString(d.Year == DateTime.Today.Year ? "dddd d MMMM" : "d MMMM yyyy", CultureInfo.CurrentCulture);
         }
@@ -416,10 +417,10 @@ namespace MetricLens.Viewer
 
         static void AddTags(Panel p, LibraryItem it, bool live)
         {
-            if (it.Kept) p.Children.Add(Pill("Kept", Ui.Text));
-            if (live) p.Children.Add(Pill("Recording now", Ui.Good));
-            else if (it.Crashed) p.Children.Add(Pill("Ended unexpectedly", Ui.Warn));
-            else if (!it.Ended) p.Children.Add(Pill("Not closed", Ui.Muted));
+            if (it.Kept) p.Children.Add(Pill(Loc.T("Kept"), Ui.Text));
+            if (live) p.Children.Add(Pill(Loc.T("Recording now"), Ui.Good));
+            else if (it.Crashed) p.Children.Add(Pill(Loc.T("Ended unexpectedly"), Ui.Warn));
+            else if (!it.Ended) p.Children.Add(Pill(Loc.T("Not closed"), Ui.Muted));
         }
 
         static Button ActionButton(string text, string tip)
@@ -432,7 +433,7 @@ namespace MetricLens.Viewer
         {
             public readonly LibraryItem Item;
             public readonly bool Live;
-            public readonly Button Open = ActionButton("Open", "Open this recording on the Compare page (or double-click it)");
+            public readonly Button Open = ActionButton("Open", Loc.T("Open this recording on the Compare page (or double-click it)"));
             protected readonly CheckBox Box = new CheckBox { IsHitTestVisible = false, Focusable = false, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) };
             bool _sel;
 
@@ -477,7 +478,7 @@ namespace MetricLens.Viewer
         sealed class ResultCard : Entry
         {
             static readonly string[] Keys = { "cpu.temp", "cpu.power", "gpu.temp", "gpu.power" };
-            static readonly string[] Labels = { "CPU temp", "CPU power", "GPU temp", "GPU power" };
+            static readonly string[] Labels = { Loc.K("CPU temp"), Loc.K("CPU power"), Loc.K("GPU temp"), Loc.K("GPU power") };
             readonly TextBlock[] _values = new TextBlock[4];
             readonly TextBlock _meta = new TextBlock { Foreground = Ui.Muted, FontSize = 12, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
             // Hardware errors (red), alerts and RogControl's settings, once the numbers are read; hidden when there are none.
@@ -519,7 +520,7 @@ namespace MetricLens.Viewer
                 grid.Children.Add(left);
 
                 var nums = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-                _scoreCell.Children.Add(new TextBlock { Text = "Score", Foreground = Ui.Muted, FontSize = 11 });
+                _scoreCell.Children.Add(new TextBlock { Text = Loc.T("Score"), Foreground = Ui.Muted, FontSize = 11 });
                 _scoreCell.Children.Add(_score);
                 _scoreCell.Children.Add(_perWatt);
                 nums.Children.Add(_scoreCell);
@@ -528,18 +529,18 @@ namespace MetricLens.Viewer
                     var v = Fmt.Tabular(new TextBlock { Text = "–", FontSize = 18, FontWeight = FontWeights.SemiBold, Foreground = Ui.Text });
                     _values[i] = v;
                     var cell = new StackPanel { Width = 92 };
-                    cell.Children.Add(new TextBlock { Text = Labels[i], Foreground = Ui.Muted, FontSize = 11 });
+                    cell.Children.Add(new TextBlock { Text = Loc.Of(Labels[i]), Foreground = Ui.Muted, FontSize = 11 });
                     cell.Children.Add(v);
                     nums.Children.Add(cell);
                 }
-                nums.ToolTip = "Averages over the benchmark, from its start to its end";
+                nums.ToolTip = Loc.T("Averages over the benchmark, from its start to its end");
                 Grid.SetColumn(nums, 2);
                 grid.Children.Add(nums);
 
                 var acts = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(6, 0, 0, 0) };
                 if (previous != null)
                 {
-                    ComparePrevious = ActionButton("Compare with previous", "Open this run and the " + it.Benchmark + " run before it (" + previous.Started.ToString("d MMM, HH:mm", CultureInfo.CurrentCulture) + ") side by side");
+                    ComparePrevious = ActionButton(Loc.T("Compare with previous"), Loc.F("Open this run and the {0} run before it ({1}) side by side", it.Benchmark, previous.Started.ToString("d MMM, HH:mm", CultureInfo.CurrentCulture)));
                     acts.Children.Add(ComparePrevious);
                 }
                 acts.Children.Add(Open);
@@ -554,12 +555,12 @@ namespace MetricLens.Viewer
             {
                 _extra.Inlines.Clear();
                 if (sum.HardwareErrors > 0) _extra.Inlines.Add(new System.Windows.Documents.Run(RunSummary.ErrorsText(sum.HardwareErrors)) { Foreground = Ui.Bad, FontWeight = FontWeights.SemiBold });
-                if (sum.Alerts > 0) Add(new System.Windows.Documents.Run(sum.Alerts == 1 ? "1 alert" : sum.Alerts + " alerts") { Foreground = Ui.Warn });
+                if (sum.Alerts > 0) Add(new System.Windows.Documents.Run(sum.Alerts == 1 ? Loc.T("1 alert") : Loc.F("{0} alerts", sum.Alerts)) { Foreground = Ui.Warn });
                 if (sum.RogControl.Count > 0)
                 {
                     Add(new System.Windows.Documents.Run("RogControl: ") { Foreground = Ui.Muted });
                     _extra.Inlines.Add(new System.Windows.Documents.Run(string.Join("  ·  ", sum.RogControl.Select(kv => kv.Key + " " + kv.Value))) { Foreground = Ui.Muted });
-                    _extra.ToolTip = "RogControl's settings when the capture started:\n" + string.Join("\n", sum.RogControl.Select(kv => kv.Key + ": " + kv.Value));
+                    _extra.ToolTip = Loc.T("RogControl's settings when the capture started:\n") + string.Join("\n", sum.RogControl.Select(kv => kv.Key + ": " + kv.Value));
                 }
                 _extra.Visibility = _extra.Inlines.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
             }
@@ -603,8 +604,8 @@ namespace MetricLens.Viewer
                 if (m.ScoreUnit.Length > 0) _score.Inlines.Add(new System.Windows.Documents.Run(" " + m.ScoreUnit) { FontSize = 11, FontWeight = FontWeights.Normal, Foreground = Ui.Muted });
                 double pw = Scores.PerWatt(m.Score, _sumShown);
                 _perWatt.Text = double.IsNaN(pw) ? "" : Scores.Format(pw) + " " + Scores.PerWattUnit(m.ScoreUnit);
-                _scoreCell.ToolTip = "The benchmark's score" + (m.ScoreSource.Length > 0 && m.ScoreSource != "manual" ? " (imported: " + m.ScoreSource + ")" : "")
-                    + (double.IsNaN(pw) ? "" : "\nPer watt: the score over the average CPU + GPU power during the benchmark (" + Ui.Num(Scores.AveragePower(_sumShown)) + " W).");
+                _scoreCell.ToolTip = Loc.T("The benchmark's score") + (m.ScoreSource.Length > 0 && m.ScoreSource != "manual" ? Loc.F(" (imported: {0})", m.ScoreSource) : "")
+                    + (double.IsNaN(pw) ? "" : Loc.F("\nPer watt: the score over the average CPU + GPU power during the benchmark ({0} W).", Ui.Num(Scores.AveragePower(_sumShown))));
             }
 
             public void SetSummary(RunSummary sum)
@@ -619,10 +620,10 @@ namespace MetricLens.Viewer
                     var h = sum.Get(Keys[i]);
                     var v = _values[i];
                     v.Inlines.Clear();
-                    if (h == null) { v.Text = "–"; v.ToolTip = "Not in this recording"; continue; }
+                    if (h == null) { v.Text = "–"; v.ToolTip = Loc.T("Not in this recording"); continue; }
                     v.Inlines.Add(new System.Windows.Documents.Run(Fmt.Avg(h)));
                     if (h.Unit.Length > 0) v.Inlines.Add(new System.Windows.Documents.Run(" " + h.Unit) { FontSize = 11, FontWeight = FontWeights.Normal, Foreground = Ui.Muted });
-                    v.ToolTip = h.Label + ": average " + Fmt.Avg(h) + " " + h.Unit + ", " + Fmt.Peak(h) + (sum.HasBenchmark ? " (over the benchmark)" : " (over the whole recording)");
+                    v.ToolTip = Loc.F("{0}: average {1} {2}, {3}", h.Label, Fmt.Avg(h), h.Unit, Fmt.Peak(h)) + (sum.HasBenchmark ? Loc.T(" (over the benchmark)") : Loc.T(" (over the whole recording)"));
                 }
             }
         }
@@ -699,10 +700,10 @@ namespace MetricLens.Viewer
         {
             foreach (var e in _shown) if (e.Selected != _selected.Contains(e.Item.Path)) e.SetSelected(!e.Selected);
             int n = _selected.Count;
-            _selText.Text = n == 0 ? "" : n + " selected";
+            _selText.Text = n == 0 ? "" : Loc.F("{0} selected", n);
             _clear.Visibility = n > 0 ? Visibility.Visible : Visibility.Collapsed;
             _compare.IsEnabled = n >= 2 && n <= Workspace.MaxRuns;
-            _compare.ToolTip = n > Workspace.MaxRuns ? "Up to " + Workspace.MaxRuns + " runs can be compared." : "Open the chosen runs side by side on the Compare page (click 2 to " + Workspace.MaxRuns + " runs to choose them).";
+            _compare.ToolTip = n > Workspace.MaxRuns ? Loc.F("Up to {0} runs can be compared.", Workspace.MaxRuns) : Loc.F("Open the chosen runs side by side on the Compare page (click 2 to {0} runs to choose them).", Workspace.MaxRuns);
         }
 
         void OnKey(object sender, KeyEventArgs a)
@@ -730,32 +731,33 @@ namespace MetricLens.Viewer
         {
             m.Items.Clear();
             Action<string, Action> add = (text, act) => { var mi = new MenuItem { Header = text }; mi.Click += (s, a) => act(); m.Items.Add(mi); };
-            add("Open", () => OpenOne(it));
+            add(Loc.T("Open"), () => OpenOne(it));
             if (_selected.Count >= 2 && _selected.Contains(it.Path))
             {
-                add("Compare the " + _selected.Count + " selected", AddSelected);
-                add("Combine runs…  (average the " + _selected.Count + " selected)", CombineSelected);
+                add(Loc.F("Compare the {0} selected", _selected.Count), AddSelected);
+                add(Loc.F("Combine runs…  (average the {0} selected)", _selected.Count), CombineSelected);
             }
             // The run of the same benchmark just before this one; if this is the oldest, the newest other one.
             var previous = Library.Previous(it, _items);
             var other = previous.Count > 0 ? previous[0] : Library.Others(it, _items).FirstOrDefault();
             if (other != null)
-                add("Compare with the " + (previous.Count > 0 ? "previous " : "latest other ") + it.Benchmark + " run (" + other.Started.ToString("d MMM, HH:mm", CultureInfo.CurrentCulture) + ")", () => ComparePair(other, it));
+                add(previous.Count > 0 ? Loc.F("Compare with the previous {0} run ({1})", it.Benchmark, other.Started.ToString("d MMM, HH:mm", CultureInfo.CurrentCulture))
+                    : Loc.F("Compare with the latest other {0} run ({1})", it.Benchmark, other.Started.ToString("d MMM, HH:mm", CultureInfo.CurrentCulture)), () => ComparePair(other, it));
             m.Items.Add(new Separator());
-            add("Notes and score…", () => EditNotes(it));
-            if (!it.Kept) add("Keep…  (never delete it)", () => KeepItem(it));
+            add(Loc.T("Notes and score…"), () => EditNotes(it));
+            if (!it.Kept) add(Loc.T("Keep…  (never delete it)"), () => KeepItem(it));
             else
             {
-                add("Rename…", () => RenameItem(it));
-                add("Stop keeping (delete it with the others when it is old)", () => UnkeepItem(it));
+                add(Loc.T("Rename…"), () => RenameItem(it));
+                add(Loc.T("Stop keeping (delete it with the others when it is old)"), () => UnkeepItem(it));
             }
-            add("Show in folder", () =>
+            add(Loc.T("Show in folder"), () =>
             {
                 Ui.OpenInExplorer(it.Path, true);
             });
             m.Items.Add(new Separator());
             // The recording right-clicked, or all selected ones when it is one of them.
-            add(_selected.Count > 1 && _selected.Contains(it.Path) ? "Delete the " + _selected.Count + " selected" : "Delete", () =>
+            add(_selected.Count > 1 && _selected.Contains(it.Path) ? Loc.F("Delete the {0} selected", _selected.Count) : Loc.T("Delete"), () =>
                 Delete(_selected.Contains(it.Path) ? _selected.ToList() : new List<string> { it.Path }));
         }
 
@@ -763,7 +765,7 @@ namespace MetricLens.Viewer
         void ComparePair(LibraryItem other, LibraryItem it)
         {
             var paths = new[] { other.Path, it.Path }.Where(p => !_ws.IsOpen(p)).ToList();
-            if (paths.Count > _ws.Room) { _ws.Say("Remove a run first: " + Workspace.MaxRuns + " can be compared."); return; }
+            if (paths.Count > _ws.Room) { _ws.Say(Loc.F("Remove a run first: {0} can be compared.", Workspace.MaxRuns)); return; }
             var st = CollectorState.Load();
             foreach (var p in paths) _ws.OpenFile(p, Workspace.BeingWritten(st, p));
             _toCompare();
@@ -772,7 +774,7 @@ namespace MetricLens.Viewer
         void OpenOne(LibraryItem it)
         {
             if (_ws.IsOpen(it.Path)) { _toCompare(); return; }
-            if (_ws.Room <= 0) { _ws.Say("Remove a run first: " + Workspace.MaxRuns + " can be compared."); return; }
+            if (_ws.Room <= 0) { _ws.Say(Loc.F("Remove a run first: {0} can be compared.", Workspace.MaxRuns)); return; }
             _ws.OpenFile(it.Path, Workspace.BeingWritten(CollectorState.Load(), it.Path));
             _toCompare();
         }
@@ -781,11 +783,11 @@ namespace MetricLens.Viewer
         void AddSelected()
         {
             var paths = _items.Where(i => _selected.Contains(i.Path)).Select(i => i.Path).ToList();
-            if (paths.Count == 0) { _ws.Say("Choose recordings first: click the runs to compare."); return; }
+            if (paths.Count == 0) { _ws.Say(Loc.T("Choose recordings first: click the runs to compare.")); return; }
             var st = CollectorState.Load();
             var fresh = paths.Where(p => !_ws.IsOpen(p)).ToList();
             int room = _ws.Room;
-            if (fresh.Count > room) _ws.Say("Up to " + Workspace.MaxRuns + " runs can be compared; opening the first " + Math.Max(0, room) + ".");
+            if (fresh.Count > room) _ws.Say(Loc.F("Up to {0} runs can be compared; opening the first {1}.", Workspace.MaxRuns, Math.Max(0, room)));
             // The collector's session or capture opens live: read as it grows, never as a finished file.
             foreach (var path in fresh.Take(Math.Max(0, room))) _ws.OpenFile(path, Workspace.BeingWritten(st, path));
             _selected.Clear();
@@ -798,7 +800,7 @@ namespace MetricLens.Viewer
         {
             var st = CollectorState.Load();
             var paths = _items.Where(i => _selected.Contains(i.Path) && !Workspace.BeingWritten(st, i.Path)).Select(i => i.Path).ToList();
-            if (paths.Count < 2) { _ws.Say("Choose two or more finished runs to combine."); return; }
+            if (paths.Count < 2) { _ws.Say(Loc.T("Choose two or more finished runs to combine.")); return; }
             var main = Window.GetWindow(this) as MainWindow;
             if (main != null) CombineWindow.ShowFor(main, null, paths);
         }
@@ -806,7 +808,7 @@ namespace MetricLens.Viewer
         void KeepItem(LibraryItem it)
         {
             string suggested = it.Title + " " + it.Started.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-            string name = InputDialog.Ask(Window.GetWindow(this), "Keep recording", "Name for this recording (it is kept until you delete it, for comparisons over time):", suggested);
+            string name = InputDialog.Ask(Window.GetWindow(this), Loc.T("Keep recording"), Loc.T("Name for this recording (it is kept until you delete it, for comparisons over time):"), suggested);
             if (string.IsNullOrWhiteSpace(name)) return;
             KeepAsync(it, name);
         }
@@ -818,9 +820,9 @@ namespace MetricLens.Viewer
             bool alive = st != null && st.IsAlive();
             string session = alive ? st.SessionPath : "", capture = alive ? st.CapturePath : "";
             string baseDir = Paths.RecordingsBase(CollectorSettings.Load());
-            _ws.Say("Keeping " + it.Title + "…");
+            _ws.Say(Loc.F("Keeping {0}…", it.Title));
             // Closing the window while a large file is copied to another drive would leave half a copy.
-            _ws.BeginBusy("keeping " + it.Title);
+            _ws.BeginBusy(Loc.F("keeping {0}", it.Title));
             Tuple<bool, string, string> r;
             try
             {
@@ -833,16 +835,16 @@ namespace MetricLens.Viewer
             }
             finally { _ws.EndBusy(); }
             if (r.Item1) _ws.Moved(it.Path, r.Item2);
-            _ws.Say(r.Item1 ? "Kept as '" + Path.GetFileNameWithoutExtension(r.Item2) + "'. It is never deleted automatically." : "Not kept: " + r.Item3);
+            _ws.Say(r.Item1 ? Loc.F("Kept as '{0}'. It is never deleted automatically.", Path.GetFileNameWithoutExtension(r.Item2)) : Loc.F("Not kept: {0}", r.Item3));
             FillLibrary();
         }
 
         void RenameItem(LibraryItem it)
         {
-            string name = InputDialog.Ask(Window.GetWindow(this), "Rename", "New name:", it.Title);
+            string name = InputDialog.Ask(Window.GetWindow(this), "Rename", Loc.T("New name:"), it.Title);
             if (string.IsNullOrWhiteSpace(name)) return;
             string newPath, error;
-            if (!Library.Rename(it.Path, name, out newPath, out error)) _ws.Say("Not renamed: " + error);
+            if (!Library.Rename(it.Path, name, out newPath, out error)) _ws.Say(Loc.F("Not renamed: {0}", error));
             else _ws.Moved(it.Path, newPath);
             FillLibrary();
         }
@@ -853,9 +855,9 @@ namespace MetricLens.Viewer
             if (Library.Unkeep(it.Path, Paths.RecordingsBase(CollectorSettings.Load()), out newPath, out error))
             {
                 _ws.Moved(it.Path, newPath);
-                _ws.Say("No longer kept: it is deleted with the other recordings once it is old.");
+                _ws.Say(Loc.T("No longer kept: it is deleted with the other recordings once it is old."));
             }
-            else _ws.Say("Not changed: " + error);
+            else _ws.Say(Loc.F("Not changed: {0}", error));
             FillLibrary();
         }
 
@@ -882,9 +884,9 @@ namespace MetricLens.Viewer
             var st = CollectorState.Load();
             var busy = st != null && st.IsAlive() ? new[] { st.SessionPath, st.CapturePath } : new string[0];
             var doomed = paths.Where(p => !busy.Any(b => string.Equals(b, p, StringComparison.OrdinalIgnoreCase))).ToList();
-            if (doomed.Count == 0) { _ws.Say("The collector is writing this file now; it can be deleted once it is closed."); return; }
-            string what = doomed.Count == 1 ? "'" + Path.GetFileNameWithoutExtension(doomed[0]) + "'" : doomed.Count + " recordings";
-            if (MessageBox.Show(Window.GetWindow(this), "Delete " + what + "?", "Delete recordings", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+            if (doomed.Count == 0) { _ws.Say(Loc.T("The collector is writing this file now; it can be deleted once it is closed.")); return; }
+            string what = doomed.Count == 1 ? "'" + Path.GetFileNameWithoutExtension(doomed[0]) + "'" : Loc.F("{0} recordings", doomed.Count);
+            if (MessageBox.Show(Window.GetWindow(this), Loc.F("Delete {0}?", what), Loc.T("Delete recordings"), MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
             int done = 0;
             string error = "";
             foreach (var path in doomed)
@@ -899,8 +901,8 @@ namespace MetricLens.Viewer
                 var open = _ws.RunOf(path);
                 if (open != null) _ws.RemoveRun(open);
             }
-            _ws.Say("Deleted " + done + (done == 1 ? " recording" : " recordings") + "." + (error.Length > 0 ? " Some could not be deleted: " + error : "")
-                + (doomed.Count < paths.Count ? " The file being written was left." : ""));
+            _ws.Say((done == 1 ? Loc.T("Deleted 1 recording.") : Loc.F("Deleted {0} recordings.", done)) + (error.Length > 0 ? Loc.F(" Some could not be deleted: {0}", error) : "")
+                + (doomed.Count < paths.Count ? Loc.T(" The file being written was left.") : ""));
             FillLibrary();
         }
 
@@ -928,16 +930,16 @@ namespace MetricLens.Viewer
         bool _stale = true;
 
         public SensorsPage(Workspace ws)
-            : base("Sensors", "What the graphs show. A sensor has the same name in every recording, so it shows for every run that has it. Essentials picks package temperatures, total loads, package powers, fans and average clocks.")
+            : base("Sensors", Loc.T("What the graphs show. A sensor has the same name in every recording, so it shows for every run that has it. Essentials picks package temperatures, total loads, package powers, fans and average clocks."))
         {
             _ws = ws;
-            var ess = Ui.Button("Essentials");
-            var all = Ui.Button("All");
-            var none = Ui.Button("None");
+            var ess = Ui.Button(Loc.T("Essentials"));
+            var all = Ui.Button(Loc.T("All"));
+            var none = Ui.Button(Loc.T("None"));
             ess.Click += (s, a) => _ws.SelectOnly(_ws.EssentialIds().ToList());
             all.Click += (s, a) => _ws.SelectOnly(_ws.AllSeries().Select(x => x.Id).ToList());
             none.Click += (s, a) => _ws.SelectOnly(new string[0]);
-            _search.ToolTip = "Filter the list by name, hardware or type";
+            _search.ToolTip = Loc.T("Filter the list by name, hardware or type");
             _search.TextChanged += (s, a) => { _searchDelay.Stop(); _searchDelay.Start(); };
             _searchDelay.Tick += (s, a) => { _searchDelay.Stop(); FillTree(); };
             var top = Ui.Stack(Ui.Buttons(ess, all, none), _search);
@@ -961,7 +963,7 @@ namespace MetricLens.Viewer
                 _tree.Items.Clear();
                 string q = (_search.Text ?? "").Trim();
                 var all = _ws.AllSeries().ToList();
-                if (all.Count == 0) { _tree.Items.Add(new TreeViewItem { Header = new TextBlock { Text = "Open a recording to choose its sensors.", Foreground = Ui.Muted } }); return; }
+                if (all.Count == 0) { _tree.Items.Add(new TreeViewItem { Header = new TextBlock { Text = Loc.T("Open a recording to choose its sensors."), Foreground = Ui.Muted } }); return; }
                 var match = all.Where(s => q.Length == 0
                     || s.Name.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0
                     || s.Hardware.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0

@@ -268,11 +268,11 @@ namespace MetricLens.Viewer
             return new Border { Child = row, Background = Br("#1E1F24"), BorderBrush = Br("#34353C"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6), Padding = new Thickness(2), VerticalAlignment = VerticalAlignment.Center };
         }
 
-        public static Expander Advanced(UIElement content, string header = "Advanced settings", bool open = false)
+        public static Expander Advanced(UIElement content, string header = null, bool open = false)
         {
             return new Expander
             {
-                Header = new TextBlock { Text = header, FontWeight = FontWeights.SemiBold, Foreground = Muted },
+                Header = new TextBlock { Text = header ?? Loc.T("Advanced settings"), FontWeight = FontWeights.SemiBold, Foreground = Muted },
                 Content = content,
                 IsExpanded = open,
                 Margin = new Thickness(0, 10, 0, 0)

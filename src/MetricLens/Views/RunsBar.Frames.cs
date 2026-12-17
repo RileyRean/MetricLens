@@ -13,14 +13,21 @@ namespace MetricLens.Viewer
     // panel (FramesPanel) shows these same summary values when a run has them.
     public sealed partial class RunsBar
     {
-        static readonly string[][] FrameRows =
+        // Made at each use: the labels follow the language.
+        static string[][] FrameRows
         {
+            get
+            {
+                return new[]
+                {
             // meta key, label, tooltip, unit, Fmt type
-            new[] { "frames.avg_fps", "Avg FPS", "Average frame rate over the capture: frames divided by time (PresentMon).", "FPS", "FrameRate" },
-            new[] { "frames.low1", "1% low", "1% low: the slowest 1% of the frames, their frame times averaged and turned into FPS (as CapFrameX counts it).", "FPS", "FrameRate" },
-            new[] { "frames.low01", "0.1% low", "0.1% low: the slowest 0.1% of the frames, averaged and turned into FPS.", "FPS", "FrameRate" },
-            new[] { "frames.latency_avg_ms", "Latency", "Average display latency: from the start of a frame's work on the CPU until it is on the screen (PresentMon's DisplayLatency).", "ms", "FrameTime" },
-        };
+            new[] { "frames.avg_fps", Loc.T("Avg FPS"), Loc.T("Average frame rate over the capture: frames divided by time (PresentMon)."), "FPS", "FrameRate" },
+            new[] { "frames.low1", Loc.T("1% low"), Loc.T("1% low: the slowest 1% of the frames, their frame times averaged and turned into FPS (as CapFrameX counts it)."), "FPS", "FrameRate" },
+            new[] { "frames.low01", Loc.T("0.1% low"), Loc.T("0.1% low: the slowest 0.1% of the frames, averaged and turned into FPS."), "FPS", "FrameRate" },
+            new[] { "frames.latency_avg_ms", Loc.T("Latency"), Loc.T("Average display latency: from the start of a frame's work on the CPU until it is on the screen (PresentMon's DisplayLatency)."), "ms", "FrameTime" },
+                };
+            }
+        }
 
         static double FrameValue(Run r, string key)
         {
@@ -48,13 +55,13 @@ namespace MetricLens.Viewer
                     if (!double.IsNaN(v)) value.Inlines.Add(new System.Windows.Documents.Run(" " + row[3]) { FontSize = 11.5, Foreground = Ui.Muted });
                     Fmt.Tabular(value);
                     var sub = Fmt.Tabular(new TextBlock { Foreground = Ui.Muted, FontSize = 11.5, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 2) });
-                    string tip = row[1] + ", run " + r.Letter + ": " + (double.IsNaN(v) ? "no frame times in this run" : Fmt.Value(v, row[4]) + " " + row[3]);
+                    string tip = Loc.F("{0}, run {1}: ", row[1], r.Letter) + (double.IsNaN(v) ? Loc.T("no frame times in this run") : Fmt.Value(v, row[4]) + " " + row[3]);
                     if (r != first && !double.IsNaN(v) && !double.IsNaN(a))
                     {
                         double d = v - a;
                         string pct = Math.Abs(d) >= Math.Abs(a) * 0.0005 ? Fmt.Percent(d, a) : "";
                         sub.Text = Fmt.Delta(d, row[4]) + (pct.Length > 0 ? "  " + pct : "");
-                        tip += "\nRun " + first.Letter + ": " + Fmt.Value(a, row[4]) + " " + row[3] + " (" + sub.Text.Trim() + ").";
+                        tip += Loc.F("\nRun {0}: {1} {2} ({3}).", first.Letter, Fmt.Value(a, row[4]), row[3], sub.Text.Trim());
                     }
                     var box = new WrapPanel { ToolTip = tip };
                     box.Children.Add(value);

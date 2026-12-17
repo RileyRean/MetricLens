@@ -27,11 +27,11 @@ namespace MetricLens.Viewer
         bool _filling, _stale = true;
 
         public HistoryPage(MainWindow main)
-            : base("History", "Every run of a benchmark over time: did the repaste, the undervolt or the new driver change anything? Labels and notes show next to the points; click a point to open that run.")
+            : base("History", Loc.T("Every run of a benchmark over time: did the repaste, the undervolt or the new driver change anything? Labels and notes show next to the points; click a point to open that run."))
         {
             _main = main;
             _ws = main.Workspace;
-            _bench.ToolTip = "The benchmark to show (most runs first)";
+            _bench.ToolTip = Loc.T("The benchmark to show (most runs first)");
             DockPanel.SetDock(_bench, Dock.Left);
             TitleRow.Children.Add(_bench);
             _bench.SelectionChanged += (s, a) => { if (!_filling) ShowBenchmark(); };
@@ -48,11 +48,11 @@ namespace MetricLens.Viewer
         {
             _stale = false;
             int gen = ++_gen;
-            _status.Text = "Reading the recordings…";
+            _status.Text = Loc.T("Reading the recordings…");
             var settings = CollectorSettings.Load();
             List<LibraryItem> list;
             try { list = await Task.Run(() => Library.List(settings, null)); }
-            catch (Exception ex) { _status.Text = "The recordings could not be listed: " + ex.Message; return; }
+            catch (Exception ex) { _status.Text = Loc.F("The recordings could not be listed: {0}", ex.Message); return; }
             if (gen != _gen) return;
             _items = list;
             var names = History.Benchmarks(list);
@@ -65,11 +65,11 @@ namespace MetricLens.Viewer
             {
                 _status.Text = "";
                 _content.Children.Clear();
-                var go = Ui.Button("Benchmarks list", "Which programs count as benchmarks.");
+                var go = Ui.Button(Loc.T("Benchmarks list"), Loc.T("Which programs count as benchmarks."));
                 go.Click += (s, a) => _main.ShowPage("Benchmarks");
                 _content.Children.Add(Ui.Card(Ui.Stack(
-                    Ui.Title("No benchmark runs yet"),
-                    Ui.Note("Each run of a benchmark from the Benchmarks list is saved as a capture. Once a benchmark has runs, they show here over time with their scores, temperatures and power."),
+                    Ui.Title(Loc.T("No benchmark runs yet")),
+                    Ui.Note(Loc.T("Each run of a benchmark from the Benchmarks list is saved as a capture. Once a benchmark has runs, they show here over time with their scores, temperatures and power.")),
                     Ui.Buttons(go)), 0));
                 return;
             }
@@ -91,7 +91,7 @@ namespace MetricLens.Viewer
             int gen = ++_gen;
             var items = _items;
             int count = items.Count(i => string.Equals((i.Benchmark ?? "").Trim(), bench, StringComparison.OrdinalIgnoreCase));
-            _status.Text = "Reading " + count + (count == 1 ? " run" : " runs") + " of " + bench + "…";
+            _status.Text = count == 1 ? Loc.F("Reading 1 run of {0}…", bench) : Loc.F("Reading {0} runs of {1}…", count, bench);
             List<HistoryPoint> pts;
             try
             {
@@ -99,7 +99,7 @@ namespace MetricLens.Viewer
                     it => it.Bytes > SummaryCache.MaxBytes ? null : SummaryCache.Load(it),
                     it => RunMetaCache.Load(it.Path)));
             }
-            catch (Exception ex) { if (gen == _gen) _status.Text = "Not read: " + ex.Message; return; }
+            catch (Exception ex) { if (gen == _gen) _status.Text = Loc.F("Not read: {0}", ex.Message); return; }
             if (gen != _gen) return;
             Show(bench, pts);
         }
@@ -111,35 +111,36 @@ namespace MetricLens.Viewer
             string unit = History.ScoreUnit(pts);
             if (scores)
             {
-                _content.Children.Add(ChartCard("Score", "The benchmark's own result of each run (typed in Notes and score, or imported).",
-                    new List<HistoryChart.Line> { new HistoryChart.Line { Name = "Score", Color = Ui.Slots[0], Value = p => p.Score } }, unit, Scores.Format, pts));
+                _content.Children.Add(ChartCard("Score", Loc.T("The benchmark's own result of each run (typed in Notes and score, or imported)."),
+                    new List<HistoryChart.Line> { new HistoryChart.Line { Name = Loc.T("Score"), Color = Ui.Slots[0], Value = p => p.Score } }, unit, Scores.Format, pts));
                 if (pts.Any(p => !double.IsNaN(p.PerWatt)))
-                    _content.Children.Add(ChartCard("Score per watt", "The score over the average CPU + GPU power during the benchmark.",
-                        new List<HistoryChart.Line> { new HistoryChart.Line { Name = "Per watt", Color = Ui.Slots[2], Value = p => p.PerWatt } }, Scores.PerWattUnit(unit), Scores.Format, pts));
+                    _content.Children.Add(ChartCard(Loc.T("Score per watt"), Loc.T("The score over the average CPU + GPU power during the benchmark."),
+                        new List<HistoryChart.Line> { new HistoryChart.Line { Name = Loc.T("Per watt"), Color = Ui.Slots[2], Value = p => p.PerWatt } }, Scores.PerWattUnit(unit), Scores.Format, pts));
             }
             else
-                _content.Children.Add(ChartCard("Average clock", "No run of " + bench + " has a score yet (add one with Notes and score on the Recordings page): the average clocks over each benchmark instead.",
+                _content.Children.Add(ChartCard(Loc.T("Average clock"), Loc.F("No run of {0} has a score yet (add one with Notes and score on the Recordings page): the average clocks over each benchmark instead.", bench),
                     Lines(pts, p => p.CpuClock, p => p.GpuClock), "MHz", v => v.ToString("0", CultureInfo.CurrentCulture), pts));
-            _content.Children.Add(ChartCard("Average temperature", "Averages over each benchmark, from its start to its end marker.",
+            _content.Children.Add(ChartCard(Loc.T("Average temperature"), Loc.T("Averages over each benchmark, from its start to its end marker."),
                 Lines(pts, p => p.CpuTemp, p => p.GpuTemp), "°C", v => v.ToString("0.#", CultureInfo.CurrentCulture), pts));
-            _content.Children.Add(ChartCard("Average power", "CPU + GPU power, averaged over each benchmark.",
-                new List<HistoryChart.Line> { new HistoryChart.Line { Name = "CPU + GPU", Color = Ui.Slots[3], Value = p => p.Power } }, "W", v => v.ToString("0.#", CultureInfo.CurrentCulture), pts));
+            _content.Children.Add(ChartCard(Loc.T("Average power"), Loc.T("CPU + GPU power, averaged over each benchmark."),
+                new List<HistoryChart.Line> { new HistoryChart.Line { Name = Loc.T("CPU + GPU"), Color = Ui.Slots[3], Value = p => p.Power } }, "W", v => v.ToString("0.#", CultureInfo.CurrentCulture), pts));
             _content.Children.Add(Table(pts));
-            _status.Text = pts.Count + (pts.Count == 1 ? " run" : " runs") + " of " + bench + (pts.Count > 0 ? ", " + pts[0].Time.ToString("d MMM yyyy", CultureInfo.CurrentCulture) + " to " + pts[pts.Count - 1].Time.ToString("d MMM yyyy", CultureInfo.CurrentCulture) : "") + ".";
+            string from = pts.Count > 0 ? pts[0].Time.ToString("d MMM yyyy", CultureInfo.CurrentCulture) : "", to = pts.Count > 0 ? pts[pts.Count - 1].Time.ToString("d MMM yyyy", CultureInfo.CurrentCulture) : "";
+            _status.Text = pts.Count == 0 ? Loc.F("No runs of {0}.", bench) : pts.Count == 1 ? Loc.F("1 run of {0}, {1}.", bench, from) : Loc.F("{0} runs of {1}, {2} to {3}.", pts.Count, bench, from, to);
         }
 
         // A CPU and a GPU line of the same unit, only those some run has.
         static List<HistoryChart.Line> Lines(List<HistoryPoint> pts, Func<HistoryPoint, double> cpu, Func<HistoryPoint, double> gpu)
         {
             var l = new List<HistoryChart.Line>();
-            if (pts.Any(p => !double.IsNaN(cpu(p)))) l.Add(new HistoryChart.Line { Name = "CPU", Color = Ui.Slots[0], Value = cpu });
-            if (pts.Any(p => !double.IsNaN(gpu(p)))) l.Add(new HistoryChart.Line { Name = "GPU", Color = Ui.Slots[1], Value = gpu });
+            if (pts.Any(p => !double.IsNaN(cpu(p)))) l.Add(new HistoryChart.Line { Name = Loc.T("CPU"), Color = Ui.Slots[0], Value = cpu });
+            if (pts.Any(p => !double.IsNaN(gpu(p)))) l.Add(new HistoryChart.Line { Name = Loc.T("GPU"), Color = Ui.Slots[1], Value = gpu });
             return l;
         }
 
         UIElement ChartCard(string title, string note, List<HistoryChart.Line> lines, string unit, Func<double, string> fmt, List<HistoryPoint> pts)
         {
-            if (lines.Count == 0) return Ui.Card(Ui.Stack(Ui.Title(title), Ui.Note("No run has these sensors.")));
+            if (lines.Count == 0) return Ui.Card(Ui.Stack(Ui.Title(title), Ui.Note(Loc.T("No run has these sensors."))));
             var chart = new HistoryChart(pts, lines, unit, fmt, 190) { Margin = new Thickness(0, 6, 0, 0) };
             chart.PointClicked += OpenRun;
             return Ui.Card(Ui.Stack(Ui.Title(title), new TextBlock { Text = note, Foreground = Ui.Muted, FontSize = 12, TextWrapping = TextWrapping.Wrap }, chart));
@@ -149,8 +150,8 @@ namespace MetricLens.Viewer
         UIElement Table(List<HistoryPoint> pts)
         {
             var s = new StackPanel();
-            s.Children.Add(Ui.Title("Runs"));
-            s.Children.Add(Row("When", "Label and notes", "Score", "CPU temp", "GPU temp", "Power", true));
+            s.Children.Add(Ui.Title(Loc.T("Runs")));
+            s.Children.Add(Row(Loc.T("When"), Loc.T("Label and notes"), Loc.T("Score"), Loc.T("CPU temp"), Loc.T("GPU temp"), Loc.T("Power"), true));
             foreach (var p in Enumerable.Reverse(pts))
             {
                 string notes = RunSearch.Summary(new RunMeta { Label = p.Label, Note = p.Note, Tags = p.Tags }, 70);
@@ -158,7 +159,7 @@ namespace MetricLens.Viewer
                     double.IsNaN(p.Score) ? "–" : Scores.Format(p.Score) + " " + p.ScoreUnit,
                     N(p.CpuTemp, "°C"), N(p.GpuTemp, "°C"), N(p.Power, "W"), false);
                 string path = p.Path;
-                var box = new Border { Child = row, Background = System.Windows.Media.Brushes.Transparent, CornerRadius = new CornerRadius(4), Cursor = Cursors.Hand, ToolTip = "Open on the Compare page\n" + path };
+                var box = new Border { Child = row, Background = System.Windows.Media.Brushes.Transparent, CornerRadius = new CornerRadius(4), Cursor = Cursors.Hand, ToolTip = Loc.F("Open on the Compare page\n{0}", path) };
                 box.MouseEnter += (a, b) => box.Background = Ui.Br("#2C2E36");
                 box.MouseLeave += (a, b) => box.Background = System.Windows.Media.Brushes.Transparent;
                 box.MouseLeftButtonUp += (a, b) => OpenRun(path);
@@ -192,7 +193,7 @@ namespace MetricLens.Viewer
         void OpenRun(string path)
         {
             if (_ws.IsOpen(path)) { _main.ShowPage("Compare"); return; }
-            if (_ws.Room <= 0) { _ws.Say("Remove a run on the Compare page first: " + Workspace.MaxRuns + " can be compared."); _main.ShowPage("Compare"); return; }
+            if (_ws.Room <= 0) { _ws.Say(Loc.F("Remove a run on the Compare page first: {0} can be compared.", Workspace.MaxRuns)); _main.ShowPage("Compare"); return; }
             _ws.OpenFile(path, Workspace.BeingWritten(CollectorState.Load(), path));
         }
     }

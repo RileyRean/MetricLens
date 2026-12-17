@@ -34,14 +34,14 @@ namespace MetricLens.Viewer
             _main = main;
             _ws = main.Workspace;
             Owner = main;
-            Title = "Report";
+            Title = Loc.T("Report");
             Width = 1180;
             Height = 800;
             WindowStartupLocation = WindowStartupLocation.CenterOwner;
             Background = Ui.Page;
 
             var bench = _ws.Runs.Select(r => r.Summary.Benchmark).FirstOrDefault(b => !string.IsNullOrEmpty(b));
-            _title.Text = (bench != null ? bench + " · " : "") + _ws.Runs.Count + (_ws.Runs.Count == 1 ? " run" : " runs") + " · " + DateTime.Now.ToString("d MMM yyyy", CultureInfo.CurrentCulture);
+            _title.Text = (bench != null ? bench + " · " : "") + (_ws.Runs.Count == 1 ? Loc.T("1 run") : Loc.F("{0} runs", _ws.Runs.Count)) + " · " + DateTime.Now.ToString("d MMM yyyy", CultureInfo.CurrentCulture);
             _title.TextChanged += (s, a) => Build();
 
             // The sensors shown in Compare, grouped like the graphs; the runs' headline sensors are ticked at first.
@@ -60,15 +60,15 @@ namespace MetricLens.Viewer
             }
             if (_boxes.Count > 0 && !_boxes.Values.Any(b => b.IsChecked == true))
                 foreach (var b in _boxes.Values.Take(6)) b.IsChecked = true;
-            var all = Ui.Button("All");
-            var none = Ui.Button("None");
+            var all = Ui.Button(Loc.T("All"));
+            var none = Ui.Button(Loc.T("None"));
             all.Click += (s, a) => { foreach (var b in _boxes.Values.Take(Report.MaxSeries)) b.IsChecked = true; Build(); };
             none.Click += (s, a) => { foreach (var b in _boxes.Values) b.IsChecked = false; Build(); };
             var left = new StackPanel { Margin = new Thickness(14, 10, 10, 10) };
-            left.Children.Add(new TextBlock { Text = "Title", FontWeight = FontWeights.SemiBold });
+            left.Children.Add(new TextBlock { Text = Loc.T("Title"), FontWeight = FontWeights.SemiBold });
             left.Children.Add(_title);
-            left.Children.Add(new TextBlock { Text = "Sensors", FontWeight = FontWeights.SemiBold });
-            left.Children.Add(Ui.Note("The sensors shown in Compare (Sensors page). Up to " + Report.MaxSeries + "."));
+            left.Children.Add(new TextBlock { Text = Loc.T("Sensors"), FontWeight = FontWeights.SemiBold });
+            left.Children.Add(Ui.Note(Loc.F("The sensors shown in Compare (Sensors page). Up to {0}.", Report.MaxSeries)));
             left.Children.Add(Ui.Buttons(all, none));
             left.Children.Add(_picks);
             var leftBox = new Border
@@ -77,9 +77,9 @@ namespace MetricLens.Viewer
                 Child = new ScrollViewer { Content = left, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }
             };
 
-            var png = Ui.Primary(Ui.Button("Save PNG…", "Save the report below as a picture."));
-            var html = Ui.Button("Save HTML…", "Save the report as one HTML file that opens in any browser: no scripts, nothing loaded from elsewhere.");
-            var close = Ui.Button("Close");
+            var png = Ui.Primary(Ui.Button(Loc.T("Save PNG…"), Loc.T("Save the report below as a picture.")));
+            var html = Ui.Button(Loc.T("Save HTML…"), Loc.T("Save the report as one HTML file that opens in any browser: no scripts, nothing loaded from elsewhere."));
+            var close = Ui.Button(Loc.T("Close"));
             png.Click += (s, a) => SavePng();
             html.Click += (s, a) => SaveHtml();
             close.Click += (s, a) => Close();
@@ -132,14 +132,14 @@ namespace MetricLens.Viewer
             try
             {
                 _model = Report.Build(Inputs(), Chosen(), _ws.XMin, _ws.XMax, ColorOf);
-                _model.Title = _title.Text.Trim().Length > 0 ? _title.Text.Trim() : "MetricLens report";
+                _model.Title = _title.Text.Trim().Length > 0 ? _title.Text.Trim() : Loc.T("MetricLens report");
                 Render(_model);
-                _status.Text = _model.Runs.Count + " runs, " + _model.Metrics.Count + " sensors.";
+                _status.Text = Loc.F("{0} runs, {1} sensors.", _model.Runs.Count, _model.Metrics.Count);
             }
             catch (Exception ex)
             {
                 Log.Warn("Report: " + ex);
-                _status.Text = "The report could not be made: " + ex.Message;
+                _status.Text = Loc.F("The report could not be made: {0}", ex.Message);
             }
         }
 
@@ -149,10 +149,10 @@ namespace MetricLens.Viewer
         {
             _doc.Children.Clear();
             _doc.Children.Add(new TextBlock { Text = m.Title, FontSize = 20, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
-            _doc.Children.Add(new TextBlock { Text = "Made by MetricLens on " + m.Generated.ToString("d MMM yyyy, HH:mm", CultureInfo.CurrentCulture) + ". " + m.RangeNote, Foreground = Ui.Muted, FontSize = 11.5, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 10) });
+            _doc.Children.Add(new TextBlock { Text = Loc.F("Made by MetricLens on {0}.", m.Generated.ToString("d MMM yyyy, HH:mm", CultureInfo.CurrentCulture)) + " " + m.RangeNote, Foreground = Ui.Muted, FontSize = 11.5, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 10) });
 
             // Runs
-            var runs = Table(new[] { "", "Name", "Label", "Date", "Benchmark", "Length", "Score" });
+            var runs = Table(new[] { "", Loc.T("Name"), Loc.T("Label"), Loc.T("Date"), Loc.T("Benchmark"), Loc.T("Length"), Loc.T("Score") });
             int row = 1;
             foreach (var r in m.Runs)
             {
@@ -165,17 +165,17 @@ namespace MetricLens.Viewer
                 Cell(runs, row, 2, r.Label, Ui.Text);
                 Cell(runs, row, 3, r.Date == DateTime.MinValue ? "–" : r.Date.ToString("d MMM yyyy, HH:mm", CultureInfo.CurrentCulture), Ui.Text);
                 Cell(runs, row, 4, r.Benchmark.Length > 0 ? r.Benchmark : "–", Ui.Text);
-                Cell(runs, row, 5, Ui.Dur(r.HasBenchmark ? r.BenchSeconds : r.Seconds) + (r.HasBenchmark ? " (benchmark)" : ""), Ui.Text);
+                Cell(runs, row, 5, Ui.Dur(r.HasBenchmark ? r.BenchSeconds : r.Seconds) + (r.HasBenchmark ? Loc.T(" (benchmark)") : ""), Ui.Text);
                 Cell(runs, row, 6, r.Score.HasValue ? Ui.Num(r.Score.Value) + (r.ScoreUnit.Length > 0 ? " " + r.ScoreUnit : "") : "–", Ui.Text);
                 row++;
             }
-            _doc.Children.Add(Ui.Card(Ui.Stack(Ui.Title("Runs"), runs)));
+            _doc.Children.Add(Ui.Card(Ui.Stack(Ui.Title(Loc.T("Runs")), runs)));
 
             // Sensors: average and peak per run
             if (m.Metrics.Count > 0)
             {
-                var heads = new List<string> { "Sensor", "Unit" };
-                foreach (var r in m.Runs) { heads.Add(r.Letter + " avg"); heads.Add(r.Letter + " peak"); }
+                var heads = new List<string> { Loc.T("Sensor"), Loc.T("Unit") };
+                foreach (var r in m.Runs) { heads.Add(Loc.F("{0} avg", r.Letter)); heads.Add(Loc.F("{0} peak", r.Letter)); }
                 var t = Table(heads.ToArray());
                 row = 1;
                 foreach (var x in m.Metrics)
@@ -190,7 +190,7 @@ namespace MetricLens.Viewer
                     }
                     row++;
                 }
-                _doc.Children.Add(Ui.Card(Ui.Stack(Ui.Title("Sensors"), Ui.Note("Average and peak over each run's benchmark."), t)));
+                _doc.Children.Add(Ui.Card(Ui.Stack(Ui.Title(Loc.T("Sensors")), Ui.Note(Loc.T("Average and peak over each run's benchmark.")), t)));
             }
 
             // Graphs
@@ -209,9 +209,9 @@ namespace MetricLens.Viewer
                 }
                 var wrap = new WrapPanel();
                 foreach (var g in m.Graphs) wrap.Children.Add(Graph(g));
-                _doc.Children.Add(Ui.Card(Ui.Stack(Ui.Title("Graphs"), legend, wrap)));
+                _doc.Children.Add(Ui.Card(Ui.Stack(Ui.Title(Loc.T("Graphs")), legend, wrap)));
             }
-            else _doc.Children.Add(Ui.Note("Tick sensors on the left to add their numbers and graphs."));
+            else _doc.Children.Add(Ui.Note(Loc.T("Tick sensors on the left to add their numbers and graphs.")));
         }
 
         static Grid Table(string[] heads)
@@ -291,20 +291,20 @@ namespace MetricLens.Viewer
         string FileStem()
         {
             var bad = System.IO.Path.GetInvalidFileNameChars();
-            string s = new string((_model != null ? _model.Title : "MetricLens report").Select(c => bad.Contains(c) ? ' ' : c).ToArray()).Trim();
-            return s.Length > 0 ? s : "MetricLens report";
+            string s = new string((_model != null ? _model.Title : Loc.T("MetricLens report")).Select(c => bad.Contains(c) ? ' ' : c).ToArray()).Trim();
+            return s.Length > 0 ? s : Loc.T("MetricLens report");
         }
 
         void SavePng()
         {
             if (_model == null) return;
-            var dlg = new SaveFileDialog { Filter = "PNG picture (*.png)|*.png", FileName = FileStem() + ".png" };
+            var dlg = new SaveFileDialog { Filter = Loc.T("PNG picture (*.png)|*.png"), FileName = FileStem() + ".png" };
             if (dlg.ShowDialog(this) != true) return;
             try
             {
                 _doc.UpdateLayout();
                 double w = _doc.ActualWidth, h = _doc.ActualHeight;
-                if (w < 10 || h < 10) { _status.Text = "Nothing to save."; return; }
+                if (w < 10 || h < 10) { _status.Text = Loc.T("Nothing to save."); return; }
                 // Two pixels per point, but never a picture larger than about 16000 pixels high.
                 double scale = Math.Min(2, 16000 / h);
                 var rtb = new RenderTargetBitmap((int)(w * scale), (int)(h * scale), 96 * scale, 96 * scale, PixelFormats.Pbgra32);
@@ -318,22 +318,22 @@ namespace MetricLens.Viewer
                 var enc = new PngBitmapEncoder();
                 enc.Frames.Add(BitmapFrame.Create(rtb));
                 using (var fs = File.Create(dlg.FileName)) enc.Save(fs);
-                _status.Text = "Saved " + System.IO.Path.GetFileName(dlg.FileName) + ".";
+                _status.Text = Loc.F("Saved {0}.", System.IO.Path.GetFileName(dlg.FileName));
             }
-            catch (Exception ex) { _status.Text = "Not saved: " + ex.Message; }
+            catch (Exception ex) { _status.Text = Loc.F("Not saved: {0}", ex.Message); }
         }
 
         void SaveHtml()
         {
             if (_model == null) return;
-            var dlg = new SaveFileDialog { Filter = "Web page (*.html)|*.html", FileName = FileStem() + ".html" };
+            var dlg = new SaveFileDialog { Filter = Loc.T("Web page (*.html)|*.html"), FileName = FileStem() + ".html" };
             if (dlg.ShowDialog(this) != true) return;
             try
             {
                 File.WriteAllText(dlg.FileName, Report.Html(_model), new UTF8Encoding(false));
-                _status.Text = "Saved " + System.IO.Path.GetFileName(dlg.FileName) + ".";
+                _status.Text = Loc.F("Saved {0}.", System.IO.Path.GetFileName(dlg.FileName));
             }
-            catch (Exception ex) { _status.Text = "Not saved: " + ex.Message; }
+            catch (Exception ex) { _status.Text = Loc.F("Not saved: {0}", ex.Message); }
         }
 
         // For the pictures (UiShots): the preview as it is.

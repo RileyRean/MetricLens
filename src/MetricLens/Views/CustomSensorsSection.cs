@@ -30,14 +30,14 @@ namespace MetricLens.Viewer
             var expr = new TextBox
             {
                 Margin = new Thickness(0, 4, 0, 4), FontFamily = new FontFamily("Consolas"), TextWrapping = TextWrapping.Wrap, MinHeight = 44,
-                MaxLength = CustomExpression.MaxLength, AcceptsReturn = false, ToolTip = "Sensor ids in braces, numbers, + - * / and parentheses: {/amdcpu/0/power/0} + {/gpu-nvidia/0/power/0}"
+                MaxLength = CustomExpression.MaxLength, AcceptsReturn = false, ToolTip = Loc.T("Sensor ids in braces, numbers, + - * / and parentheses: {/amdcpu/0/power/0} + {/gpu-nvidia/0/power/0}")
             };
-            var search = new TextBox { Width = 200, Margin = new Thickness(0, 2, 8, 2), ToolTip = "Filter the sensors by name, hardware or id" };
+            var search = new TextBox { Width = 200, Margin = new Thickness(0, 2, 8, 2), ToolTip = Loc.T("Filter the sensors by name, hardware or id") };
             var picker = new ComboBox { Width = 420, Margin = new Thickness(0, 2, 8, 2), MaxDropDownHeight = 420 };
-            var insert = Ui.Button("Insert");
+            var insert = Ui.Button(Loc.T("Insert"));
             var state = Ui.Status();
-            var add = Ui.Button("Add", "Add this custom sensor, or replace the one with the same name.");
-            var clear = Ui.Button("Clear");
+            var add = Ui.Button(Loc.T("Add"), Loc.T("Add this custom sensor, or replace the one with the same name."));
+            var clear = Ui.Button(Loc.T("Clear"));
 
             // Every sensor the collector knows (the catalog) and every sensor of the open runs, once, sorted like a list.
             var picks = new List<Pick>();
@@ -72,7 +72,7 @@ namespace MetricLens.Viewer
             foreach (var op in new[] { "+", "-", "*", "/", "(", ")" })
             {
                 string o = op;
-                var b = Ui.Button(o == "*" ? "×" : o == "/" ? "÷" : o == "-" ? "−" : o, "Insert " + o);
+                var b = Ui.Button(o == "*" ? "×" : o == "/" ? "÷" : o == "-" ? "−" : o, Loc.F("Insert {0}", o));
                 b.MinWidth = 30;
                 b.Margin = new Thickness(0, 0, 4, 0);
                 b.Click += (s, a) => put(o == "(" || o == ")" ? o : " " + o + " ");
@@ -91,11 +91,11 @@ namespace MetricLens.Viewer
                     string err;
                     var e = CustomExpression.Parse(d.Expression, out err);
                     var missing = e.Refs.Where(id => !seen.Contains(id)).ToList();
-                    state.Text = "OK: " + d.Id + " from " + e.Refs.Count + " sensors." + (missing.Count > 0 ? " Not known here (computed only in runs that have it): " + string.Join(", ", missing) : "");
+                    state.Text = Loc.F("OK: {0} from {1} sensors.", d.Id, e.Refs.Count) + (missing.Count > 0 ? Loc.F(" Not known here (computed only in runs that have it): {0}", string.Join(", ", missing)) : "");
                     state.Foreground = missing.Count > 0 ? Ui.Warn : Ui.Good;
                 }
                 else { state.Text = why; state.Foreground = Ui.Warn; }
-                add.Content = defs.Any(x => x.Slug == d.Slug) ? "Update" : "Add";
+                add.Content = defs.Any(x => x.Slug == d.Slug) ? Loc.T("Update") : Loc.T("Add");
             };
             name.TextChanged += (s, a) => check();
             unit.TextChanged += (s, a) => check();
@@ -110,12 +110,12 @@ namespace MetricLens.Viewer
             show = () =>
             {
                 list.Children.Clear();
-                if (defs.Count == 0) list.Children.Add(Ui.Note("No custom sensors yet. Example: CPU + GPU power, unit W, {CPU package power} + {GPU power} picked from the list below."));
+                if (defs.Count == 0) list.Children.Add(Ui.Note(Loc.T("No custom sensors yet. Example: CPU + GPU power, unit W, {CPU package power} + {GPU power} picked from the list below.")));
                 foreach (var d in defs.ToList())
                 {
                     var def = d;
-                    var edit = Ui.Button("Edit");
-                    var remove = Ui.Button("Remove");
+                    var edit = Ui.Button(Loc.T("Edit"));
+                    var remove = Ui.Button(Loc.T("Remove"));
                     edit.Click += (s, a) => { name.Text = def.Name; unit.Text = def.Unit; expr.Text = def.Expression; };
                     remove.Click += (s, a) =>
                     {
@@ -147,27 +147,27 @@ namespace MetricLens.Viewer
                 if (i >= 0) defs[i] = d;
                 else
                 {
-                    if (defs.Count >= CustomSensors.MaxDefinitions) { state.Text = "Up to " + CustomSensors.MaxDefinitions + " custom sensors."; state.Foreground = Ui.Warn; return; }
+                    if (defs.Count >= CustomSensors.MaxDefinitions) { state.Text = Loc.F("Up to {0} custom sensors.", CustomSensors.MaxDefinitions); state.Foreground = Ui.Warn; return; }
                     defs.Add(d);
                 }
                 changed();
                 // Shown at once in the open runs (ticked on the Sensors page).
                 ws.RefreshCustom(new[] { d.Id });
-                state.Text = (i >= 0 ? "Updated " : "Added ") + d.Name + " (" + d.Id + "). Open runs show it now; it is computed for every run you open.";
+                state.Text = i >= 0 ? Loc.F("Updated {0} ({1}). Open runs show it now; it is computed for every run you open.", d.Name, d.Id) : Loc.F("Added {0} ({1}). Open runs show it now; it is computed for every run you open.", d.Name, d.Id);
                 state.Foreground = Ui.Good;
             };
             clear.Click += (s, a) => { name.Text = ""; unit.Text = ""; expr.Text = ""; state.Text = ""; };
             show();
 
             return Ui.Card(Ui.Stack(
-                Ui.Title("Custom sensors"),
-                Ui.Note("Sums, differences, ratios and products of sensors, such as CPU + GPU power or clock per watt. They are computed when a run is opened (no reading where an input has none or on a division by zero) and show in the graphs, the values table and comparisons like any sensor, with the same id in every run. Saved at once; recordings are not changed."),
+                Ui.Title(Loc.T("Custom sensors")),
+                Ui.Note(Loc.T("Sums, differences, ratios and products of sensors, such as CPU + GPU power or clock per watt. They are computed when a run is opened (no reading where an input has none or on a division by zero) and show in the graphs, the values table and comparisons like any sensor, with the same id in every run. Saved at once; recordings are not changed.")),
                 list,
-                Ui.Section("New custom sensor"),
-                Ui.Row("Name", name, new TextBlock { Text = "Unit", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) }, unit,
-                    new TextBlock { Text = "(W, MHz/W, °C …)", Foreground = Ui.Muted, VerticalAlignment = VerticalAlignment.Center }),
-                Ui.Row("Sensor", search, picker, insert),
-                Ui.Row("Operators", ops),
+                Ui.Section(Loc.T("New custom sensor")),
+                Ui.Row(Loc.T("Name"), name, new TextBlock { Text = Loc.T("Unit"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) }, unit,
+                    new TextBlock { Text = Loc.T("(W, MHz/W, °C …)"), Foreground = Ui.Muted, VerticalAlignment = VerticalAlignment.Center }),
+                Ui.Row(Loc.T("Sensor"), search, picker, insert),
+                Ui.Row(Loc.T("Operators"), ops),
                 expr,
                 state,
                 Ui.Buttons(add, clear)));

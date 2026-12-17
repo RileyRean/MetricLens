@@ -36,7 +36,7 @@ namespace MetricLens.Viewer
             _path = path;
             _sum = sum;
             _readOnly = readOnly != null;
-            Title = "Notes and score";
+            Title = Loc.T("Notes and score");
             Width = 520;
             SizeToContent = SizeToContent.Height;
             ResizeMode = ResizeMode.NoResize;
@@ -53,19 +53,19 @@ namespace MetricLens.Viewer
             _scoreSource = m.ScoreSource;
             ShowSource();
 
-            _label.ToolTip = "A short name shown with the run everywhere, for example 'CO -20' or 'New paste'.";
-            _tags.ToolTip = "Words to find and group runs by, separated by commas: 'undervolt, fans turbo'. Search for #tag on the Recordings page.";
-            _note.ToolTip = "Anything worth remembering: room temperature, side panel, driver version.";
-            _score.ToolTip = "The benchmark's own result, as it showed it (points, FPS).";
+            _label.ToolTip = Loc.T("A short name shown with the run everywhere, for example 'CO -20' or 'New paste'.");
+            _tags.ToolTip = Loc.T("Words to find and group runs by, separated by commas: 'undervolt, fans turbo'. Search for #tag on the Recordings page.");
+            _note.ToolTip = Loc.T("Anything worth remembering: room temperature, side panel, driver version.");
+            _score.ToolTip = Loc.T("The benchmark's own result, as it showed it (points, FPS).");
             _score.TextChanged += (s, a) => { _scoreSource = "manual"; ShowSource(); ShowPerWatt(); };
             ShowPerWatt();
 
-            var import = Ui.Button("Import from file…", "Read the score from a 3DMark result (.3dmark-result or exported .xml) or a Cinebench console log (a line 'CB 1234.56').");
+            var import = Ui.Button(Loc.T("Import from file…"), Loc.T("Read the score from a 3DMark result (.3dmark-result or exported .xml) or a Cinebench console log (a line 'CB 1234.56')."));
             import.Click += (s, a) => Import();
-            var clear = Ui.Button("Clear score");
+            var clear = Ui.Button(Loc.T("Clear score"));
             clear.Click += (s, a) => { _score.Text = ""; _unit.Text = ""; _scoreSource = ""; ShowSource(); };
-            var save = Ui.Primary(Ui.Button("Save"));
-            var cancel = Ui.Button("Cancel");
+            var save = Ui.Primary(Ui.Button(Loc.T("Save")));
+            var cancel = Ui.Button(Loc.T("Cancel"));
             save.IsDefault = false;
             cancel.IsCancel = true;
             save.Click += (s, a) => Save();
@@ -84,14 +84,14 @@ namespace MetricLens.Viewer
 
             var body = new StackPanel { Margin = new Thickness(18, 12, 18, 16) };
             body.Children.Add(new TextBlock { Text = title, FontSize = 16, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, ToolTip = path });
-            body.Children.Add(Ui.Note("Saved next to the recording (" + Path.GetFileName(RunMeta.PathFor(path)) + "); the recording itself is not changed."));
-            body.Children.Add(Label("Label"));
+            body.Children.Add(Ui.Note(Loc.F("Saved next to the recording ({0}); the recording itself is not changed.", Path.GetFileName(RunMeta.PathFor(path)))));
+            body.Children.Add(Label(Loc.T("Label")));
             body.Children.Add(_label);
-            body.Children.Add(Label("Tags (comma separated)"));
+            body.Children.Add(Label(Loc.T("Tags (comma separated)")));
             body.Children.Add(_tags);
-            body.Children.Add(Label("Note"));
+            body.Children.Add(Label(Loc.T("Note")));
             body.Children.Add(_note);
-            body.Children.Add(Label("Score and unit"));
+            body.Children.Add(Label(Loc.T("Score and unit")));
             body.Children.Add(scoreRow);
             body.Children.Add(_source);
             body.Children.Add(_perWatt);
@@ -103,10 +103,10 @@ namespace MetricLens.Viewer
                 _unit.IsEnabled = false;
                 import.IsEnabled = clear.IsEnabled = save.IsEnabled = false;
                 _error.Text = readOnly;
-                cancel.Content = "Close";
+                cancel.Content = Loc.T("Close");
             }
             body.Children.Add(Ui.Buttons(save, cancel));
-            Content = Chrome.Frame(this, "Notes and score", null, false, body);
+            Content = Chrome.Frame(this, Loc.T("Notes and score"), null, false, body);
             Loaded += (s, a) => { _label.Focus(); _label.SelectAll(); };
         }
 
@@ -118,7 +118,7 @@ namespace MetricLens.Viewer
         void ShowSource()
         {
             string src = _scoreSource ?? "";
-            _source.Text = src.Length == 0 || src == "manual" ? "" : "Imported from " + (src == ScoreImport.Source3DMark ? "3DMark's result file" : src == ScoreImport.SourceCinebench ? "a Cinebench log" : src == ScoreImport.SourcePresentMon ? "PresentMon's frame times (average FPS)" : src) + ".";
+            _source.Text = src.Length == 0 || src == "manual" ? "" : Loc.F("Imported from {0}.", src == ScoreImport.Source3DMark ? Loc.T("3DMark's result file") : src == ScoreImport.SourceCinebench ? Loc.T("a Cinebench log") : src == ScoreImport.SourcePresentMon ? Loc.T("PresentMon's frame times (average FPS)") : src);
         }
 
         bool TryScore(out double? score)
@@ -141,20 +141,20 @@ namespace MetricLens.Viewer
         {
             double? score;
             double w = Scores.AveragePower(_sum);
-            if (!TryScore(out score) || !score.HasValue || double.IsNaN(w)) { _perWatt.Text = double.IsNaN(w) && _sum != null ? "No CPU or GPU power in this recording: no score per watt." : ""; return; }
-            _perWatt.Text = "Score per watt: " + Scores.Format(Scores.PerWatt(score, _sum)) + " " + Scores.PerWattUnit(_unit.Text) + " (CPU + GPU power averaged " + Ui.Num(w) + " W over the benchmark).";
+            if (!TryScore(out score) || !score.HasValue || double.IsNaN(w)) { _perWatt.Text = double.IsNaN(w) && _sum != null ? Loc.T("No CPU or GPU power in this recording: no score per watt.") : ""; return; }
+            _perWatt.Text = Loc.F("Score per watt: {0} {1} (CPU + GPU power averaged {2} W over the benchmark).", Scores.Format(Scores.PerWatt(score, _sum)), Scores.PerWattUnit(_unit.Text), Ui.Num(w));
         }
 
         void Import()
         {
             var dlg = new OpenFileDialog
             {
-                Filter = "Benchmark results (*.3dmark-result;*.xml;*.txt;*.log)|*.3dmark-result;*.xml;*.txt;*.log|All files|*.*",
+                Filter = Loc.T("Benchmark results (*.3dmark-result;*.xml;*.txt;*.log)|*.3dmark-result;*.xml;*.txt;*.log|All files|*.*"),
                 InitialDirectory = ScoreImport.ThreeDMarkFolders().Count > 0 ? ScoreImport.ThreeDMarkFolders()[0] : ""
             };
             if (dlg.ShowDialog(this) != true) return;
             var r = ScoreImport.ReadAny(dlg.FileName);
-            if (r == null) { _error.Text = "No score found in " + Path.GetFileName(dlg.FileName) + ". MetricLens reads 3DMark results and Cinebench console logs."; return; }
+            if (r == null) { _error.Text = Loc.F("No score found in {0}. MetricLens reads 3DMark results and Cinebench console logs.", Path.GetFileName(dlg.FileName)); return; }
             _error.Text = "";
             _score.Text = r.Score.ToString("0.###", CultureInfo.CurrentCulture);
             _unit.Text = r.Unit;
@@ -167,7 +167,7 @@ namespace MetricLens.Viewer
         {
             if (_readOnly) return;
             double? score;
-            if (!TryScore(out score)) { _error.Text = "The score must be a number."; return; }
+            if (!TryScore(out score)) { _error.Text = Loc.T("The score must be a number."); return; }
             var m = new RunMeta
             {
                 Label = _label.Text ?? "",
@@ -182,7 +182,7 @@ namespace MetricLens.Viewer
                 RunMetaCache.Save(_ws, _path, m);
                 DialogResult = true;
             }
-            catch (Exception ex) { _error.Text = "Not saved: " + ex.Message; }
+            catch (Exception ex) { _error.Text = Loc.F("Not saved: {0}", ex.Message); }
         }
 
         // Opens the editor for a recording; true when something was saved.
@@ -190,13 +190,13 @@ namespace MetricLens.Viewer
         {
             if (string.IsNullOrEmpty(recordingPath) || !File.Exists(recordingPath))
             {
-                if (ws != null) ws.Say("Notes can be added to recordings on this PC only (the file was not found).");
+                if (ws != null) ws.Say(Loc.T("Notes can be added to recordings on this PC only (the file was not found)."));
                 return false;
             }
             var settings = CollectorSettings.Load();
             if (!Library.InListedFolder(settings, recordingPath))
             {
-                if (ws != null) ws.Say("Notes and scores can be added to MetricLens's own recordings only (in its recordings folders), not to logs opened from elsewhere.");
+                if (ws != null) ws.Say(Loc.T("Notes and scores can be added to MetricLens's own recordings only (in its recordings folders), not to logs opened from elsewhere."));
                 return false;
             }
             // In a recordings folder the viewer may not write in (not made by MetricLens, or a link): shown read-only.

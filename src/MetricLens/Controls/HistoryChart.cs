@@ -230,10 +230,10 @@ namespace MetricLens.Viewer
             var lines = new List<string> { p.Time.ToString("f", CultureInfo.CurrentCulture) };
             if (p.Label.Length > 0) lines.Add(p.Label);
             foreach (var l in _lines) { double v = l.Value(p); if (!double.IsNaN(v)) lines.Add(l.Name + ": " + _format(v) + (_unit.Length > 0 ? " " + _unit : "")); }
-            if (!double.IsNaN(p.Score)) lines.Add("Score " + Scores.Format(p.Score) + " " + p.ScoreUnit + (double.IsNaN(p.PerWatt) ? "" : "  ·  " + Scores.Format(p.PerWatt) + " " + Scores.PerWattUnit(p.ScoreUnit)));
+            if (!double.IsNaN(p.Score)) lines.Add(Loc.F("Score {0} {1}", Scores.Format(p.Score), p.ScoreUnit) + (double.IsNaN(p.PerWatt) ? "" : "  ·  " + Scores.Format(p.PerWatt) + " " + Scores.PerWattUnit(p.ScoreUnit)));
             if (p.Tags.Count > 0) lines.Add(string.Join(" ", p.Tags.Select(t => "#" + t)));
             if (p.Note.Length > 0) lines.Add(p.Note.Length > 300 ? p.Note.Substring(0, 300) + "…" : p.Note);
-            lines.Add("Click to open this run on the Compare page.");
+            lines.Add(Loc.T("Click to open this run on the Compare page."));
             return string.Join("\n", lines);
         }
     }

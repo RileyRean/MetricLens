@@ -35,7 +35,7 @@ namespace MetricLens.Viewer
 
         public void Start()
         {
-            if (_ws.Runs.Count == 0) { _ws.Say("Open a recording first, then press play."); return; }
+            if (_ws.Runs.Count == 0) { _ws.Say(Loc.T("Open a recording first, then press play.")); return; }
             double lo, hi;
             _ws.DataRange(out lo, out hi);
             // From the cursor when there is one in the data, else from the left edge of the window.
@@ -47,7 +47,7 @@ namespace MetricLens.Viewer
             _ws.ReplayTo(t);
             _timer.Start();
             Fire();
-            _ws.Say("Playing at " + Speed + "× — press pause, Esc or right-click a graph to stop.");
+            _ws.Say(Loc.F("Playing at {0}× — press pause, Esc or right-click a graph to stop.", Speed));
         }
 
         public void Stop()
@@ -76,7 +76,7 @@ namespace MetricLens.Viewer
             double lo, hi;
             _ws.DataRange(out lo, out hi);
             _t = _from + _clock.Elapsed.TotalSeconds * Speed;
-            if (_t >= hi) { _t = hi; _ws.ReplayTo(_t); Stop(); _ws.Say("Replay reached the end of the runs."); return; }
+            if (_t >= hi) { _t = hi; _ws.ReplayTo(_t); Stop(); _ws.Say(Loc.T("Replay reached the end of the runs.")); return; }
             _ws.ReplayTo(_t);
         }
 

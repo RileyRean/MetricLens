@@ -41,8 +41,8 @@ namespace MetricLens.Viewer
         readonly Workspace _ws;
         readonly TextBlock _head = new TextBlock { FontSize = 14, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap };
         readonly TextBlock _sub = new TextBlock { Foreground = Ui.Muted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 8) };
-        readonly RadioButton _atCursor = new RadioButton { Content = "At the cursor", GroupName = "readout" };
-        readonly RadioButton _range = new RadioButton { Content = "Visible range", GroupName = "readout" };
+        readonly RadioButton _atCursor = new RadioButton { Content = Loc.T("At the cursor"), GroupName = "readout" };
+        readonly RadioButton _range = new RadioButton { Content = Loc.T("Visible range"), GroupName = "readout" };
         readonly Grid _cursorGrid = new Grid();
         readonly Grid _rangeGrid = new Grid();
         readonly List<CursorRow> _cursorRows = new List<CursorRow>();
@@ -177,7 +177,7 @@ namespace MetricLens.Viewer
                 var h = Head(_ws.Runs[i].Letter);
                 h.FontWeight = FontWeights.Bold;
                 h.Foreground = Ui.Text;
-                if (_ws.Runs[i].Label.Length > 0) { h.ToolTip = "Run " + _ws.Runs[i].Heading; h.IsHitTestVisible = true; }
+                if (_ws.Runs[i].Label.Length > 0) { h.ToolTip = Loc.F("Run {0}", _ws.Runs[i].Heading); h.IsHitTestVisible = true; }
                 Put(g, h, head, 1 + i);
             }
             for (int i = 1; i < n; i++) Put(g, Head(_ws.Runs[i].Letter + "−" + _ws.Runs[0].Letter), head, n + i);
@@ -217,7 +217,7 @@ namespace MetricLens.Viewer
             {
                 int gr = AddRow(g);
                 Put(g, GroupTitle(grp.Title), gr, 0);
-                string[] heads = { "Min", "P1", "Avg", "P99", "Max", "Above" };
+                string[] heads = { Loc.T("Min"), "P1", Loc.T("Avg"), "P99", Loc.T("Max"), Loc.T("Above") };
                 for (int i = 0; i < heads.Length; i++)
                 {
                     var h = Head(heads[i]);
@@ -252,7 +252,7 @@ namespace MetricLens.Viewer
                     for (int i = 1; i < n; i++)
                     {
                         int r = AddRow(g);
-                        var label = new TextBlock { Text = _ws.Runs[i].Letter + " vs " + _ws.Runs[0].Letter, Foreground = Ui.Muted, Margin = new Thickness(18, 1, 0, 1), IsHitTestVisible = false };
+                        var label = new TextBlock { Text = Loc.F("{0} vs {1}", _ws.Runs[i].Letter, _ws.Runs[0].Letter), Foreground = Ui.Muted, Margin = new Thickness(18, 1, 0, 1), IsHitTestVisible = false };
                         Put(g, label, r, 0);
                         _rangeRows.Add(NewRangeRow(g, r, s, grp, i, 0, true));
                     }
@@ -264,10 +264,10 @@ namespace MetricLens.Viewer
         {
             switch (head)
             {
-                case "P1": return "1st percentile: 1 % of the samples in the visible range are lower (the low end without single dips).";
-                case "P99": return "99th percentile: 1 % of the samples are higher (the peak without single spikes).";
-                case "Above": return "Time (m:ss) above the value set under the graph's title, in the visible range.";
-                default: return head + " over the visible range";
+                case "P1": return Loc.T("1st percentile: 1 % of the samples in the visible range are lower (the low end without single dips).");
+                case "P99": return Loc.T("99th percentile: 1 % of the samples are higher (the peak without single spikes).");
+                case "Above": return Loc.T("Time (m:ss) above the value set under the graph's title, in the visible range.");
+                default: return Loc.F("{0} over the visible range", head);
             }
         }
 
@@ -292,7 +292,7 @@ namespace MetricLens.Viewer
             box.FontSize = 11;
             double now = _ws.AboveFor(unit);
             box.Text = double.IsNaN(now) ? "" : now.ToString("0.###", CultureInfo.CurrentCulture);
-            box.ToolTip = "The Above column shows the time over this value in the visible range. Empty: no Above column for " + (unit.Length > 0 ? unit : "these values") + ".";
+            box.ToolTip = Loc.F("The Above column shows the time over this value in the visible range. Empty: no Above column for {0}.", unit.Length > 0 ? unit : Loc.T("these values"));
             Action apply = () =>
             {
                 string t = box.Text.Trim();
@@ -300,7 +300,7 @@ namespace MetricLens.Viewer
                 if (t.Length == 0) v = double.NaN;
                 else if (!double.TryParse(t, NumberStyles.Float, CultureInfo.CurrentCulture, out v) && !double.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out v))
                 {
-                    _ws.Say("'" + t + "' is not a number.");
+                    _ws.Say(Loc.F("'{0}' is not a number.", t));
                     double old = _ws.AboveFor(unit);
                     box.Text = double.IsNaN(old) ? "" : old.ToString("0.###", CultureInfo.CurrentCulture);
                     return;
@@ -312,7 +312,7 @@ namespace MetricLens.Viewer
             box.KeyDown += (s, a) => { if (a.Key == System.Windows.Input.Key.Enter) apply(); };
             box.LostKeyboardFocus += (s, a) => apply();
             var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(2, 0, 0, 4) };
-            row.Children.Add(new TextBlock { Text = "Time above", Foreground = Ui.Muted, FontSize = 11, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) });
+            row.Children.Add(new TextBlock { Text = Loc.T("Time above"), Foreground = Ui.Muted, FontSize = 11, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) });
             row.Children.Add(box);
             row.Children.Add(new TextBlock { Text = unit, Foreground = Ui.Muted, FontSize = 11, VerticalAlignment = VerticalAlignment.Center });
             return row;
@@ -328,8 +328,8 @@ namespace MetricLens.Viewer
             _rangeGrid.Visibility = range ? Visibility.Visible : Visibility.Collapsed;
             if (_ws.Runs.Count == 0)
             {
-                _head.Text = range ? "Visible range" : "At the cursor";
-                _sub.Text = "Open a recording to see its values here.";
+                _head.Text = range ? Loc.T("Visible range") : Loc.T("At the cursor");
+                _sub.Text = Loc.T("Open a recording to see its values here.");
                 return;
             }
             if (range) UpdateRange(); else UpdateCursor();
@@ -341,8 +341,8 @@ namespace MetricLens.Viewer
             var cur = _ws.Cursor;
             if (!cur.HasValue)
             {
-                _head.Text = "At the cursor";
-                _sub.Text = "Point at a graph: every run's values at that moment show here and next to the cursor. Click pins the cursor, the arrow keys move it, Esc or a right click frees it.";
+                _head.Text = Loc.T("At the cursor");
+                _sub.Text = Loc.T("Point at a graph: every run's values at that moment show here and next to the cursor. Click pins the cursor, the arrow keys move it, Esc or a right click frees it.");
                 foreach (var row in _cursorRows)
                 {
                     foreach (var c in row.Values) c.Text = "";
@@ -351,7 +351,7 @@ namespace MetricLens.Viewer
                 return;
             }
             double t = cur.Value;
-            _head.Text = (_ws.Pinned ? "Pinned at " : "At ") + Ui.Dur(t, true);
+            _head.Text = _ws.Pinned ? Loc.F("Pinned at {0}", Ui.Dur(t, true)) : Loc.F("At {0}", Ui.Dur(t, true));
             _sub.Text = string.Join("\n", runs.Select(r => r.ShortHeading + "  " + Clock(r, t)));
             foreach (var row in _cursorRows)
             {
@@ -370,14 +370,14 @@ namespace MetricLens.Viewer
         static string Clock(Run r, double viewT)
         {
             double recT = r.ToRec(viewT);
-            if (recT < 0 || recT > r.Rec.Duration) return "outside this run";
-            return r.Rec.Start.Year > 2000 ? r.Rec.TimeAt(recT).ToString("HH:mm:ss.f", CultureInfo.CurrentCulture) + "  (" + Ui.Dur(recT) + " into the file)" : Ui.Dur(recT, true) + " into the file";
+            if (recT < 0 || recT > r.Rec.Duration) return Loc.T("outside this run");
+            return r.Rec.Start.Year > 2000 ? Loc.F("{0}  ({1} into the file)", r.Rec.TimeAt(recT).ToString("HH:mm:ss.f", CultureInfo.CurrentCulture), Ui.Dur(recT)) : Loc.F("{0} into the file", Ui.Dur(recT, true));
         }
 
         void UpdateRange()
         {
-            _head.Text = "Visible range  " + Ui.Dur(_ws.XMin) + " to " + Ui.Dur(_ws.XMax) + "  (" + Ui.Dur(_ws.XMax - _ws.XMin) + ")";
-            _sub.Text = "Scroll the mouse wheel over a graph to zoom in or out at the pointer; the table follows the time shown. Drag over a graph to zoom to a range, double-click to show everything. Right-click to copy the table.";
+            _head.Text = Loc.F("Visible range  {0} to {1}  ({2})", Ui.Dur(_ws.XMin), Ui.Dur(_ws.XMax), Ui.Dur(_ws.XMax - _ws.XMin));
+            _sub.Text = Loc.T("Scroll the mouse wheel over a graph to zoom in or out at the pointer; the table follows the time shown. Drag over a graph to zoom to a range, double-click to show everything. Right-click to copy the table.");
             string key = RangeKey();
             if (key == _rangeKey) return;
             var stats = Stats();
@@ -452,8 +452,8 @@ namespace MetricLens.Viewer
         // The visible range table: a row per sensor and run with Min, P1, Avg, P99, Max and the time above.
         public ResultTable RangeTable()
         {
-            var t = new ResultTable("Graph", "Sensor", "Run", "Min", "P1", "Avg", "P99", "Max", "Above (m:ss)");
-            t.Title = "Visible range " + Ui.Dur(_ws.XMin) + " to " + Ui.Dur(_ws.XMax);
+            var t = new ResultTable(Loc.T("Graph"), Loc.T("Sensor"), Loc.T("Run"), Loc.T("Min"), "P1", Loc.T("Avg"), "P99", Loc.T("Max"), Loc.T("Above (m:ss)"));
+            t.Title = Loc.F("Visible range {0} to {1}", Ui.Dur(_ws.XMin), Ui.Dur(_ws.XMax));
             if (_ws.Runs.Count == 0) return t;
             var stats = Stats();
             foreach (var grp in _ws.Groups)
@@ -478,9 +478,9 @@ namespace MetricLens.Viewer
         {
             var m = new ContextMenu();
             Action<string, Action> add = (text, act) => { var it = new MenuItem { Header = text }; it.Click += (s, a) => act(); m.Items.Add(it); };
-            add("Copy the range table as text", () => Export.Copy(_ws, RangeTable(), false));
-            add("Copy the range table as Markdown", () => Export.Copy(_ws, RangeTable(), true));
-            add("Save the range table as CSV…", () => Export.SaveCsv(_ws, RangeTable(), "MetricLens range"));
+            add(Loc.T("Copy the range table as text"), () => Export.Copy(_ws, RangeTable(), false));
+            add(Loc.T("Copy the range table as Markdown"), () => Export.Copy(_ws, RangeTable(), true));
+            add(Loc.T("Save the range table as CSV…"), () => Export.SaveCsv(_ws, RangeTable(), "MetricLens range"));
             return m;
         }
     }

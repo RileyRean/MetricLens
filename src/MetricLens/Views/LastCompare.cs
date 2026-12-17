@@ -42,7 +42,7 @@ namespace MetricLens.Viewer
             var list = _ws.Runs.Where(r => !r.Live && !string.IsNullOrEmpty(r.Rec.Path)).Select(r => new ViewerSettings.LastRun
             {
                 Path = r.Rec.Path,
-                AnchorText = r.AnchorText == StartText && r.Anchor == 0 ? "" : r.AnchorText,
+                AnchorText = (r.AnchorText == StartText || r.AnchorText == Loc.T("Start of the recording")) && r.Anchor == 0 ? "" : r.AnchorText,
                 AnchorT = r.Anchor,
                 Offset = r.Offset
             }).ToList();
@@ -74,11 +74,11 @@ namespace MetricLens.Viewer
         // Returns a message for the status bar.
         public static string Reopen(Workspace ws)
         {
-            if (!Available(ws)) return "There is no earlier comparison to open.";
+            if (!Available(ws)) return Loc.T("There is no earlier comparison to open.");
             var runs = ws.S.LastCompare.Where(r => File.Exists(r.Path)).Take(Workspace.MaxRuns).ToList();
-            if (runs.Count == 0) return "The recordings of the last comparison are no longer there.";
+            if (runs.Count == 0) return Loc.T("The recordings of the last comparison are no longer there.");
             // Already open as they were: nothing to do.
-            if (ws.Runs.Count == runs.Count && runs.All(r => ws.RunOf(r.Path) != null)) return "The last comparison is open.";
+            if (ws.Runs.Count == runs.Count && runs.All(r => ws.RunOf(r.Path) != null)) return Loc.T("The last comparison is open.");
             // Pending first: removing the open runs must not save them as the last comparison.
             Pending.Clear();
             _pendingSince = DateTime.UtcNow;
@@ -87,7 +87,7 @@ namespace MetricLens.Viewer
             var st = CollectorState.Load();
             foreach (var r in runs) ws.OpenFile(r.Path, Workspace.BeingWritten(st, r.Path));
             int gone = ws.S.LastCompare.Count - runs.Count;
-            return "Opening the last comparison (" + runs.Count + (runs.Count == 1 ? " run" : " runs") + ")" + (gone > 0 ? "; " + gone + " recording(s) no longer exist." : ".");
+            return (runs.Count == 1 ? Loc.T("Opening the last comparison (1 run)") : Loc.F("Opening the last comparison ({0} runs)", runs.Count)) + (gone > 0 ? Loc.F("; {0} recording(s) no longer exist.", gone) : ".");
         }
 
         // A run of the comparison being reopened is open: give it its time-0 event and shift.

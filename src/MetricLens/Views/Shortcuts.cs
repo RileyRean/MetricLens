@@ -15,19 +15,26 @@ namespace MetricLens.Viewer
         // Ctrl+1 .. Ctrl+N: the Analyze pages of MainWindow.Menu in its order, then the settings (Collector).
         public static readonly string[] Pages = MainWindow.Menu[0].Skip(1).Concat(new[] { "Collector" }).Take(9).ToArray();
 
-        public static readonly string[][] List =
+        // Made at each use: the texts follow the language.
+        public static string[][] List
         {
-            new[] { "Ctrl+1 … Ctrl+" + Pages.Length, string.Join(", ", Pages.Select(p => p == "Collector" ? "Settings" : p)) },
-            new[] { "F9", "Start or stop a manual capture" },
-            new[] { "M  or  Ctrl+M", "Add a marker to the collector's recording now" },
-            new[] { "Ctrl+F", "Search (Recordings, Settings)" },
-            new[] { "Ctrl+O", "Open log files" },
-            new[] { "Esc", "Free the pinned cursor; clear the choice or the search" },
-            new[] { "← →", "Move the pinned cursor by one sample (Compare)" },
-            new[] { "Enter / Delete / Ctrl+A", "Compare, delete or choose all recordings (Recordings)" },
-            new[] { "Ctrl+Enter", "Save in the notes window" },
-            new[] { "F1", "This list" },
-        };
+            get
+            {
+                return new[]
+                {
+            new[] { Loc.F("Ctrl+1 … Ctrl+{0}", Pages.Length), string.Join(", ", Pages.Select(p => p == "Collector" ? Loc.T("Settings") : Loc.Of(p))) },
+            new[] { "F9", Loc.T("Start or stop a manual capture") },
+            new[] { Loc.T("M  or  Ctrl+M"), Loc.T("Add a marker to the collector's recording now") },
+            new[] { "Ctrl+F", Loc.T("Search (Recordings, Settings)") },
+            new[] { "Ctrl+O", Loc.T("Open log files") },
+            new[] { "Esc", Loc.T("Free the pinned cursor; clear the choice or the search") },
+            new[] { "← →", Loc.T("Move the pinned cursor by one sample (Compare)") },
+            new[] { Loc.T("Enter / Delete / Ctrl+A"), Loc.T("Compare, delete or choose all recordings (Recordings)") },
+            new[] { "Ctrl+Enter", Loc.T("Save in the notes window") },
+            new[] { "F1", Loc.T("This list") },
+                };
+            }
+        }
 
         // Whether the keyboard is in something the user types into or picks from with letters (a key without Ctrl belongs
         // to it then): text boxes, lists (ListBox, ListView, combo boxes: any Selector) and their items.
@@ -48,10 +55,10 @@ namespace MetricLens.Viewer
         {
             var w = new Window
             {
-                Owner = owner, Title = "Keyboard shortcuts", Width = 520, SizeToContent = SizeToContent.Height, ResizeMode = ResizeMode.NoResize,
+                Owner = owner, Title = Loc.T("Keyboard shortcuts"), Width = 520, SizeToContent = SizeToContent.Height, ResizeMode = ResizeMode.NoResize,
                 WindowStartupLocation = WindowStartupLocation.CenterOwner, Background = Ui.Page
             };
-            w.Content = Chrome.Frame(w, "Keyboard shortcuts", null, false, Body(w));
+            w.Content = Chrome.Frame(w, Loc.T("Keyboard shortcuts"), null, false, Body(w));
             w.PreviewKeyDown += (s, a) => { if (a.Key == Key.Escape || a.Key == Key.F1) { a.Handled = true; w.Close(); } };
             w.ShowDialog();
         }
@@ -59,8 +66,8 @@ namespace MetricLens.Viewer
         // For the UI pictures.
         public static Window ForShot(Window owner)
         {
-            var w = new Window { Owner = owner, Title = "Keyboard shortcuts", Width = 520, SizeToContent = SizeToContent.Height, ResizeMode = ResizeMode.NoResize, Background = Ui.Page, ShowActivated = false };
-            w.Content = Chrome.Frame(w, "Keyboard shortcuts", null, false, Body(w));
+            var w = new Window { Owner = owner, Title = Loc.T("Keyboard shortcuts"), Width = 520, SizeToContent = SizeToContent.Height, ResizeMode = ResizeMode.NoResize, Background = Ui.Page, ShowActivated = false };
+            w.Content = Chrome.Frame(w, Loc.T("Keyboard shortcuts"), null, false, Body(w));
             return w;
         }
 
@@ -81,7 +88,7 @@ namespace MetricLens.Viewer
                 g.Children.Add(k);
                 g.Children.Add(d);
             }
-            var close = Ui.Button("Close");
+            var close = Ui.Button(Loc.T("Close"));
             close.IsCancel = true;
             close.Click += (s, a) => w.Close();
             return new Border { Padding = new Thickness(18, 10, 18, 14), Child = Ui.Stack(g, Ui.Buttons(close)) };

@@ -19,8 +19,8 @@ namespace MetricLens.Viewer
         readonly Workspace _ws;
         readonly DistributionChart _chart = new DistributionChart { Height = 220, Margin = new Thickness(0, 6, 0, 0) };
         readonly StackPanel _legend = new StackPanel { Margin = new Thickness(0, 6, 0, 0) };
-        readonly RadioButton _pct = new RadioButton { Content = "Percentiles", ToolTip = "Frame time at each percentile: P99 = 99% of the frames were this fast or faster." };
-        readonly RadioButton _hist = new RadioButton { Content = "Histogram", ToolTip = "Share of the frames per frame time." };
+        readonly RadioButton _pct = new RadioButton { Content = Loc.T("Percentiles"), ToolTip = Loc.T("Frame time at each percentile: P99 = 99% of the frames were this fast or faster.") };
+        readonly RadioButton _hist = new RadioButton { Content = Loc.T("Histogram"), ToolTip = Loc.T("Share of the frames per frame time.") };
         readonly TextBlock _status = Ui.Status();
         // Summaries by file, kept while the file does not change.
         readonly Dictionary<string, Tuple<long, FrameStats>> _cache = new Dictionary<string, Tuple<long, FrameStats>>(StringComparer.OrdinalIgnoreCase);
@@ -34,7 +34,7 @@ namespace MetricLens.Viewer
             _pct.IsChecked = true;
             _pct.Checked += (s, a) => { _chart.Histogram = false; _chart.InvalidateVisual(); };
             _hist.Checked += (s, a) => { _chart.Histogram = true; _chart.InvalidateVisual(); };
-            Children.Add(Ui.Card(Ui.Stack(Ui.Title("Frame times", Ui.Segmented("framesview", _pct, _hist)), _chart, _legend, _status), 12));
+            Children.Add(Ui.Card(Ui.Stack(Ui.Title(Loc.T("Frame times"), Ui.Segmented("framesview", _pct, _hist)), _chart, _legend, _status), 12));
             ws.Rebuild += Load;
         }
 
@@ -76,7 +76,7 @@ namespace MetricLens.Viewer
             _legend.Children.Clear();
             foreach (var f in found) _legend.Children.Add(Legend(f.Item1, f.Item2));
             int without = items.Count - found.Count;
-            _status.Text = without > 0 ? without + (without == 1 ? " run has" : " runs have") + " no frame times (recorded only during captures with PresentMon)." : "";
+            _status.Text = without == 0 ? "" : without == 1 ? Loc.T("1 run has no frame times (recorded only during captures with PresentMon).") : Loc.F("{0} runs have no frame times (recorded only during captures with PresentMon).", without);
         }
 
         List<Tuple<Item, FrameStats>> Read(List<Item> items)
@@ -112,9 +112,8 @@ namespace MetricLens.Viewer
             row.Children.Add(Fmt.Tabular(new TextBlock
             {
                 Foreground = Ui.Muted, FontSize = 12, VerticalAlignment = VerticalAlignment.Center,
-                Text = Summary(it, "frames.avg_fps", st.AvgFps).ToString("0.0", c) + " FPS average  ·  1% low " + Summary(it, "frames.low1", st.Low1).ToString("0.0", c)
-                    + "  ·  0.1% low " + Summary(it, "frames.low01", st.Low01).ToString("0.0", c)
-                    + "  ·  P50 " + st.Percentile(50).ToString("0.0", c) + " ms  ·  P99 " + st.Percentile(99).ToString("0.0", c) + " ms  ·  " + Summary(it, "frames.count", st.Count).ToString("N0", c) + " frames"
+                Text = Loc.F("{0} FPS average  ·  1% low {1}  ·  0.1% low {2}", Summary(it, "frames.avg_fps", st.AvgFps).ToString("0.0", c), Summary(it, "frames.low1", st.Low1).ToString("0.0", c), Summary(it, "frames.low01", st.Low01).ToString("0.0", c))
+                    + "  ·  P50 " + st.Percentile(50).ToString("0.0", c) + " ms  ·  P99 " + st.Percentile(99).ToString("0.0", c) + " ms  ·  " + Loc.F("{0} frames", Summary(it, "frames.count", st.Count).ToString("N0", c))
             }));
             return row;
         }
@@ -183,7 +182,7 @@ namespace MetricLens.Viewer
             {
                 double v = xMax * k / 5, x = Left + pw * k / 5;
                 dc.DrawLine(Grid, new Point(x, Top), new Point(x, Top + ph));
-                Text(dc, v.ToString("0.#", CultureInfo.CurrentCulture) + " ms", x, Top + ph + 4, dip, true);
+                Text(dc, Loc.F("{0} ms", v.ToString("0.#", CultureInfo.CurrentCulture)), x, Top + ph + 4, dip, true);
             }
             for (int r = 0; r < Runs.Count; r++)
             {

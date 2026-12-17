@@ -43,12 +43,12 @@ namespace MetricLens.Viewer
                 foreach (var x in catalog.Sensors.Where(s.IsRecorded).OrderBy(x => x.Hardware).ThenBy(x => Data.Units.Rank(x.Type)).ThenBy(x => x.Name))
                     _choices.Add(new Choice { Id = x.Id, Label = (x.Hardware.Length > 0 ? x.Hardware + " / " : "") + x.Name + (x.Unit.Length > 0 ? " [" + x.Unit + "]" : ""), Unit = x.Unit ?? "" });
             Children.Add(_rows);
-            var add = Ui.Button("Add rule", "A new rule (CPU temperature above 95 °C for 10 s); change it before you save.");
+            var add = Ui.Button(Loc.T("Add rule"), Loc.T("A new rule (CPU temperature above 95 °C for 10 s); change it before you save."));
             add.Click += (o, a) => AddLine(new AlertRule(AlertTargets.CpuTemp, false, 95, 10));
-            var defaults = Ui.Button("Default rules", "Replace the list with the rules MetricLens starts with.");
+            var defaults = Ui.Button(Loc.T("Default rules"), Loc.T("Replace the list with the rules MetricLens starts with."));
             defaults.Click += (o, a) =>
             {
-                if (MessageBox.Show(Window.GetWindow(this), "Replace the alert rules with the default ones?", "Alerts", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+                if (MessageBox.Show(Window.GetWindow(this), Loc.T("Replace the alert rules with the default ones?"), Loc.T("Alerts"), MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
                 Fill(CollectorSettings.DefaultAlerts());
             };
             Children.Add(Ui.Buttons(add, defaults));
@@ -65,19 +65,19 @@ namespace MetricLens.Viewer
         void AddLine(AlertRule rule)
         {
             var l = new Line { Rule = rule };
-            l.On = new CheckBox { IsChecked = rule.Enabled, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0), ToolTip = "On or off" };
+            l.On = new CheckBox { IsChecked = rule.Enabled, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0), ToolTip = Loc.T("On or off") };
             l.Sensor = new ComboBox { Width = 230, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
             var choices = new List<Choice>(_choices);
             var current = choices.FirstOrDefault(c => string.Equals(c.Id, rule.Sensor, StringComparison.OrdinalIgnoreCase));
             if (current == null)
             {
                 // A sensor that is not recorded now (or another PC's): kept, so saving does not lose it.
-                current = new Choice { Id = rule.Sensor, Label = rule.Sensor + " (not recorded)", Unit = "" };
+                current = new Choice { Id = rule.Sensor, Label = Loc.F("{0} (not recorded)", rule.Sensor), Unit = "" };
                 choices.Add(current);
             }
             l.Sensor.ItemsSource = choices;
             l.Sensor.SelectedItem = current;
-            l.Sensor.ToolTip = "What to watch. The CPU and GPU entries find the right sensor on any PC; a sensor must be recorded to be watched.";
+            l.Sensor.ToolTip = Loc.T("What to watch. The CPU and GPU entries find the right sensor on any PC; a sensor must be recorded to be watched.");
             l.Compare = new ComboBox { Width = 76, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
             l.Compare.Items.Add("above");
             l.Compare.Items.Add("below");
@@ -87,10 +87,10 @@ namespace MetricLens.Viewer
             l.Unit = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Foreground = Ui.Muted, MinWidth = 24, Margin = new Thickness(0, 0, 8, 0) };
             l.Seconds = Ui.Number(48);
             l.Seconds.Text = rule.Seconds.ToString(CultureInfo.InvariantCulture);
-            l.Seconds.ToolTip = "How long the value must stay past the threshold, in seconds (0 = at the first reading).";
+            l.Seconds.ToolTip = Loc.T("How long the value must stay past the threshold, in seconds (0 = at the first reading).");
             l.Cooldown = Ui.Number(56);
             l.Cooldown.Text = rule.CooldownSeconds.ToString(CultureInfo.InvariantCulture);
-            l.Cooldown.ToolTip = "After an alert, the same rule waits this many seconds before it can fire again.";
+            l.Cooldown.ToolTip = Loc.T("After an alert, the same rule waits this many seconds before it can fire again.");
 
             var cond = new StackPanel { Orientation = Orientation.Horizontal };
             cond.Children.Add(l.Compare);
@@ -101,7 +101,7 @@ namespace MetricLens.Viewer
             cond.Children.Add(Muted("s"));
             l.Condition = cond;
 
-            var remove = Ui.Tool("\uE711", null, "Remove this rule");
+            var remove = Ui.Tool("\uE711", null, Loc.T("Remove this rule"));
             remove.Foreground = Ui.Muted;
             var row = new DockPanel { Margin = new Thickness(0, 3, 0, 3) };
             DockPanel.SetDock(remove, Dock.Right);
@@ -110,7 +110,7 @@ namespace MetricLens.Viewer
             left.Children.Add(l.On);
             left.Children.Add(l.Sensor);
             left.Children.Add(cond);
-            left.Children.Add(Muted("again after"));
+            left.Children.Add(Muted(Loc.T("again after")));
             left.Children.Add(l.Cooldown);
             left.Children.Add(Muted("s"));
             row.Children.Add(left);
@@ -144,17 +144,17 @@ namespace MetricLens.Viewer
             {
                 n++;
                 var c = l.Sensor.SelectedItem as Choice;
-                if (c == null) { error = "Alert rule " + n + ": choose a sensor."; return false; }
+                if (c == null) { error = Loc.F("Alert rule {0}: choose a sensor.", n); return false; }
                 double th = 0;
                 int sec = 0, cool;
                 bool whea = c.Id == AlertTargets.Whea;
                 if (!whea && !double.TryParse(l.Threshold.Text.Trim(), NumberStyles.Float, CultureInfo.CurrentCulture, out th) && !double.TryParse(l.Threshold.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out th))
-                { error = "Alert rule " + n + ": the threshold must be a number."; return false; }
-                if (double.IsNaN(th) || double.IsInfinity(th)) { error = "Alert rule " + n + ": the threshold must be a number."; return false; }
+                { error = Loc.F("Alert rule {0}: the threshold must be a number.", n); return false; }
+                if (double.IsNaN(th) || double.IsInfinity(th)) { error = Loc.F("Alert rule {0}: the threshold must be a number.", n); return false; }
                 if (!whea && (!int.TryParse(l.Seconds.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out sec) || sec < 0 || sec > 3600))
-                { error = "Alert rule " + n + ": the time must be 0 to 3600 s."; return false; }
+                { error = Loc.F("Alert rule {0}: the time must be 0 to 3600 s.", n); return false; }
                 if (!int.TryParse(l.Cooldown.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out cool) || cool < 0 || cool > 86400)
-                { error = "Alert rule " + n + ": 'again after' must be 0 to 86400 s."; return false; }
+                { error = Loc.F("Alert rule {0}: 'again after' must be 0 to 86400 s.", n); return false; }
                 rules.Add(new AlertRule
                 {
                     // A name typed into settings.json by hand stays while the rule is the same kind.

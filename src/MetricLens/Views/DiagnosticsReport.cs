@@ -66,7 +66,7 @@ namespace MetricLens.Viewer
             _busy = true;
             try
             {
-                if (say != null) say("Collecting diagnostics…");
+                if (say != null) say(Loc.T("Collecting diagnostics…"));
                 string text = await BuildAsync();
                 for (int attempt = 0; ; attempt++)
                 {
@@ -75,9 +75,9 @@ namespace MetricLens.Viewer
                     catch (System.Runtime.InteropServices.COMException) when (attempt < 3) { await Task.Delay(150); }
                 }
                 Log.Info("Diagnostics copied to the clipboard (" + text.Length + " characters).");
-                if (say != null) say("Diagnostics copied to the clipboard (" + text.Split('\n').Length + " lines). Paste them into a bug report; they hold folder paths and log lines, no personal files.");
+                if (say != null) say(Loc.F("Diagnostics copied to the clipboard ({0} lines). Paste them into a bug report; they hold folder paths and log lines, no personal files.", text.Split('\n').Length));
             }
-            catch (Exception ex) { if (say != null) say("Diagnostics not copied: " + ex.Message); }
+            catch (Exception ex) { if (say != null) say(Loc.F("Diagnostics not copied: {0}", ex.Message)); }
             finally { _busy = false; }
         }
     }

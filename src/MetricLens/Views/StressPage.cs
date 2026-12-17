@@ -22,13 +22,13 @@ namespace MetricLens.Viewer
     public sealed class StressPage : Page
     {
         readonly Workspace _ws;
-        readonly RadioButton _yc = new RadioButton { Content = "y-cruncher", ToolTip = "y-cruncher's component stress test: CPU and memory under all its algorithms. Downloaded once, pinned like PresentMon." };
-        readonly RadioButton _cb = new RadioButton { Content = "Cinebench", ToolTip = "Cinebench's multi-core test, repeated. Use your own installed Cinebench (from Maxon)." };
+        readonly RadioButton _yc = new RadioButton { Content = Loc.T("y-cruncher"), ToolTip = Loc.T("y-cruncher's component stress test: CPU and memory under all its algorithms. Downloaded once, pinned like PresentMon.") };
+        readonly RadioButton _cb = new RadioButton { Content = Loc.T("Cinebench"), ToolTip = Loc.T("Cinebench's multi-core test, repeated. Use your own installed Cinebench (from Maxon).") };
         readonly RadioButton[] _len;
         readonly TextBlock _ycState = Ui.Status(), _cbState = Ui.Status(), _run = new TextBlock { FontSize = 15, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 10, 0, 0) };
         readonly TextBlock _runNote = Ui.Status();
-        readonly Button _getYc = Ui.Button("Get y-cruncher"), _pickCb = Ui.Button("Choose Cinebench.exe…");
-        readonly Button _start = Ui.Primary(Ui.Button("Start")), _stop = Ui.Button("Stop");
+        readonly Button _getYc = Ui.Button(Loc.T("Get y-cruncher")), _pickCb = Ui.Button(Loc.T("Choose Cinebench.exe…"));
+        readonly Button _start = Ui.Primary(Ui.Button(Loc.T("Start"))), _stop = Ui.Button(Loc.T("Stop"));
         readonly StackPanel _ycBox, _cbBox;
         readonly DispatcherTimer _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
 
@@ -42,7 +42,7 @@ namespace MetricLens.Viewer
         int _minutes, _restarts;
         bool _starting;
 
-        public StressPage(Workspace ws) : base("Stress test", "Load the PC for a fixed time and record it as a capture, to check temperatures, clocks and stability under a steady load. The capture is named after the test and opens like any benchmark result.")
+        public StressPage(Workspace ws) : base(Loc.T("Stress test"), Loc.T("Load the PC for a fixed time and record it as a capture, to check temperatures, clocks and stability under a steady load. The capture is named after the test and opens like any benchmark result."))
         {
             _ws = ws;
             var s = ws.S;
@@ -51,7 +51,7 @@ namespace MetricLens.Viewer
             for (int i = 0; i < mins.Length; i++)
             {
                 int m = mins[i];
-                _len[i] = new RadioButton { Content = m + " min", IsChecked = s.StressMinutes == m };
+                _len[i] = new RadioButton { Content = Loc.F("{0} min", m), IsChecked = s.StressMinutes == m };
                 _len[i].Checked += (a, b) => { s.StressMinutes = m; s.Save(); };
             }
             if (!StressTest.ValidMinutes(s.StressMinutes)) _len[1].IsChecked = true;
@@ -59,47 +59,47 @@ namespace MetricLens.Viewer
             _yc.Checked += (a, b) => { s.StressTool = StressTest.YCruncher; s.Save(); ShowTool(); };
             _cb.Checked += (a, b) => { s.StressTool = StressTest.Cinebench; s.Save(); ShowTool(); };
 
-            _getYc.ToolTip = "Downloads y-cruncher " + PinnedTool.YCruncher.Version + " (Alexander J. Yee; free for non-commercial use) from its GitHub release into " + PinnedTool.YCruncher.Dir + ", checks the zip and every program in it against the SHA-256 built into MetricLens, and only then puts it in place.";
+            _getYc.ToolTip = Loc.F("Downloads y-cruncher {0} (Alexander J. Yee; free for non-commercial use) from its GitHub release into {1}, checks the zip and every program in it against the SHA-256 built into MetricLens, and only then puts it in place.", PinnedTool.YCruncher.Version, PinnedTool.YCruncher.Dir);
             _getYc.Click += async (a, b) =>
             {
                 _getYc.IsEnabled = false;
                 string why = await ToolDownload.GetAsync(PinnedTool.YCruncher, m => { _ycState.Text = m; _ycState.Foreground = Ui.Muted; });
                 _getYc.IsEnabled = true;
-                if (why != null) MessageBox.Show(Window.GetWindow(this), why, "y-cruncher", MessageBoxButton.OK, MessageBoxImage.Warning);
+                if (why != null) MessageBox.Show(Window.GetWindow(this), why, Loc.T("y-cruncher"), MessageBoxButton.OK, MessageBoxImage.Warning);
                 await CheckTools();
             };
             _pickCb.Click += async (a, b) =>
             {
-                var dlg = new OpenFileDialog { Filter = "Cinebench|Cinebench*.exe", Title = "Choose Cinebench.exe" };
+                var dlg = new OpenFileDialog { Filter = Loc.T("Cinebench|Cinebench*.exe"), Title = Loc.T("Choose Cinebench.exe") };
                 if (dlg.ShowDialog(Window.GetWindow(this)) != true) return;
                 s.CinebenchPath = dlg.FileName;
                 s.Save();
                 await CheckTools();
             };
             _start.Click += (a, b) => Start();
-            _stop.Click += (a, b) => Stop("stopped");
+            _stop.Click += (a, b) => Stop(Loc.K("stopped"));
             _ycBox = Ui.Stack(_ycState, Ui.Buttons(_getYc));
             _cbBox = Ui.Stack(_cbState, Ui.Buttons(_pickCb));
             var card = Ui.Card(Ui.Stack(
-                Ui.Title("Test"),
-                Ui.Row("Program", Ui.Segmented("stresstool", _yc, _cb)),
+                Ui.Title(Loc.T("Test")),
+                Ui.Row(Loc.T("Program"), Ui.Segmented("stresstool", _yc, _cb)),
                 _ycBox,
                 _cbBox,
-                Ui.Section("Length"),
+                Ui.Section(Loc.T("Length")),
                 Ui.Segmented("stresslen", _len),
                 Ui.Buttons(_start, _stop),
                 _run,
                 _runNote));
             card.HorizontalAlignment = HorizontalAlignment.Left;
             card.MaxWidth = 760;
-            var note = Ui.Note("A stress test runs the CPU at full power for the whole time: watch the temperatures on Home or Compare, and press Stop if something looks wrong. The test program opens its own window; closing it ends the test too.");
+            var note = Ui.Note(Loc.T("A stress test runs the CPU at full power for the whole time: watch the temperatures on Home or Compare, and press Stop if something looks wrong. The test program opens its own window; closing it ends the test too."));
             Children.Add(new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = Ui.Stack(card, note) });
             _timer.Tick += (a, b) => Tick();
             ShowTool();
             ShowRun();
             IsVisibleChanged += async (a, b) => { if (IsVisible) await CheckTools(); };
             // Quitting MetricLens ends the test (the job object would end it anyway) and the capture.
-            if (Application.Current != null) Application.Current.Exit += (a, b) => { if (_proc != null) Stop("MetricLens closed"); };
+            if (Application.Current != null) Application.Current.Exit += (a, b) => { if (_proc != null) Stop(Loc.K("MetricLens closed")); };
         }
 
         bool Running { get { return _proc != null; } }
@@ -121,12 +121,12 @@ namespace MetricLens.Viewer
             try
             {
                 string path = _ws.S.CinebenchPath ?? "";
-                var r = await Task.Run(() => Tuple.Create(ToolDownload.Describe(PinnedTool.YCruncher), CinebenchProblem(path)));
-                bool ready = r.Item1.StartsWith("ready", StringComparison.Ordinal);
-                _ycState.Text = "y-cruncher: " + r.Item1 + ".";
-                _ycState.Foreground = ready ? Ui.Good : r.Item1 == "not downloaded" ? Ui.Muted : Ui.Warn;
+                bool ready = false, missing = false;
+                var r = await Task.Run(() => Tuple.Create(ToolDownload.Describe(PinnedTool.YCruncher, out ready, out missing), CinebenchProblem(path)));
+                _ycState.Text = Loc.F("y-cruncher: {0}.", r.Item1);
+                _ycState.Foreground = ready ? Ui.Good : missing ? Ui.Muted : Ui.Warn;
                 _getYc.Visibility = ready ? Visibility.Collapsed : Visibility.Visible;
-                _cbState.Text = path.Length == 0 ? "Choose your Cinebench.exe (Cinebench R23 or 2024, installed from Maxon)." : r.Item2 == null ? "Cinebench: " + path : r.Item2;
+                _cbState.Text = path.Length == 0 ? Loc.T("Choose your Cinebench.exe (Cinebench R23 or 2024, installed from Maxon).") : r.Item2 == null ? Loc.F("Cinebench: {0}", path) : r.Item2;
                 _cbState.Foreground = path.Length == 0 ? Ui.Muted : r.Item2 == null ? Ui.Good : Ui.Warn;
             }
             finally { _checking = false; }
@@ -136,7 +136,7 @@ namespace MetricLens.Viewer
         // it, and the folders above it) may be changed only by Administrators, SYSTEM and TrustedInstaller.
         static string CinebenchProblem(string path)
         {
-            if (string.IsNullOrEmpty(path)) return "Choose Cinebench.exe first.";
+            if (string.IsNullOrEmpty(path)) return Loc.T("Choose Cinebench.exe first.");
             string why = StressTest.CinebenchPathProblem(path);
             if (why != null) return why;
             try
@@ -144,18 +144,18 @@ namespace MetricLens.Viewer
                 string folder = Path.GetDirectoryName(path);
                 string who = WinAcl.WhoMayChange(folder);
                 if (who != null)
-                    return "Not started from " + folder + ": MetricLens runs as administrator, so it starts programs only from a folder only administrators can change (" + who + "). Install Cinebench into Program Files (or copy its folder to " + Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Cinebench") + ") and choose it there.";
+                    return Loc.F("Not started from {0}: MetricLens runs as administrator, so it starts programs only from a folder only administrators can change ({1}). Install Cinebench into Program Files (or copy its folder to {2}) and choose it there.", folder, who, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Cinebench"));
                 return null;
             }
-            catch (Exception ex) { return "The folder of " + path + " could not be checked: " + ex.Message; }
+            catch (Exception ex) { return Loc.F("The folder of {0} could not be checked: {1}", path, ex.Message); }
         }
 
         async void Start()
         {
             if (Running || _starting) return;
             var st = CollectorState.Load();
-            if (st == null || !st.IsAlive()) { Say("The collector is not running: start it in Settings, Collector, so the test is recorded."); return; }
-            if (st.CaptureName.Length > 0) { Say("A capture runs already (" + st.CaptureName + "). Stop it first."); return; }
+            if (st == null || !st.IsAlive()) { Say(Loc.T("The collector is not running: start it in Settings, Collector, so the test is recorded.")); return; }
+            if (st.CaptureName.Length > 0) { Say(Loc.F("A capture runs already ({0}). Stop it first.", st.CaptureName)); return; }
             bool yc = _yc.IsChecked == true;
             int minutes = _ws.S.StressMinutes;
             if (!StressTest.ValidMinutes(minutes)) minutes = 10;
@@ -169,7 +169,7 @@ namespace MetricLens.Viewer
                 if (why != null)
                 {
                     foreach (var h in held) h.Dispose();
-                    Say(yc && !Directory.Exists(PinnedTool.YCruncher.Dir) ? "Get y-cruncher first." : why);
+                    Say(yc && !Directory.Exists(PinnedTool.YCruncher.Dir) ? Loc.T("Get y-cruncher first.") : why);
                     return;
                 }
                 _held.AddRange(held);
@@ -191,13 +191,13 @@ namespace MetricLens.Viewer
                     return;
                 }
                 Log.Info("Stress test started: " + name + " (" + _exe + ")");
-                Say("Stress test running: " + name + ". The collector records it as a capture.");
+                Say(Loc.F("Stress test running: {0}. The collector records it as a capture.", name));
                 _timer.Start();
             }
             catch (Exception ex)
             {
                 Cleanup();
-                Say("The stress test could not be started: " + ex.Message);
+                Say(Loc.F("The stress test could not be started: {0}", ex.Message));
             }
             finally
             {
@@ -214,12 +214,12 @@ namespace MetricLens.Viewer
                 var psi = new ProcessStartInfo(_exe) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(_exe) };
                 foreach (var a in _args) psi.ArgumentList.Add(a);
                 var p = Process.Start(psi);
-                if (p == null) return _tool + " did not start.";
+                if (p == null) return Loc.F("{0} did not start.", _tool);
                 if (_job != null) _job.Add(p);
                 _proc = p;
                 return null;
             }
-            catch (Exception ex) { return _tool + " could not be started: " + ex.Message; }
+            catch (Exception ex) { return Loc.F("{0} could not be started: {1}", _tool, ex.Message); }
         }
 
         void Tick()
@@ -228,7 +228,7 @@ namespace MetricLens.Viewer
             double left = _minutes * 60 - (DateTime.UtcNow - _started).TotalSeconds;
             bool exited;
             try { exited = _proc.HasExited; } catch { exited = true; }
-            if (left <= 0) { Stop("finished"); return; }
+            if (left <= 0) { Stop(Loc.K("finished")); return; }
             if (exited)
             {
                 // Cinebench ends after its minimum time or a closed window; y-cruncher when its time limit is reached.
@@ -242,7 +242,7 @@ namespace MetricLens.Viewer
                     if (why == null) { ShowRun(); return; }
                     Log.Warn(why);
                 }
-                Stop(_tool + " ended");
+                Stop(Loc.F("{0} ended", _tool));
                 return;
             }
             ShowRun();
@@ -258,7 +258,7 @@ namespace MetricLens.Viewer
             double ran = (DateTime.UtcNow - _started).TotalSeconds;
             Log.Info("Stress test ended (" + why + ") after " + Ui.Dur(ran));
             Cleanup();
-            Say("Stress test " + why + " after " + Ui.Dur(ran) + " (m:ss). The capture is on Home and in Recordings.");
+            Say(Loc.F("Stress test {0} after {1} (m:ss). The capture is on Home and in Recordings.", Loc.Of(why), Ui.Dur(ran)));
             ShowRun();
         }
 
@@ -278,10 +278,10 @@ namespace MetricLens.Viewer
             _stop.IsEnabled = running;
             _yc.IsEnabled = _cb.IsEnabled = !running;
             foreach (var l in _len) l.IsEnabled = !running;
-            if (!running) { _run.Text = ""; _runNote.Text = "Start records a manual capture while the test runs; the collector must be running."; return; }
+            if (!running) { _run.Text = ""; _runNote.Text = Loc.T("Start records a manual capture while the test runs; the collector must be running."); return; }
             double ran = (DateTime.UtcNow - _started).TotalSeconds;
-            _run.Text = "Running " + _tool + ": " + Ui.Dur(ran) + " of " + Ui.Dur(_minutes * 60);
-            _runNote.Text = "Recording the capture '" + StressTest.CaptureName(_tool, _minutes) + "'." + (_restarts > 0 ? " Started again " + _restarts + "×." : "");
+            _run.Text = Loc.F("Running {0}: {1} of {2}", _tool, Ui.Dur(ran), Ui.Dur(_minutes * 60));
+            _runNote.Text = Loc.F("Recording the capture '{0}'.", StressTest.CaptureName(_tool, _minutes)) + (_restarts > 0 ? Loc.F(" Started again {0}×.", _restarts) : "");
         }
 
         void Say(string m)
@@ -293,13 +293,13 @@ namespace MetricLens.Viewer
         // For the UI pictures: the page as it looks while a test runs.
         internal void ShowForShot()
         {
-            _ycState.Text = "y-cruncher: ready (y-cruncher " + PinnedTool.YCruncher.Version + ", checked against its pinned SHA-256).";
+            _ycState.Text = Loc.F("y-cruncher: ready (y-cruncher {0}, checked against its pinned SHA-256).", PinnedTool.YCruncher.Version);
             _ycState.Foreground = Ui.Good;
             _getYc.Visibility = Visibility.Collapsed;
             _start.IsEnabled = false;
             _stop.IsEnabled = true;
-            _run.Text = "Running y-cruncher: 3:12 of 10:00";
-            _runNote.Text = "Recording the capture '" + StressTest.CaptureName(StressTest.YCruncher, 10) + "'.";
+            _run.Text = Loc.T("Running y-cruncher: 3:12 of 10:00");
+            _runNote.Text = Loc.F("Recording the capture '{0}'.", StressTest.CaptureName(StressTest.YCruncher, 10));
         }
     }
 }

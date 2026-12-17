@@ -62,7 +62,7 @@ namespace MetricLens.Viewer
                 }
                 catch (Exception ex)
                 {
-                    MessageBox.Show("MetricLens cannot start: its data folder " + Paths.Root + " is not safe and could not be made safe.\n\n" + ex.Message, "MetricLens", MessageBoxButton.OK, MessageBoxImage.Error);
+                    MessageBox.Show(Loc.F("MetricLens cannot start: its data folder {0} is not safe and could not be made safe.\n\n{1}", Paths.Root, ex.Message), Loc.T("MetricLens"), MessageBoxButton.OK, MessageBoxImage.Error);
                     Shutdown(1);
                     return;
                 }
@@ -70,7 +70,9 @@ namespace MetricLens.Viewer
             Log.Init(Paths.ViewerLog);
             if (_dataNote != null) Log.Warn(_dataNote);
             if (shots < 0) WarnRuntimeVariables();
-            // Colours and language before the first window is made (Settings, Appearance).
+            // Colours and language before the first window is made (Settings, Appearance). The picture mode never
+            // reads or writes the user's own settings.
+            if (shots >= 0 && shots + 1 < e.Args.Length) ViewerSettings.ReadOnly = true;
             ApplyLook(ViewerSettings.Load());
             if (shots >= 0 && shots + 1 < e.Args.Length)
             {
@@ -99,7 +101,7 @@ namespace MetricLens.Viewer
             catch (Exception ex) when (ex is UnauthorizedAccessException || ex is WaitHandleCannotBeOpenedException)
             {
                 // Another account's MetricLens in this Windows session holds the name.
-                MessageBox.Show("MetricLens is already running in this Windows session (as another user).", "MetricLens", MessageBoxButton.OK, MessageBoxImage.Information);
+                MessageBox.Show(Loc.T("MetricLens is already running in this Windows session (as another user)."), Loc.T("MetricLens"), MessageBoxButton.OK, MessageBoxImage.Information);
                 Shutdown();
                 return;
             }
@@ -113,7 +115,7 @@ namespace MetricLens.Viewer
                 bool shown = SignalRunning() || ShowRunning();
                 bool hasFiles = e.Args.Any(a => !a.StartsWith("-"));
                 if (!shown || hasFiles)
-                    MessageBox.Show("MetricLens is already running." + (hasFiles ? " Drop the files on its window to open them there." : ""), "MetricLens", MessageBoxButton.OK, MessageBoxImage.Information);
+                    MessageBox.Show(Loc.T("MetricLens is already running.") + (hasFiles ? Loc.T(" Drop the files on its window to open them there.") : ""), Loc.T("MetricLens"), MessageBoxButton.OK, MessageBoxImage.Information);
                 Shutdown();
                 return;
             }
@@ -122,7 +124,9 @@ namespace MetricLens.Viewer
             // Signing out or shutting down Windows must not be held up by a window that hides to the tray on close.
             SessionEnding += (s, a) => Quitting = true;
             var w = _main = new MainWindow();
-            Theme.WatchWindows(() => _main != null ? _main.Workspace.S.Theme : "", () => Restyle(_main != null ? _main.CurrentPage : "Home"));
+            // Follow Windows: not while a dialog of the window is open (it would close with the window); the next change or
+            // start picks the colours up then.
+            Theme.WatchWindows(() => _main != null ? _main.Workspace.S.Theme : "", () => { if (_main != null && _main.OwnedWindows.Count == 0) Restyle(_main.CurrentPage); });
             var files = e.Args.Where(a => !a.StartsWith("-")).Take(4).ToList();
             // Started with Windows and "Start in the tray": only the tray icon, unless the setup has something to ask
             // (it needs the window as its owner) or files were given.
@@ -330,13 +334,13 @@ namespace MetricLens.Viewer
         // Runs winget off the UI thread and reports in the status line (and to done, for the Settings window).
         public static async void InstallPawnIo(MainWindow w, Action<string> done)
         {
-            w.Workspace.Say("Installing PawnIO with winget…");
-            if (done != null) done("Installing PawnIO with winget…");
+            w.Workspace.Say(Loc.T("Installing PawnIO with winget…"));
+            if (done != null) done(Loc.T("Installing PawnIO with winget…"));
             string msg = "";
             bool ok = await System.Threading.Tasks.Task.Run(() => PawnIo.Install(out msg));
             w.Workspace.Say(msg);
             if (done != null) done(msg);
-            if (!ok) MessageBox.Show(w, msg, "PawnIO driver", MessageBoxButton.OK, MessageBoxImage.Warning);
+            if (!ok) MessageBox.Show(w, msg, Loc.T("PawnIO driver"), MessageBoxButton.OK, MessageBoxImage.Warning);
         }
 
         bool _showingError;
@@ -352,7 +356,7 @@ namespace MetricLens.Viewer
             _showingError = true;
             try
             {
-                MessageBox.Show(e.Exception.Message + "\n\nDetails are in " + Paths.ViewerLog + ". MetricLens keeps running.", "MetricLens", MessageBoxButton.OK, MessageBoxImage.Warning);
+                MessageBox.Show(Loc.F("{0}\n\nDetails are in {1}. MetricLens keeps running.", e.Exception.Message, Paths.ViewerLog), Loc.T("MetricLens"), MessageBoxButton.OK, MessageBoxImage.Warning);
             }
             finally
             {

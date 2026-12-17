@@ -21,20 +21,20 @@ namespace MetricLens.Viewer
             // this it drew Windows' light grey box with the dark theme's light text, which looked disabled.
             SetResourceReference(StyleProperty, typeof(ComboBox));
             MinWidth = 420;
-            Items.Add(new ComboBoxItem { Content = "Standard folder  ·  " + Paths.Root, Tag = "" });
+            Items.Add(new ComboBoxItem { Content = Loc.F("Standard folder  ·  {0}", Paths.Root), Tag = "" });
             int sel = 0;
             foreach (var d in Drives())
             {
                 string path = Path.Combine(d.RootDirectory.FullName, FolderName);
-                string label = d.Name.TrimEnd('\\') + "  " + (string.IsNullOrEmpty(d.VolumeLabel) ? "Local disk" : d.VolumeLabel)
-                    + "  ·  " + Size(d.AvailableFreeSpace) + " free  ·  " + path;
+                string label = d.Name.TrimEnd('\\') + "  " + (string.IsNullOrEmpty(d.VolumeLabel) ? Loc.T("Local disk") : d.VolumeLabel)
+                    + "  ·  " + Loc.F("{0} free", Size(d.AvailableFreeSpace)) + "  ·  " + path;
                 Items.Add(new ComboBoxItem { Content = label, Tag = path });
                 if (Paths.SameFolder(path, current ?? "")) sel = Items.Count - 1;
             }
             // A folder chosen earlier that is not on the list (another name, a drive that is not connected now).
             if (sel == 0 && !string.IsNullOrEmpty(current) && !Paths.SameFolder(current, Paths.Root))
             {
-                Items.Add(new ComboBoxItem { Content = current + "  (chosen earlier)", Tag = current });
+                Items.Add(new ComboBoxItem { Content = Loc.F("{0}  (chosen earlier)", current), Tag = current });
                 sel = Items.Count - 1;
             }
             SelectedIndex = sel;
@@ -42,7 +42,7 @@ namespace MetricLens.Viewer
             if (Items.Count < 2)
             {
                 IsEnabled = false;
-                ToolTip = "The standard folder is the only choice: there is no other local NTFS drive.";
+                ToolTip = Loc.T("The standard folder is the only choice: there is no other local NTFS drive.");
                 ToolTipService.SetShowOnDisabled(this, true);
             }
             SelectionChanged += (s, a) => { var h = Changed; if (h != null) h(); };

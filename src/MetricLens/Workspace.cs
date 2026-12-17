@@ -20,7 +20,7 @@ namespace MetricLens.Viewer
         public bool Live;
         public int Slot;
         public double Anchor;
-        public string AnchorText = "Start of the recording";
+        public string AnchorText = Loc.T("Start of the recording");
         public double Offset;
         // Live runs: the markers shown in the runs bar and the graphs' top bar, and failed reads in a row.
         public int MarkersSeen;
@@ -99,7 +99,7 @@ namespace MetricLens.Viewer
         public void SetAnchor(Marker m)
         {
             Anchor = m != null ? m.T : 0;
-            AnchorText = m != null ? m.Text : "Start of the recording";
+            AnchorText = m != null ? m.Text : Loc.T("Start of the recording");
         }
 
         // Captures line up at their first benchmark start; sessions at their start.
@@ -239,7 +239,7 @@ namespace MetricLens.Viewer
         {
             double a, b;
             if (BenchmarkSpan(out a, out b)) { ZoomTo(a, b); Follow = false; }
-            else Say("None of the open runs has a benchmark start marker.");
+            else Say(Loc.T("None of the open runs has a benchmark start marker."));
         }
 
         // The last minutes of the data (and keep following it when it is live).
@@ -297,7 +297,7 @@ namespace MetricLens.Viewer
 
         public bool CanAdd(out string why)
         {
-            why = Room <= 0 ? "Up to " + MaxRuns + " runs can be compared. Remove one first (× next to it)." : "";
+            why = Room <= 0 ? Loc.F("Up to {0} runs can be compared. Remove one first (× next to it).", MaxRuns) : "";
             return why.Length == 0;
         }
 
@@ -352,11 +352,11 @@ namespace MetricLens.Viewer
         public async void OpenFile(string path, bool live = false)
         {
             string why;
-            if (IsOpen(path)) { Say(Path.GetFileName(path) + " is already open."); return; }
+            if (IsOpen(path)) { Say(Loc.F("{0} is already open.", Path.GetFileName(path))); return; }
             if (!CanAdd(out why)) { Say(why); return; }
             string full = Path.GetFullPath(path);
             _opening.Add(full);
-            Say("Opening " + Path.GetFileName(path) + "…");
+            Say(Loc.F("Opening {0}…", Path.GetFileName(path)));
             try
             {
                 var reader = new RecordingReader(path);
@@ -377,28 +377,28 @@ namespace MetricLens.Viewer
                 var shown = System.Diagnostics.Stopwatch.StartNew();
                 bool added = AddRun(reader, live, custom, meta);
                 long built = shown.ElapsedMilliseconds;
-                string what = Path.GetFileName(path) + " (" + reader.Rec.Count + " samples x " + reader.Rec.Series.Count + " series)";
+                string what = Loc.F("{0} ({1} samples x {2} series)", Path.GetFileName(path), reader.Rec.Count, reader.Rec.Series.Count);
                 // Loaded runs after the layout and drawing of the graphs.
                 // The application's dispatcher, not Dispatcher.CurrentDispatcher: after an await that one belongs to whatever
                 // thread the code continues on.
                 _ = System.Windows.Application.Current.Dispatcher.BeginInvoke(new Action(() => Log.Info("Timing: opened " + what + ": read in " + read.ElapsedMilliseconds
                     + " ms on a worker, graphs and tables built in " + built + " ms, drawn after " + shown.ElapsedMilliseconds + " ms")), DispatcherPriority.Loaded);
                 if (added) Say(Describe(reader.Rec));
-                else Say(Path.GetFileName(path) + " was not added: " + MaxRuns + " runs are open already.");
+                else Say(Loc.F("{0} was not added: {1} runs are open already.", Path.GetFileName(path), MaxRuns));
             }
             catch (Exception ex)
             {
                 Log.Warn("Open " + path + ": " + ex);
-                Say("Could not open " + Path.GetFileName(path) + ": " + ex.Message);
+                Say(Loc.F("Could not open {0}: {1}", Path.GetFileName(path), ex.Message));
             }
             finally { _opening.Remove(full); }
         }
 
         static string Describe(Recording r)
         {
-            return "Opened " + r.Title + " (" + r.Format + ", " + r.Count + " samples, " + Ui.Dur(r.Duration) + ", " + r.Series.Count + " series"
-                + (r.Markers.Count > 0 ? ", " + r.Markers.Count + " events" : "") + ")."
-                + (r.HasEnd && r.EndNote.StartsWith("unexpected", StringComparison.OrdinalIgnoreCase) ? " It ended unexpectedly (crash or power loss)." : "");
+            return Loc.F("Opened {0} ({1}, {2} samples, {3}, {4} series", r.Title, r.Format, r.Count, Ui.Dur(r.Duration), r.Series.Count)
+                + (r.Markers.Count > 0 ? Loc.F(", {0} events", r.Markers.Count) : "") + ")."
+                + (r.HasEnd && r.EndNote.StartsWith("unexpected", StringComparison.OrdinalIgnoreCase) ? Loc.T(" It ended unexpectedly (crash or power loss).") : "");
         }
 
         bool AddRun(RecordingReader reader, bool live, CustomSeriesSet custom = null, RunMeta meta = null)
@@ -808,7 +808,7 @@ namespace MetricLens.Viewer
                         r.Live = false;
                         rebuild = true;
                         Log.Warn("Stopped following " + r.Rec.Path + " after " + MaxReadErrors + " failed reads.");
-                        Say("Run " + r.Letter + " is no longer live: its file cannot be read (" + ex.Message + ").");
+                        Say(Loc.F("Run {0} is no longer live: its file cannot be read ({1}).", r.Letter, ex.Message));
                         continue;
                     }
                     // The collector closed the file (a new session started, or it stopped): no longer live.
@@ -838,7 +838,7 @@ namespace MetricLens.Viewer
             var st = CollectorState.Load();
             if (st == null || !st.IsAlive() || string.IsNullOrEmpty(st.SessionPath) || !File.Exists(st.SessionPath))
             {
-                Say("The collector is not running. Open 'Settings' to install or start it.");
+                Say(Loc.T("The collector is not running. Open 'Settings' to install or start it."));
                 return;
             }
             OpenFile(st.SessionPath, true);
