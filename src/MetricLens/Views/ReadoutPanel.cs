@@ -35,8 +35,8 @@ namespace MetricLens.Viewer
             public TextBlock Min, Avg, Max, P1, P99, Above;
         }
 
-        static readonly Brush HoverBack = Ui.Br("#2E2F36");
-        static readonly Brush Line = Ui.Br("#34353C");
+        static Brush HoverBack, Line;
+        static ReadoutPanel() { Theme.Use(() => { HoverBack = Ui.Br("#2E2F36"); Line = Ui.Br("#34353C"); }); }
 
         readonly Workspace _ws;
         readonly TextBlock _head = new TextBlock { FontSize = 14, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap };

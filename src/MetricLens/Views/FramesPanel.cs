@@ -126,8 +126,9 @@ namespace MetricLens.Viewer
         public List<Tuple<double[], FrameStats>> Runs = new List<Tuple<double[], FrameStats>>();
         public bool Histogram;
         const double Left = 46, Bottom = 22, Top = 6, Right = 10;
-        static readonly Pen Grid = Freeze(new Pen(Ui.Br("#2E2F36"), 1));
-        static readonly Brush Label = Ui.Muted;
+        static Pen Grid;
+        static Brush Label;
+        static DistributionChart() { Theme.Use(() => { Grid = Freeze(new Pen(Ui.Br("#2E2F36"), 1)); Label = Ui.Muted; }); }
 
         static Pen Freeze(Pen p) { p.Freeze(); return p; }
 

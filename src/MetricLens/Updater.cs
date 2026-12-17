@@ -60,6 +60,9 @@ namespace MetricLens.Viewer
             _timer.Start();
         }
 
+        // The window that made this checker is made again (App.Rebuild): the new window has its own.
+        public void Stop() { _timer.Stop(); }
+
         public static Version Current
         {
             get

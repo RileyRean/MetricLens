@@ -20,6 +20,9 @@ namespace MetricLens.Viewer
         // A recording's notes changed (path of the recording). Raised on the UI thread by Save.
         public static event Action<string> Changed;
 
+        // The window is made again (App.Rebuild): its pages stop listening, so the old ones can go.
+        internal static void DropListeners() { Changed = null; }
+
         static long StampOf(string recordingPath)
         {
             try

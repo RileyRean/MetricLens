@@ -23,7 +23,8 @@ namespace MetricLens.Viewer
         int _at = -1;
         FrameworkElement _lit;
         object _litWas;
-        static readonly Brush Glow = Ui.Br("#663A5FCD");
+        static Brush Glow;
+        static SettingsSearch() { Theme.Use(() => Glow = Ui.Br("#663A5FCD")); }
 
         public SettingsSearch(ScrollViewer scroll, FrameworkElement page)
         {

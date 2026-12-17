@@ -70,6 +70,8 @@ namespace MetricLens.Viewer
             Log.Init(Paths.ViewerLog);
             if (_dataNote != null) Log.Warn(_dataNote);
             if (shots < 0) WarnRuntimeVariables();
+            // Colours and language before the first window is made (Settings, Appearance).
+            ApplyLook(ViewerSettings.Load());
             if (shots >= 0 && shots + 1 < e.Args.Length)
             {
                 // Only into a data folder of its own: the demo writes recordings, the collector state and the sensor list,
@@ -88,6 +90,7 @@ namespace MetricLens.Viewer
                 catch (Exception ex) { Log.Error("Demo data not written: " + ex); Shutdown(3); return; }
                 var sw = new MainWindow { Width = 1440, Height = 900, WindowState = WindowState.Normal, WindowStartupLocation = WindowStartupLocation.Manual, Left = 0, Top = 0 };
                 sw.Show();
+                _main = sw;
                 UiShots.Run(sw, e.Args[shots + 1], demo);
                 return;
             }
@@ -118,7 +121,8 @@ namespace MetricLens.Viewer
             AppDomain.CurrentDomain.UnhandledException += (s, a) => Log.Error("Unhandled: " + a.ExceptionObject);
             // Signing out or shutting down Windows must not be held up by a window that hides to the tray on close.
             SessionEnding += (s, a) => Quitting = true;
-            var w = new MainWindow();
+            var w = _main = new MainWindow();
+            Theme.WatchWindows(() => _main != null ? _main.Workspace.S.Theme : "", () => Restyle(_main != null ? _main.CurrentPage : "Home"));
             var files = e.Args.Where(a => !a.StartsWith("-")).Take(4).ToList();
             // Started with Windows and "Start in the tray": only the tray icon, unless the setup has something to ask
             // (it needs the window as its owner) or files were given.
@@ -194,7 +198,7 @@ namespace MetricLens.Viewer
                     try
                     {
                         while (_show.WaitOne())
-                            w.Dispatcher.BeginInvoke(new Action(w.ShowFromTray));
+                            w.Dispatcher.BeginInvoke(new Action(() => { if (_main != null) _main.ShowFromTray(); }));
                     }
                     catch (ObjectDisposedException) { }
                 }) { IsBackground = true, Name = "Show signal" };
@@ -214,6 +218,75 @@ namespace MetricLens.Viewer
                 return true;
             }
             catch (Exception ex) { Log.Warn("Could not signal the running MetricLens: " + ex.Message); return false; }
+        }
+
+        // The main window (a new one after Rebuild).
+        static MainWindow _main;
+        public static MainWindow Shell { get { return _main; } }
+
+        // True while Rebuild closes the old main window (it must close, not hide to the tray, and MetricLens keeps running).
+        public static bool Rebuilding { get; private set; }
+
+        // The theme and language of these settings. True when either changed.
+        static bool ApplyLook(ViewerSettings s)
+        {
+            bool lang = Languages.Apply(s.Language);
+            bool theme = Theme.Apply(Theme.Resolve(s.Theme));
+            return lang || theme;
+        }
+
+        // After a change in Settings, Appearance (or of Windows' app mode with "Follow Windows"): the new colours and
+        // texts at once. Everything is made in code with its colours and texts, so the main window is made again: the
+        // open runs are opened again (the last comparison, with their alignment), the live run follows again, and the page
+        // shown stays. Waits while recordings are being moved (closing would cut that short).
+        public static void Restyle(string page)
+        {
+            var old = _main;
+            if (old == null || Rebuilding) return;
+            if (old.Workspace.Busy != null) { old.Workspace.Say(Loc.F("The new look is used once MetricLens has finished {0}.", old.Workspace.Busy)); return; }
+            if (!ApplyLook(old.Workspace.S)) return;
+            Rebuild(page);
+        }
+
+        static void Rebuild(string page)
+        {
+            var old = _main;
+            bool reopen = old.Workspace.Runs.Any(r => !r.Live), live = old.Workspace.Runs.Any(r => r.Live);
+            bool visible = old.IsVisible;
+            var state = old.WindowState == WindowState.Minimized ? WindowState.Normal : old.WindowState;
+            double left = old.Left, top = old.Top;
+            var mode = Current.ShutdownMode;
+            Current.ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            Rebuilding = true;
+            try
+            {
+                var sw = Stopwatch.StartNew();
+                old.Retire();
+                old.Close();
+                // Pages of the old window listen to these; they must not keep it (and its runs) in memory.
+                RunMetaCache.DropListeners();
+                var w = _main = new MainWindow();
+                w.WindowStartupLocation = WindowStartupLocation.Manual;
+                if (state == WindowState.Normal && !double.IsNaN(left)) { w.Left = left; w.Top = top; }
+                w.WindowState = state;
+                Current.MainWindow = w;
+                if (_tray != null)
+                {
+                    _tray.Dispose();
+                    try { _tray = new Tray(w); }
+                    catch (Exception ex) { _tray = null; Log.Warn("Tray icon not shown again: " + ex.Message); visible = true; }
+                }
+                if (visible) w.Show();
+                if (reopen) w.Workspace.Say(LastCompare.Reopen(w.Workspace));
+                if (live) w.Workspace.OpenLive();
+                w.ShowPage(string.IsNullOrEmpty(page) ? "Home" : page);
+                Log.Info("Timing: window made again for the new look in " + sw.ElapsedMilliseconds + " ms (" + (Theme.IsLight ? "light" : "dark") + ", " + Loc.Code + ")");
+            }
+            finally
+            {
+                Rebuilding = false;
+                Current.ShutdownMode = mode;
+            }
         }
 
         protected override void OnExit(ExitEventArgs e)

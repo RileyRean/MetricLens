@@ -244,6 +244,29 @@ namespace MetricLens.Viewer
                 Shot(setup, outDir, "6-setup");
                 setup.Close();
 
+                // The light theme (Settings, Appearance): the window is made again in the light colours with the same runs,
+                // then made again in the dark ones for the rest.
+                w.Workspace.S.Theme = Theme.Light;
+                w.Workspace.S.Save();
+                App.Restyle("Home");
+                w = App.Shell;
+                await Task.Delay(2500);
+                Shot(w, outDir, "10-light-home");
+                w.ShowPage("Compare");
+                await Task.Delay(2000);
+                Shot(w, outDir, "10b-light-compare");
+                w.ShowPage("Recordings");
+                await Task.Delay(1500);
+                Shot(w, outDir, "10c-light-recordings");
+                w.ShowPage("Appearance");
+                await Task.Delay(1200);
+                Shot(w, outDir, "10d-light-settings-appearance");
+                w.Workspace.S.Theme = Theme.Dark;
+                w.Workspace.S.Save();
+                App.Restyle("Home");
+                w = App.Shell;
+                await Task.Delay(1500);
+
                 // Home before anything was recorded: no collector, no captures, no sensor list.
                 Json.Write(Paths.State, new CollectorState { Running = false, Updated = DateTime.Now.AddDays(-2) });
                 File.Delete(Paths.Catalog);

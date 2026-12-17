@@ -330,6 +330,7 @@ namespace MetricLens.Viewer
                 startState.Text = why ?? (want ? "MetricLens starts when you sign in" + (vs.StartInTray ? ", in the tray." : ".") : "MetricLens no longer starts with Windows.");
             };
             AddSection("Overlay", ToolSettings.OverlayCard(vs));
+            AddSection("Appearance", AppearanceSection.Build(owner));
             AddSection("Startup", Ui.Card(Ui.Stack(
                 Ui.Title("Startup and tray"),
                 Ui.Note("The collector records from every start of Windows on its own; these choices are only about this window. MetricLens starts as administrator, so Windows starts it through a task in Task Scheduler (no UAC prompt), and only from a folder that only administrators can change, such as " + ServiceControl.SafePlace + ". The tray icon is there while MetricLens runs: click it to open the window, right-click it to pause or resume recording or to quit."),

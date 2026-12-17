@@ -27,16 +27,16 @@ namespace MetricLens.Viewer
     // out of view is drawn when it comes into view again.
     public sealed class Chart : FrameworkElement
     {
-        static readonly Brush Grid = Ui.Br("#34353C");
-        static readonly Pen GridPen = Frozen(new Pen(Grid, 1));
-        static readonly Pen CursorPen = Frozen(new Pen(Ui.Br("#9C9C9C"), 1));
-        static readonly Pen PinPen = Frozen(new Pen(Ui.Br("#E6E6E6"), 1.5));
-        static readonly Pen MarkerPen = Frozen(new Pen(Ui.Br("#7A7A7A"), 1) { DashStyle = new DashStyle(new double[] { 3, 3 }, 0) });
+        static Brush Grid;
+        static Pen GridPen;
+        static Pen CursorPen;
+        static Pen PinPen;
+        static Pen MarkerPen;
         // Hardware errors (WHEA) and alerts stand out from start, end and notes: solid lines in the status colours.
-        static readonly Pen WheaPen = Frozen(new Pen(Ui.Bad, 1.5));
-        static readonly Pen AlertPen = Frozen(new Pen(Ui.Warn, 1.5) { DashStyle = new DashStyle(new double[] { 6, 3 }, 0) });
-        static readonly Pen RingPen = Frozen(new Pen(Ui.Surface, 2));
-        static readonly Brush SelBrush = Ui.Br("#303A5FCD");
+        static Pen WheaPen;
+        static Pen AlertPen;
+        static Pen RingPen;
+        static Brush SelBrush;
         static readonly Typeface Face = new Typeface("Segoe UI");
         const double Left = 56, Right = 12, Top = 8, Bottom = 20;
         static readonly double[] TimeSteps = { 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400 };
@@ -149,6 +149,27 @@ namespace MetricLens.Viewer
         }
 
         static Pen Frozen(Pen p) { p.Freeze(); return p; }
+        // Theme colours: set now and again when the theme changes (Theme.Use).
+        static Chart()
+        {
+            Theme.Use(() =>
+            {
+                Grid = Ui.Br("#34353C");
+                GridPen = Frozen(new Pen(Grid, 1));
+                CursorPen = Frozen(new Pen(Ui.Br("#9C9C9C"), 1));
+                PinPen = Frozen(new Pen(Ui.Br("#E6E6E6"), 1.5));
+                MarkerPen = Frozen(new Pen(Ui.Br("#7A7A7A"), 1) { DashStyle = new DashStyle(new double[] { 3, 3 }, 0) });
+                WheaPen = Frozen(new Pen(Ui.Bad, 1.5));
+                AlertPen = Frozen(new Pen(Ui.Warn, 1.5) { DashStyle = new DashStyle(new double[] { 6, 3 }, 0) });
+                RingPen = Frozen(new Pen(Ui.Surface, 2));
+                SelBrush = Ui.Br("#303A5FCD");
+                TipBack = Ui.Br("#F02B2B2F");
+                TipEdge = Frozen(new Pen(Ui.Br("#4A4B55"), 1));
+                ThermalBand = Ui.Br("#26FF6E6E");
+                OtherBand = Ui.Br("#22FFB74D");
+            });
+        }
+
 
         FormattedText Text(string s, Brush b, double size = 11)
         {
@@ -336,8 +357,8 @@ namespace MetricLens.Viewer
             if (data) DrawTooltip(dc, h);
         }
 
-        static readonly Brush TipBack = Ui.Br("#F02B2B2F");
-        static readonly Pen TipEdge = Frozen(new Pen(Ui.Br("#4A4B55"), 1));
+        static Brush TipBack;
+        static Pen TipEdge;
 
         // Next to the cursor in the chart under the pointer: this chart's sensors, a column per run with its value at the
         // cursor, and a column per run B-D with its difference to A. As many lines as fit; the rest are in the table.
@@ -536,7 +557,7 @@ namespace MetricLens.Viewer
 
         // Where a run was at a thermal (red) or power, current or other limit (amber): translucent bands behind the lines,
         // from the run's RunAnalysis (worked out once per run). The rectangles are made when the lines are (same key) and kept.
-        static readonly Brush ThermalBand = Ui.Br("#26FF6E6E"), OtherBand = Ui.Br("#22FFB74D");
+        static Brush ThermalBand, OtherBand;
         readonly List<Tuple<Brush, Geometry>> _bands = new List<Tuple<Brush, Geometry>>();
         bool _bandsValid;
 

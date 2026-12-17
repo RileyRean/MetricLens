@@ -74,9 +74,15 @@ namespace MetricLens.Viewer
         public List<MetricLens.Data.CustomSensorDef> CustomSensors { get; set; } = new List<MetricLens.Data.CustomSensorDef>();
         // Replay speed on Compare (1, 5, 20 or 60 times real time).
         public int ReplaySpeed { get; set; } = 5;
+        // Appearance (Settings, Appearance): "dark", "light" or "system" (Windows' app mode), and the language: "" for
+        // Windows' display language (when MetricLens has it), "en", or a language file's code (Languages).
+        public string Theme { get; set; } = "dark";
+        public string Language { get; set; } = "";
 
         public static ViewerSettings Load()
         {
+            // Picture mode: what it changed stays in memory (a window made again for a new look sees it).
+            if (ReadOnly && _inMemory != null) return _inMemory;
             var s = Json.Read<ViewerSettings>(Paths.ViewerSettings) ?? Legacy() ?? new ViewerSettings();
             if (s.Selected == null) s.Selected = new List<string>();
             if (s.Collapsed == null) s.Collapsed = new List<string>();
@@ -113,10 +119,11 @@ namespace MetricLens.Viewer
 
         // Set by the picture mode (UiShots): nothing it changes is saved over the user's own settings.
         public static bool ReadOnly;
+        static ViewerSettings _inMemory;
 
         public void Save()
         {
-            if (ReadOnly) return;
+            if (ReadOnly) { _inMemory = this; return; }
             try { Json.Write(Paths.ViewerSettings, this); }
             catch (Exception ex) { Log.Warn("Viewer settings not saved: " + ex.Message); }
         }

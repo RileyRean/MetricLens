@@ -52,7 +52,7 @@ namespace MetricLens.Viewer
         {
             new[] { "Analyze", "Home", "Compare", "Recordings", "History", "Sensors", "Stress test" },
             new[] { "Collector", "Collector", "Measuring", "Recorded sensors", "Benchmarks", "Alerts", "Storage" },
-            new[] { "App", "Analysis", "Custom sensors", "Overlay", "Startup", "Updates" }
+            new[] { "App", "Analysis", "Custom sensors", "Overlay", "Appearance", "Startup", "Updates" }
         };
 
         public MainWindow()
@@ -264,7 +264,7 @@ namespace MetricLens.Viewer
             };
             Closing += (s, a) =>
             {
-                if (!App.Quitting && Workspace.S.CloseToTray && App.HasTray)
+                if (!App.Quitting && !App.Rebuilding && Workspace.S.CloseToTray && App.HasTray)
                 {
                     a.Cancel = true;
                     HideToTray();
@@ -294,6 +294,17 @@ namespace MetricLens.Viewer
         }
 
         WindowState _restoreState = WindowState.Normal;
+
+        // The page shown (a menu item's name).
+        internal string CurrentPage { get { return _page; } }
+
+        // Before App.Rebuild closes this window for a new look: its timers stop (the new window has its own).
+        internal void Retire()
+        {
+            _timer.Stop();
+            Updater.Stop();
+            if (Extras != null && Extras.Replay.Playing) Extras.Replay.Stop();
+        }
 
         // Compare's combine, replay and report tools.
         internal CompareExtras Extras { get; private set; }
