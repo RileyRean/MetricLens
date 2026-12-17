@@ -11,17 +11,8 @@ namespace MetricLens.Viewer
     // a higher temperature is bad, a higher clock is good).
     public static class Fmt
     {
-        public static int Decimals(string type)
-        {
-            switch (type)
-            {
-                case "Temperature": case "Power": case "Data": return 1;
-                case "Voltage": return 3;
-                case "Current": return 2;
-                case "Clock": case "Load": case "Control": case "Level": case "Fan": case "Frequency": case "Humidity": return 0;
-                default: return -1;
-            }
-        }
+        // The same decimals as Core's ResultFormat, so copied and exported tables read like the screen.
+        public static int Decimals(string type) { return MetricLens.Data.ResultFormat.Decimals(type); }
 
         public static string Value(double v, string type)
         {
