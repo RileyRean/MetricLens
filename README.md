@@ -11,7 +11,8 @@ It is written in C# with WPF on .NET 10. The graphs, the recording format and th
 ## The window
 MetricLens looks like RogControl: a dark dotted background, its own title bar, and a menu on the left.
 - **Analyze**: **Home** (what the PC does now and how the last benchmark went), **Compare** (each run's result on top, then the graphs and the values table), **Recordings** (every benchmark run as a result card, and the everyday sessions) and **Sensors** (what the graphs show).
-- **Collector**: Collector (service and PawnIO), Measuring, Recorded sensors, Benchmarks, Storage. **App**: Updates. These are sections of one settings page; the menu jumps to a section and marks the one you are looking at, as in RogControl.
+- **Collector**: Collector (service and PawnIO), Measuring, Recorded sensors, Benchmarks, Storage. **App**: Startup, Updates. These are sections of one settings page; the menu jumps to a section and marks the one you are looking at, as in RogControl.
+- **Startup** (under App): start MetricLens when you sign in to Windows, start it in the tray, minimize or close it to the tray. While MetricLens runs, its tray icon opens the window (click), and its menu (right-click) pauses or resumes recording and quits MetricLens. Recording does not need the window or the tray icon: the collector service records on its own from every start of Windows. Start with Windows works only when MetricLens is in a folder only administrators can change, such as `C:\Program Files\MetricLens`.
 - The pill in the title bar shows what the collector is doing (green: recording, orange: capturing or needs attention); click it for the collector settings.
 
 ## What it does
@@ -97,7 +98,8 @@ The download is staged in `%ProgramData%\MetricLens Update`, which only administ
 | `%ProgramData%\MetricLens\settings.json` | What the collector records and where (written by the settings pages). |
 | `%ProgramData%\MetricLens\sensors.json` | Every sensor the collector found, with its last value. |
 | `%ProgramData%\MetricLens\state.json`, `collector.log` | Collector status and log. |
-| `%APPDATA%\MetricLens\viewer.json` | The viewer's choices (shown sensors, colours, layout). |
+| `%ProgramData%\MetricLens\users\<account id>\viewer.json`, `viewer.log` | The viewer's choices (shown sensors, colours, layout, startup and tray) and its log. Before 0.2 these were in `%APPDATA%\MetricLens`; the choices are taken over once. |
+| Task Scheduler, `MetricLens viewer <account id>` | Only with **Start with Windows**: starts MetricLens at your sign-in. |
 
 Recordings go to the folder chosen in the setup (`%ProgramData%\MetricLens` unless you pick another), in `sessions`, `captures` and `kept`. Sessions are deleted after 30 days (or earlier when they take more than 4 GB together), captures after 90 days (or earlier when they take more than 2 GB together; captures you keep until you delete them never are), and kept recordings never. All of this can be changed under **Storage** in the menu, which can also move the existing recordings to a new folder.
 

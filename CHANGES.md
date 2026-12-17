@@ -19,6 +19,29 @@ What changed in each version, newest first. The text of a version can be copied 
 - Home no longer builds its live tiles anew every 2 seconds (only the numbers change), and the title bar and Home read the collector's state on a background thread, so a slow disk or a virus scan cannot stall the window.
 - viewer.log notes how long the window, each page's first visit and opening a recording take ("Timing:" lines).
 
+### Tray and startup
+- **Start with Windows** (Settings, App, **Startup**): MetricLens starts when you sign in. It needs administrator rights, so Windows starts it through a task in Task Scheduler, as RogControl does, without a UAC prompt. This only works from a folder that only administrators can change (such as `C:\Program Files\MetricLens`); the task is removed when that is no longer so.
+- **Start in the tray**: started with Windows, only the tray icon shows (the window comes up anyway when the setup has something to ask).
+- **Minimize to the tray** and **Close to the tray** (both off by default).
+- A **tray icon** while MetricLens runs: click it to open the window; right-click for **Pause recording** / **Resume recording** (stops or starts the collector service, its files are closed properly) and **Quit**. Starting MetricLens again brings back a window hidden in the tray.
+- Quit waits for a move of recordings to finish, like closing the window does.
+- The viewer's own settings and log moved from `%APPDATA%\MetricLens` to `%ProgramData%\MetricLens\users\<your account id>` (only administrators can change it, only you can read it). Your choices are taken over once.
+
+### Security
+- The startup task is registered directly with Task Scheduler (no file in between), can only be started by your sign-in (not by hand or by other programs), and only SYSTEM and administrators may change it. .NET startup hooks are switched off in both programs, and a per-user `METRICLENS_DATA` is ignored by the viewer (only a machine-wide one counts).
+- The viewer checks the data folder before it writes there, and makes it safe as the service does when someone else made it first.
+- The PawnIO install only runs `winget.exe` from your user folder when it is App Installer's own app link pointing into `Program Files\WindowsApps`; any other `winget.exe` there is refused (install with `winget install namazso.PawnIO` instead).
+- Folders, the collector log, recordings and the release page open through Windows Explorer instead of the file's handler, so the elevated viewer never starts a program set up in your user registry; files are shown selected in their folder. Release page links must point to github.com.
+- Recordings with absurd lines (over 4 MB), more than 4096 columns or impossible times can no longer make the viewer use huge amounts of memory or fail; such lines are skipped.
+- The collector allows one copy of itself through a lock file in the admin-only data folder instead of a name any user could take (which would have stopped **Resume recording** from working).
+- The updater starts `cmd.exe` and every tool by its full path in `System32`, without AutoRun or a user-set ComSpec, and refuses program folders with `%`, `^`, `!` or `"` in their name.
+- Starting, stopping or installing the service no longer hangs when `sc.exe` does not answer within 15 seconds.
+
+### Fixes
+- Charts no longer break on an empty or impossible time window.
+- Home no longer drops a refresh asked for while one runs.
+- A live run is not read while the window is hidden in the tray; it catches up when the window comes back.
+
 ## 0.1.0
 
 ### Looks like RogControl
