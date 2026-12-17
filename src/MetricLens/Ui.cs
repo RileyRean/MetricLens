@@ -80,6 +80,14 @@ namespace MetricLens.Viewer
             };
         }
 
+        // The large number of a StatTile, to change it in place (live tiles), or null for anything else.
+        public static System.Windows.Documents.Run StatTileValue(Border tile)
+        {
+            var stack = tile != null ? tile.Child as StackPanel : null;
+            var num = stack != null && stack.Children.Count > 1 ? stack.Children[1] as TextBlock : null;
+            return num != null ? num.Inlines.FirstInline as System.Windows.Documents.Run : null;
+        }
+
         // Tiles in rows of equal columns.
         public static System.Windows.Controls.Primitives.UniformGrid Tiles(int columns, params UIElement[] tiles)
         {

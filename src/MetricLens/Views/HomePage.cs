@@ -44,8 +44,11 @@ namespace MetricLens.Viewer
         // The collector's session file, read as it grows (only new lines at each tick).
         RecordingReader _reader;
         string _readerPath = "";
-        bool _reading;
+        bool _reading, _ticking;
         List<Headline> _live;
+        // The live tiles shown now, kept while the same sensors are shown: each tick only changes their numbers.
+        string _tilesKey;
+        readonly List<Tuple<Headline, System.Windows.Documents.Run>> _tileValues = new List<Tuple<Headline, System.Windows.Documents.Run>>();
         int _livePicked;
         string _capturing;
         int _resultsGen, _pcGen;
@@ -104,7 +107,16 @@ namespace MetricLens.Viewer
 
         async void Tick()
         {
-            var st = CollectorState.Load();
+            // One tick at a time: state.json and the session file are read on workers.
+            if (_ticking) return;
+            _ticking = true;
+            try { await TickCore(); }
+            finally { _ticking = false; }
+        }
+
+        async Task TickCore()
+        {
+            var st = await Task.Run(() => CollectorState.Load());
             bool alive = st != null && st.IsAlive();
             ShowState(st, alive);
             // A capture that just ended is the new latest benchmark.
@@ -160,29 +172,68 @@ namespace MetricLens.Viewer
 
         void ShowLive(bool alive, CollectorState st)
         {
-            if (!alive) { _liveHost.Child = _setup; return; }
+            if (!alive) { ShowLiveChild(_setup); return; }
             var rec = _reader != null ? _reader.Rec : null;
             if (rec == null || rec.Count == 0)
             {
-                _liveHost.Child = Ui.Note(string.IsNullOrEmpty(st.SessionPath) ? "The collector has not opened its session file yet." : "Waiting for the first samples…");
+                ShowLiveChild(Ui.Note(string.IsNullOrEmpty(st.SessionPath) ? "The collector has not opened its session file yet." : "Waiting for the first samples…"));
                 return;
             }
             // The series are picked again every minute: the busiest GPU can change when a game starts.
             if (_live == null || ++_livePicked >= 30) { _live = RunSummary.Series(rec, true); _livePicked = 0; }
+            var shown = new List<Headline>();
+            var key = new System.Text.StringBuilder();
+            foreach (var keys in LiveRows)
+            {
+                foreach (var k in keys)
+                {
+                    var h = _live.FirstOrDefault(x => x.Key == k);
+                    if (h == null) continue;
+                    var s = rec.Get(h.SeriesId);
+                    shown.Add(h);
+                    key.Append(h.Key).Append('|').Append(h.SeriesId).Append('|').Append(h.Short).Append('|').Append(h.Unit).Append('|').Append(s != null ? s.Info.Name : "").Append('\n');
+                }
+                key.Append("--\n");
+            }
+            // The same tiles as at the last tick: only their numbers change (no new tiles and no new layout of the page).
+            if (_tilesKey == key.ToString() && _liveHost.Child != null)
+            {
+                foreach (var v in _tileValues)
+                {
+                    var h = v.Item1;
+                    string text = Fmt.Value(RunSummary.Last(rec, h.SeriesId), h.Type);
+                    if (v.Item2.Text != text) v.Item2.Text = text;
+                }
+                return;
+            }
+            _tileValues.Clear();
             var rows = new List<List<UIElement>>();
             foreach (var keys in LiveRows)
             {
                 var row = new List<UIElement>();
-                foreach (var key in keys)
+                foreach (var k in keys)
                 {
-                    var h = _live.FirstOrDefault(x => x.Key == key);
+                    var h = shown.FirstOrDefault(x => x.Key == k);
                     if (h == null) continue;
                     var s = rec.Get(h.SeriesId);
-                    row.Add(Ui.StatTile(h.Short, Fmt.Value(RunSummary.Last(rec, h.SeriesId), h.Type), h.Unit, s != null ? s.Info.Name : null));
+                    var tile = Ui.StatTile(h.Short, Fmt.Value(RunSummary.Last(rec, h.SeriesId), h.Type), h.Unit, s != null ? s.Info.Name : null);
+                    var value = Ui.StatTileValue(tile);
+                    if (value != null) _tileValues.Add(Tuple.Create(h, value));
+                    row.Add(tile);
                 }
                 if (row.Count > 0) rows.Add(row);
             }
             _liveHost.Child = rows.Count > 0 ? TileRows(rows) : Ui.Note("The session has no CPU or GPU temperature, power or load sensors. Choose them in Recorded sensors.");
+            // Tiles that cannot all be updated in place are built again at the next tick.
+            _tilesKey = rows.Count > 0 && _tileValues.Count == shown.Count ? key.ToString() : null;
+        }
+
+        // Anything but the live tiles: they are built again when they come back.
+        void ShowLiveChild(UIElement child)
+        {
+            _tilesKey = null;
+            _tileValues.Clear();
+            _liveHost.Child = child;
         }
 
         void RunSetup()
