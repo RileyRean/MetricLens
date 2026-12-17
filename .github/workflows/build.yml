@@ -47,7 +47,7 @@ jobs:
           $p = Start-Process $exe.FullName -ArgumentList '--ui-shots', $out -PassThru
           if (-not $p.WaitForExit(120000)) { $p.Kill(); Write-Output 'UI pictures: timed out' }
           if (Test-Path "$out/error.txt") { Get-Content "$out/error.txt" }
-          # How long the window and each page's first visit took (MainWindow logs "Timing:" lines into viewer.log).
+          # How long the window, each page's first visit and opening the demo runs took (the viewer logs "Timing:" lines into viewer.log).
           $log = Join-Path $env:APPDATA 'MetricLens\viewer.log'
           if (Test-Path $log) { Get-Content $log | Select-String -SimpleMatch 'Timing:' | ForEach-Object { Write-Output "VIEWER $($_.Line)" } }
           foreach ($f in Get-ChildItem $out -Filter *.png | Sort-Object Name) {

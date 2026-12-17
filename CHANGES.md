@@ -13,6 +13,12 @@ What changed in each version, newest first. The text of a version can be copied 
 - The drive choice in the setup is dark and readable.
 - The live values on Home read only the end of the current session file, however long Windows has been running.
 
+### Speed
+- **Opening recordings is about twice as fast** and needs far less memory while reading: a day of 150 sensors at one sample a second (81 MB) loads in about 0.5 s instead of 1.1 s, with 66 MB instead of 485 MB allocated on the way (measured by a test). The Recordings cards and Compare benefit, as both read whole files.
+- **Zooming, moving and live graphs** do less work per step: each graph works out the positions of a run's samples once for all its lines (about 40% less work for the lines of a day of samples), and side by side the lanes of a graph share one y scale instead of each scanning every run again.
+- Home no longer builds its live tiles anew every 2 seconds (only the numbers change), and the title bar and Home read the collector's state on a background thread, so a slow disk or a virus scan cannot stall the window.
+- viewer.log notes how long the window, each page's first visit and opening a recording take ("Timing:" lines).
+
 ## 0.1.0
 
 ### Looks like RogControl
