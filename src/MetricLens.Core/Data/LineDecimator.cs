@@ -38,16 +38,21 @@ namespace MetricLens.Data
         {
             _i0 = i0;
             _count = Math.Max(0, Math.Min(i1, rec.Count - 1) - i0 + 1);
+            double span = xMax - xMin;
+            // An empty or broken window (no width, no time span, or not a number): no points, never an x of ±infinity.
+            if (!(span > 0) || double.IsInfinity(span) || !double.IsFinite(left) || !(plotWidth >= 0) || double.IsInfinity(plotWidth) || i0 < 0)
+                _count = 0;
             _dense = i1 - i0 > plotWidth * 2;
             _t = rec.T;
             if (_x.Length < _count) { _x = new double[Math.Max(_count, _x.Length * 2)]; _gap = new bool[_x.Length]; }
             var T = CollectionsMarshal.AsSpan(rec.T);
-            double span = xMax - xMin;
             for (int k = 0; k < _count; k++)
             {
                 int i = i0 + k;
                 double t = T[i];
-                _x[k] = left + (t - anchor + offset - xMin) / span * plotWidth;
+                double x = left + (t - anchor + offset - xMin) / span * plotWidth;
+                // A sample whose x does not fit (a tiny span, a huge offset) is left out like a gap: NaN, never cast to int.
+                _x[k] = double.IsFinite(x) ? x : double.NaN;
                 _gap[k] = k > 0 && t - T[i - 1] > gap;
             }
         }
@@ -68,7 +73,7 @@ namespace MetricLens.Data
                 for (int k = 0; k < n; k++)
                 {
                     float v = V[k];
-                    if (float.IsNaN(v)) { open = false; prevOk = false; continue; }
+                    if (float.IsNaN(v) || double.IsNaN(x[k])) { open = false; prevOk = false; continue; }
                     if (prevOk && gapBefore[k]) open = false;
                     prevOk = true;
                     points.Add(new LinePoint { X = x[k], V = v, Begin = !open });
@@ -84,7 +89,7 @@ namespace MetricLens.Data
             for (int k = 0; k < n; k++)
             {
                 double v = V[k];
-                bool nan = double.IsNaN(v);
+                bool nan = double.IsNaN(v) || double.IsNaN(x[k]);
                 if (nan || (prevOk && gapBefore[k]))
                 {
                     Flush(points, x, T, lastCol, cMin, cMax, kMin, kMax, ref open);
