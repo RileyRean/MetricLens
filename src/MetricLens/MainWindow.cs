@@ -50,7 +50,7 @@ namespace MetricLens.Viewer
         {
             new[] { "Analyze", "Home", "Compare", "Recordings", "Sensors" },
             new[] { "Collector", "Collector", "Measuring", "Recorded sensors", "Benchmarks", "Storage" },
-            new[] { "App", "Startup", "Updates" }
+            new[] { "App", "Custom sensors", "Startup", "Updates" }
         };
 
         public MainWindow()
@@ -94,20 +94,27 @@ namespace MetricLens.Viewer
             marker.Click += (s, a) => AddMarker();
             _capture.Click += (s, a) => ToggleCapture();
             image.Click += (s, a) => SaveImage();
-            var tools = new StackPanel { Orientation = Orientation.Horizontal };
+            var extras = Extras = new CompareExtras(this);
+            var tools = new WrapPanel { Orientation = Orientation.Horizontal };
             tools.Children.Add(open);
             tools.Children.Add(live);
+            tools.Children.Add(extras.Combine);
             tools.Children.Add(Ui.Divider());
             tools.Children.Add(Ui.Segmented("layout", stacked, overlay));
             tools.Children.Add(new Border { Width = 8 });
             tools.Children.Add(fit);
             tools.Children.Add(zoomOut);
+            tools.Children.Add(extras.Play);
+            tools.Children.Add(extras.Speed);
             tools.Children.Add(Ui.Divider());
             tools.Children.Add(marker);
             tools.Children.Add(_capture);
             var toolbar = new DockPanel { Margin = new Thickness(12, 6, 12, 6) };
-            DockPanel.SetDock(image, Dock.Right);
-            toolbar.Children.Add(image);
+            var export = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Top };
+            export.Children.Add(extras.Report);
+            export.Children.Add(image);
+            DockPanel.SetDock(export, Dock.Right);
+            toolbar.Children.Add(export);
             toolbar.Children.Add(tools);
             var toolbarBox = new Border { Child = toolbar, Background = Ui.Br("#B3141416"), BorderBrush = Ui.Br("#2E2F36"), BorderThickness = new Thickness(0, 0, 0, 1) };
 
@@ -256,6 +263,9 @@ namespace MetricLens.Viewer
         }
 
         WindowState _restoreState = WindowState.Normal;
+
+        // Compare's combine, replay and report tools.
+        internal CompareExtras Extras { get; private set; }
 
         void HideToTray()
         {

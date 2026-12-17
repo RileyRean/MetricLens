@@ -604,7 +604,11 @@ namespace MetricLens.Viewer
             m.Items.Clear();
             Action<string, Action> add = (text, act) => { var mi = new MenuItem { Header = text }; mi.Click += (s, a) => act(); m.Items.Add(mi); };
             add("Open", () => OpenOne(it));
-            if (_selected.Count >= 2 && _selected.Contains(it.Path)) add("Compare the " + _selected.Count + " selected", AddSelected);
+            if (_selected.Count >= 2 && _selected.Contains(it.Path))
+            {
+                add("Compare the " + _selected.Count + " selected", AddSelected);
+                add("Combine runs…  (average the " + _selected.Count + " selected)", CombineSelected);
+            }
             // The run of the same benchmark just before this one; if this is the oldest, the newest other one.
             var previous = Library.Previous(it, _items);
             var other = previous.Count > 0 ? previous[0] : Library.Others(it, _items).FirstOrDefault();
@@ -659,6 +663,16 @@ namespace MetricLens.Viewer
             _selected.Clear();
             UpdateSelection();
             _toCompare();
+        }
+
+        // Averages the chosen runs into one (Combine runs window); files the collector is still writing are left out.
+        void CombineSelected()
+        {
+            var st = CollectorState.Load();
+            var paths = _items.Where(i => _selected.Contains(i.Path) && !Workspace.BeingWritten(st, i.Path)).Select(i => i.Path).ToList();
+            if (paths.Count < 2) { _ws.Say("Choose two or more finished runs to combine."); return; }
+            var main = Window.GetWindow(this) as MainWindow;
+            if (main != null) CombineWindow.ShowFor(main, null, paths);
         }
 
         void KeepItem(LibraryItem it)

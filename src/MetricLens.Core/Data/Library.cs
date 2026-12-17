@@ -279,6 +279,8 @@ namespace MetricLens.Data
             try
             {
                 if (string.IsNullOrWhiteSpace(baseDir)) { error = "No recordings folder given."; return null; }
+                // A chosen folder that is not there is made (locked) by the collector or the settings, never here.
+                if (!Directory.Exists(baseDir)) { error = "The recordings folder " + baseDir + " does not exist yet."; return null; }
                 if (Paths.HasLinkInChain(baseDir)) { error = "The recordings folder or a folder above it is a link."; return null; }
                 string dir = Paths.KeptIn(baseDir);
                 Directory.CreateDirectory(dir);

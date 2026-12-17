@@ -77,8 +77,9 @@ namespace MetricLens.Data
         public const string FpsId = "/derived/frames/fps";
         public const double DefaultThreshold = 0.05;
         public const int MaxRuns = 50;
-        // At most this many grid points (about a day at one per second); a larger range gets a larger step.
-        public const int MaxPoints = 200000;
+        // At most this many grid points (about 14 hours at one per second); a longer range gets a larger step, so three
+        // recordings (average, min, max) of 150 sensors stay under about 90 MB.
+        public const int MaxPoints = 50000;
         static readonly string[] OutlierKeys = { "cpu.temp", "cpu.power", "cpu.clock", "gpu.temp", "gpu.power", "gpu.clock" };
 
         public static AggregateResult Build(IList<AggregateInput> inputs, double threshold = DefaultThreshold)

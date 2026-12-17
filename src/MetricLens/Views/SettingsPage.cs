@@ -267,6 +267,9 @@ namespace MetricLens.Viewer
                     Ui.Note("Recordings you keep (Recordings page, right-click, Keep) are never deleted, so you can compare against them months later."))));
             CheckFolder();
 
+            // ---------- custom sensors (the viewer's own choice, saved at once) ----------
+            AddSection("Custom sensors", CustomSensorsSection.Build(owner, _cat));
+
             // ---------- startup and tray (the viewer's own choices, saved at once like the update choice) ----------
             var vs = owner.Workspace.S;
             var startWin = Ui.Check("Start MetricLens when I sign in to Windows");

@@ -95,6 +95,17 @@ namespace MetricLens.Tests
         }
 
         [Fact]
+        public void LongRunsGetALargerStep()
+        {
+            var a = Run(0, 120000, 1, x => 1);
+            var b = Run(0, 120000, 1, x => 3);
+            var res = Aggregate.Build(new[] { In(a), In(b) });
+            Assert.True(res.Average.Count <= Aggregate.MaxPoints + 1);
+            Assert.Equal(120000.0 / Aggregate.MaxPoints, res.Step, 6);
+            Assert.Equal(2, res.Average.Get(Temp).Values[1000], 3);
+        }
+
+        [Fact]
         public void OutliersByMetricAndScore()
         {
             var runs = new[]

@@ -25,6 +25,10 @@ namespace MetricLens.Viewer
         // Live runs: the markers shown in the runs bar and the graphs' top bar, and failed reads in a row.
         public int MarkersSeen;
         public int ReadErrors;
+        // Custom sensors computed for this run (Settings, Custom sensors); a live run computes its new samples each second.
+        public CustomSeriesSet Custom;
+        // A run made in memory (an aggregate of runs), with no file until it is saved.
+        public bool Synthetic;
 
         public string Letter { get { return ((char)('A' + Slot)).ToString(); } }
         public double ToView(double recT) { return recT - Anchor + Offset; }
@@ -67,7 +71,7 @@ namespace MetricLens.Viewer
         // Captures line up at their first benchmark start; sessions at their start.
         public void DefaultAnchor()
         {
-            var start = Rec.Kind == "capture" || Rec.Format == "RogControl" ? Rec.Markers.FirstOrDefault(m => m.Kind == MarkerKind.Start) : null;
+            var start = Rec.Kind == "capture" || Rec.Kind == Aggregate.Kind || Rec.Format == "RogControl" ? Rec.Markers.FirstOrDefault(m => m.Kind == MarkerKind.Start) : null;
             SetAnchor(start);
         }
     }
@@ -323,12 +327,18 @@ namespace MetricLens.Viewer
             {
                 var reader = new RecordingReader(path);
                 var read = System.Diagnostics.Stopwatch.StartNew();
-                await Task.Run(() => reader.ReadMore(!live));
+                var defs = S.CustomSensors.ToList();
+                CustomSeriesSet custom = null;
+                await Task.Run(() =>
+                {
+                    reader.ReadMore(!live);
+                    custom = CustomSensors.Apply(reader.Rec, defs);
+                });
                 read.Stop();
                 if (reader.Rec.Count == 0 && !live) throw new InvalidDataException("No samples with a time this program understands.");
                 _opening.Remove(full);
                 var shown = System.Diagnostics.Stopwatch.StartNew();
-                bool added = AddRun(reader, live);
+                bool added = AddRun(reader, live, custom);
                 long built = shown.ElapsedMilliseconds;
                 string what = Path.GetFileName(path) + " (" + reader.Rec.Count + " samples x " + reader.Rec.Series.Count + " series)";
                 // Loaded runs after the layout and drawing of the graphs.
@@ -354,11 +364,23 @@ namespace MetricLens.Viewer
                 + (r.HasEnd && r.EndNote.StartsWith("unexpected", StringComparison.OrdinalIgnoreCase) ? " It ended unexpectedly (crash or power loss)." : "");
         }
 
-        bool AddRun(RecordingReader reader, bool live)
+        bool AddRun(RecordingReader reader, bool live, CustomSeriesSet custom = null)
+        {
+            return AddRun(reader.Rec, live ? reader : null, live, custom, false);
+        }
+
+        // A recording made in memory (an aggregate of runs) as a run of its own. False when four runs are open.
+        public bool AddRecording(Recording rec)
+        {
+            if (rec == null || Room <= 0) return false;
+            return AddRun(rec, null, false, CustomSensors.Apply(rec, S.CustomSensors), true);
+        }
+
+        bool AddRun(Recording rec, RecordingReader reader, bool live, CustomSeriesSet custom, bool synthetic)
         {
             if (Runs.Count >= MaxRuns) return false;
             int slot = Enumerable.Range(0, MaxRuns).First(i => Runs.All(r => r.Slot != i));
-            var run = new Run { Rec = reader.Rec, Reader = live ? reader : null, Live = live, Slot = slot, MarkersSeen = reader.Rec.Markers.Count };
+            var run = new Run { Rec = rec, Reader = reader, Live = live, Slot = slot, MarkersSeen = rec.Markers.Count, Custom = custom, Synthetic = synthetic };
             run.DefaultAnchor();
             Runs.Add(run);
             Runs.Sort((a, b) => a.Slot.CompareTo(b.Slot));
@@ -617,6 +639,40 @@ namespace MetricLens.Viewer
             FireRedraw();
         }
 
+        // Replay (Compare's play button): the pinned cursor moves to t. Only the cursor layer and the values table redraw,
+        // unless the cursor left the window: then the window moves on so the cursor is near its left edge (one full redraw).
+        public void ReplayTo(double t)
+        {
+            Cursor = t;
+            Pinned = true;
+            double span = XMax - XMin;
+            if (t < XMin || t > XMax)
+            {
+                XMin = t - span * 0.05;
+                XMax = XMin + span;
+                double lo, hi;
+                DataRange(out lo, out hi);
+                Follow = XMax >= hi;
+                FireRedraw();
+            }
+            else FireCursor();
+        }
+
+        // The custom sensor definitions changed (Settings): every open run computes them again, and new ones are shown.
+        public void RefreshCustom(IEnumerable<string> show = null)
+        {
+            foreach (var r in Runs)
+            {
+                if (r.Custom != null) r.Custom.Remove();
+                r.Custom = CustomSensors.Apply(r.Rec, S.CustomSensors);
+            }
+            if (show != null) foreach (var id in show) Selected.Add(id);
+            SaveSelection();
+            BuildGroups();
+            HiddenVersion++;
+            FireRebuild();
+        }
+
         // Value of a series of a run at a view time, NaN when there is no sample near it.
         public static double ValueAt(Run r, SeriesInfo s, double viewT, out int index)
         {
@@ -661,6 +717,7 @@ namespace MetricLens.Viewer
                     {
                         if (r.Reader.ReadMore()) changed = true;
                         r.ReadErrors = 0;
+                        if (r.Custom != null) r.Custom.Extend();
                     }
                     catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
                     {
