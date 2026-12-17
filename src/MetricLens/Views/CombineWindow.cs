@@ -85,8 +85,8 @@ namespace MetricLens.Viewer
         async void Load(List<Recording> recordings, List<string> paths)
         {
             int total = recordings.Count + paths.Count;
-            if (total > MaxRuns) { _status.Text = "Up to " + MaxRuns + " runs can be combined; the first " + MaxRuns + " are used."; }
-            _status.Text = "Reading " + Math.Min(total, MaxRuns) + " runs…";
+            string limit = total > MaxRuns ? "Up to " + MaxRuns + " runs can be combined; the first " + MaxRuns + " are used. " : "";
+            _status.Text = limit + "Reading " + Math.Min(total, MaxRuns) + " runs…";
             var defs = _main.Workspace.S.CustomSensors.ToList();
             List<AggregateInput> inputs;
             try
@@ -114,7 +114,8 @@ namespace MetricLens.Viewer
             if (inputs.Count < 2) { _status.Text = "Two or more runs with samples are needed to combine."; return; }
             foreach (var i in inputs) _all.Add(new AggregateRun { Input = i, Summary = RunSummary.Of(i.Rec) });
             var benches = _all.Select(r => r.Summary.Benchmark ?? "").Where(b => b.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-            Remark(benches.Count > 1 ? "These runs are of different benchmarks (" + string.Join(", ", benches) + "): the average may not mean much." : null);
+            string note = (limit + (benches.Count > 1 ? "These runs are of different benchmarks (" + string.Join(", ", benches) + "): the average may not mean much." : "")).Trim();
+            Remark(note.Length > 0 ? note : null);
         }
 
         static AggregateInput Input(Recording r)
