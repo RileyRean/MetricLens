@@ -25,6 +25,12 @@ namespace MetricLens.Collector
         public string RecordingsBase { get; set; } = "";
         public List<string> Benchmarks { get; set; } = new List<string>();
         public string Message { get; set; } = "";
+        // The latest alerts and hardware errors (newest last, at most CollectorNotice.Keep), for the viewer's notifications.
+        public List<CollectorNotice> Alerts { get; set; } = new List<CollectorNotice>();
+        // The event log record of the last WHEA event written, so the next start goes on after it (0: none yet).
+        public long WheaRecordId { get; set; }
+        // The game being captured now ("" when none).
+        public string Game { get; set; } = "";
 
         public static CollectorState Load() { return Json.Read<CollectorState>(Paths.State); }
 
@@ -33,6 +39,16 @@ namespace MetricLens.Collector
         {
             return Running && (DateTime.Now - Updated).TotalSeconds < Math.Max(15, IntervalMs / 1000.0 * 4);
         }
+    }
+
+    // An alert or hardware error the collector wrote ("alert: ..." / "whea: ..." event), listed in state.json.
+    public sealed class CollectorNotice
+    {
+        public const int Keep = 20;
+        public DateTime Time { get; set; }
+        // "alert" or "whea".
+        public string Kind { get; set; } = "";
+        public string Text { get; set; } = "";
     }
 
     // Requests from the viewer: files in %ProgramData%\MetricLens\commands (admin-only, like the rest of the data folder;

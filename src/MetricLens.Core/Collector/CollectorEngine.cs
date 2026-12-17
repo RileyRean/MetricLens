@@ -19,6 +19,8 @@ namespace MetricLens.Collector
             public string Name = "";
             public string Process = "";
             public bool Manual;
+            // "game" for a game capture (GameWatcher), else "".
+            public string Source = "";
             public DateTime? IdleSince;
             public DateTime? RunningSince;
             public double BenchSeconds;
@@ -50,6 +52,23 @@ namespace MetricLens.Collector
         // After the sensors could not be opened again, the settings are looked at again only after this long.
         public double SensorRetrySeconds = 60;
         bool _pawnAtOpen, _catalogAskLogged;
+        // Opens the WHEA event source (the System event log in the service; null: hardware errors are not watched).
+        public Func<IWheaSource> OpenWhea;
+        // Processes with their paths for game detection (null: GameWatcher.Processes, or the names from the constructor's
+        // list without paths when one was given, as in the tests).
+        public Func<IList<ProcInfo>> ProcessList;
+        // RogControl's state file (RogControlState), read when a capture starts.
+        public string RogStatePath = RogControlState.DefaultPath;
+        readonly bool _ownProcesses;
+        IWheaSource _whea;
+        readonly WheaInbox _inbox = new WheaInbox();
+        long _wheaRecord;
+        readonly AlertEvaluator _alerts = new AlertEvaluator();
+        readonly GameWatcher _games = new GameWatcher();
+        readonly List<CollectorNotice> _notices = new List<CollectorNotice>();
+        // GPU load columns for the game heuristic (the busiest one counts).
+        int[] _gpuLoadCols = new int[0];
+        string _alertsKey = "";
 
         CollectorSettings _s;
         DateTime _settingsWrite = DateTime.MinValue;
@@ -85,6 +104,7 @@ namespace MetricLens.Collector
         {
             _open = open;
             _processes = processes ?? BenchmarkWatcher.ProcessNames;
+            _ownProcesses = processes == null;
         }
 
         public int IntervalMs { get { return _s != null ? _s.IntervalMs : 1000; } }
@@ -126,6 +146,7 @@ namespace MetricLens.Collector
             MarkPrevious();
             OpenSensors(null);
             OpenSession("");
+            SyncWhea();
             WriteCatalog();
             WriteState(true);
             _lastScan = _lastCatalog = _lastPawnCheck = _lastState = _lastRotate = _now;
@@ -144,6 +165,8 @@ namespace MetricLens.Collector
         {
             var old = CollectorState.Load();
             if (old == null) return;
+            _wheaRecord = old.WheaRecordId;
+            if (old.Alerts != null) _notices.AddRange(old.Alerts.Where(n => n != null).Take(CollectorNotice.Keep));
             const string note = "unexpected: the PC or the collector stopped without closing this file (found at the next start)";
             foreach (var p in new[] { old.SessionPath, old.CapturePath })
             {
@@ -230,7 +253,127 @@ namespace MetricLens.Collector
             _src.Select(_cols);
             _colKey = _s.ColumnsKey();
             if (!same) { _ring.Clear(); _spare = null; }
+            _alertsKey = "";
+            BindAlerts();
+            var gpu = new List<int>();
+            for (int i = 0; i < _cols.Count; i++)
+                if (_cols[i].Type == "Load" && Units.Category(_cols[i].ToSeries()) == Units.Gpu) gpu.Add(i);
+            // The core or 3D engine load where the GPU has one; otherwise every GPU load.
+            var main = gpu.Where(i => (_cols[i].Name ?? "").IndexOf("core", StringComparison.OrdinalIgnoreCase) >= 0 || (_cols[i].Name ?? "").IndexOf("3D", StringComparison.OrdinalIgnoreCase) >= 0).ToList();
+            _gpuLoadCols = (main.Count > 0 ? main : gpu).ToArray();
         }
+
+        // ---------- alerts and hardware errors ----------
+
+        // Looks the rules' sensors up again when the rules or the columns changed.
+        void BindAlerts()
+        {
+            string key = string.Join(";", (_s.Alerts ?? new List<AlertRule>()).Select(a => a.Enabled + "|" + a.Key + "|" + a.CooldownSeconds + "|" + a.Name)) + "#" + _colKey;
+            if (key == _alertsKey) return;
+            _alertsKey = key;
+            _alerts.Bind(_s.Alerts, _cols);
+            if (_alerts.Unbound.Count > 0) Log.Info("Alert rules without a recorded sensor (not checked): " + string.Join("; ", _alerts.Unbound));
+        }
+
+        // Starts or stops watching the event log for WHEA errors as the settings say.
+        void SyncWhea()
+        {
+            bool want = _s.WatchWhea && OpenWhea != null;
+            if (want && _whea == null)
+            {
+                try
+                {
+                    _whea = OpenWhea();
+                    if (_whea != null)
+                    {
+                        _whea.Start(_wheaRecord, _inbox.Add);
+                        Log.Info("Watching the System event log for hardware errors (WHEA-Logger).");
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Log.Warn("Hardware errors are not watched: " + ex.Message);
+                    try { if (_whea != null) _whea.Dispose(); } catch { }
+                    _whea = null;
+                    // Not tried again at every settings change: only after a restart or when switched off and on.
+                }
+            }
+            else if (!want && _whea != null)
+            {
+                try { _whea.Dispose(); } catch { }
+                _whea = null;
+                Log.Info("Hardware errors are no longer watched.");
+            }
+        }
+
+        // The WHEA events that came in since the last poll: an event in the session and the capture each (at most 20 per
+        // poll; the rest waits), the "any hardware error" alerts, and the list in state.json.
+        void DrainWhea()
+        {
+            WheaEvent e;
+            int n = 0;
+            while (n < 20 && _inbox.TryTake(out e))
+            {
+                n++;
+                if (e.RecordId > _wheaRecord) _wheaRecord = e.RecordId;
+                string text = Whea.Format(e, _wall);
+                Log.Warn("Hardware error: " + text);
+                Event(text, true);
+                Notice("whea", text);
+                int fired = _alerts.Whea(_now);
+                for (int i = 0; i < fired; i++) Alert(_alerts.Text(_alerts.Fired(i), text.Substring("whea: ".Length)));
+            }
+            int dropped = _inbox.TakeDropped();
+            if (dropped > 0)
+            {
+                string text = "whea: " + dropped + " more hardware errors not listed (too many at once)";
+                Log.Warn(text);
+                Event(text, true);
+                Notice("whea", text);
+            }
+            _lastState = DateTime.MinValue;
+        }
+
+        void FireAlerts(int count)
+        {
+            for (int i = 0; i < count; i++) Alert(_alerts.Text(_alerts.Fired(i)));
+            // state.json at this poll, so the viewer can tell at once.
+            _lastState = DateTime.MinValue;
+        }
+
+        void Alert(string text)
+        {
+            Log.Warn("Alert: " + text);
+            Event(text, true);
+            Notice("alert", text);
+        }
+
+        void Notice(string kind, string text)
+        {
+            _notices.Add(new CollectorNotice { Time = _wall, Kind = kind, Text = text });
+            if (_notices.Count > CollectorNotice.Keep) _notices.RemoveRange(0, _notices.Count - CollectorNotice.Keep);
+        }
+
+        // The busiest GPU's load in this poll's row, NaN when there is none.
+        float GpuLoad(float[] row)
+        {
+            float v = float.NaN;
+            foreach (int i in _gpuLoadCols)
+                if (i < row.Length && !float.IsNaN(row[i]) && (float.IsNaN(v) || row[i] > v)) v = row[i];
+            return v;
+        }
+
+        // The process list for this scan: with paths when games are captured.
+        IList<ProcInfo> GameProcesses()
+        {
+            if (ProcessList != null) return ProcessList();
+            if (_ownProcesses) return GameWatcher.Processes();
+            var list = new List<ProcInfo>();
+            foreach (var n in _processes()) list.Add(new ProcInfo(n));
+            return list;
+        }
+
+        int Running() { return _bench.Running.Count + (_games.Running != null ? 1 : 0); }
 
         // The recordings folder for new files: the chosen one when it passes the check and PrepareFolder accepts it,
         // otherwise the data folder, with a message for the viewer (state.json) and the log.
@@ -308,12 +451,12 @@ namespace MetricLens.Collector
             if (_cap != null) FinishCapture(reason.Length > 0 ? reason : "clean", true);
             if (_session != null) { _session.Close(reason.Length > 0 ? reason : "clean"); _session = null; }
             OpenSessionFile(reason);
-            if (cap != null && (cap.Manual || (_s.AutoCapture && _bench.Running.Count > 0))) ContinueCapture(cap, reason);
+            if (cap != null && (cap.Manual || (_s.AutoCapture && _bench.Running.Count > 0) || (cap.Source == "game" && _games.Running != null))) ContinueCapture(cap, reason);
         }
 
         void ContinueCapture(Capture old, string reason)
         {
-            StartCapture(old.Name, old.Process, old.Manual);
+            StartCapture(old.Name, old.Process, old.Manual, old.Source);
             if (_cap == null) return;
             // The time the benchmark ran so far counts, so a continued capture is not deleted as too short.
             _cap.BenchSeconds = old.BenchSeconds;
@@ -402,6 +545,12 @@ namespace MetricLens.Collector
                     try { _cap.W.Write(wall, row); }
                     catch (Exception ex) { CaptureFailed(ex); }
                 }
+                if (_alerts.Count > 0)
+                {
+                    int fired = _alerts.Evaluate(row, now);
+                    if (fired > 0) FireAlerts(fired);
+                }
+                if (!_inbox.IsEmpty) DrainWhea();
 
                 if ((now - _lastCommands).TotalSeconds >= CommandSeconds)
                 {
@@ -412,7 +561,16 @@ namespace MetricLens.Collector
                 if ((now - _lastScan).TotalSeconds >= ScanSeconds)
                 {
                     _lastScan = now;
-                    foreach (var ch in _bench.Scan(_s.Benchmarks, _processes())) Benchmark(ch);
+                    if (_s.CaptureGames || _games.Running != null)
+                    {
+                        var procs = GameProcesses();
+                        var names = new List<string>(procs.Count);
+                        foreach (var p in procs) names.Add(p.Name);
+                        foreach (var ch in _bench.Scan(_s.Benchmarks, names)) Benchmark(ch, false);
+                        var g = _games.Scan(_s, procs, GpuLoad(row), now);
+                        if (g != null) Benchmark(g, true);
+                    }
+                    else foreach (var ch in _bench.Scan(_s.Benchmarks, _processes())) Benchmark(ch, false);
                 }
                 if (_cap != null && !_cap.Manual && _cap.IdleSince.HasValue && (now - _cap.IdleSince.Value).TotalSeconds >= _s.PostRollSeconds)
                     FinishCapture("clean", false);
@@ -468,6 +626,8 @@ namespace MetricLens.Collector
             // Same folder in effect (for example another folder that cannot be used either): only the message changes,
             // unless the check now gives another folder.
             else if (folderText && !Paths.SameFolder(ChooseBase(), _base)) OpenSession("folder changed");
+            BindAlerts();
+            SyncWhea();
         }
 
         // The chosen folder could not be used at the last file change (a drive that was not there yet, a link): try it again
@@ -495,16 +655,17 @@ namespace MetricLens.Collector
 
         // ---------- benchmarks and captures ----------
 
-        void Benchmark(BenchmarkChange ch)
+        // A benchmark or (game) a game started or ended.
+        void Benchmark(BenchmarkChange ch, bool game)
         {
             var now = _now;
             string text = ch.Started ? "start: " + ch.Name + " (" + ch.Process + ")" : "end: " + ch.Name;
-            Log.Info("Benchmark " + text);
+            Log.Info((game ? "Game " : "Benchmark ") + text);
             Event(text, false);
             if (ch.Started)
             {
-                if (!_s.AutoCapture) return;
-                if (_cap == null) StartCapture(ch.Name, ch.Process, false);
+                if (!game && !_s.AutoCapture) return;
+                if (_cap == null) StartCapture(ch.Name, ch.Process, false, game ? "game" : "");
                 if (_cap == null) return;
                 SafeCapture(c => c.W.Event(_wall, text));
                 _cap.IdleSince = null;
@@ -513,7 +674,7 @@ namespace MetricLens.Collector
             else if (_cap != null)
             {
                 SafeCapture(c => c.W.Event(_wall, text));
-                if (_cap != null && !_cap.Manual && _bench.Running.Count == 0)
+                if (_cap != null && !_cap.Manual && Running() == 0)
                 {
                     if (_cap.RunningSince.HasValue) _cap.BenchSeconds += (now - _cap.RunningSince.Value).TotalSeconds;
                     _cap.RunningSince = null;
@@ -523,7 +684,7 @@ namespace MetricLens.Collector
             WriteState(true);
         }
 
-        void StartCapture(string name, string process, bool manual)
+        void StartCapture(string name, string process, bool manual, string source = "")
         {
             string dir = Paths.CapturesIn(_base);
             if (LinkNow(dir)) { Log.Warn("Capture not started: " + dir + " is a link to another place now."); return; }
@@ -538,10 +699,12 @@ namespace MetricLens.Collector
                     new KeyValuePair<string, string>("pre_roll_s", _s.PreRollSeconds.ToString()),
                     new KeyValuePair<string, string>("post_roll_s", _s.PostRollSeconds.ToString())
                 };
+                if (source == "game") meta.Add(new KeyValuePair<string, string>("source", "game"));
                 meta.AddRange(CommonMeta());
+                meta.AddRange(RogMeta());
                 w = new RecordingWriter(path, "capture", _cols.Select(c => c.ToSeries()).ToList(), meta, _s.FlushToDiskSeconds);
                 foreach (var r in _ring) w.Write(r.Wall, r.Row);
-                _cap = new Capture { W = w, Name = name, Process = process ?? "", Manual = manual };
+                _cap = new Capture { W = w, Name = name, Process = process ?? "", Manual = manual, Source = source ?? "" };
                 Log.Info("Capture started: " + path + " (" + _ring.Count + " samples before the start)");
             }
             catch (Exception ex)
@@ -550,6 +713,16 @@ namespace MetricLens.Collector
                 if (w != null) { try { w.Close("write error"); } catch { } }
                 _cap = null;
             }
+        }
+
+        // RogControl's settings now, as rog.* meta lines (none when it is off, or the file is missing or refused).
+        List<KeyValuePair<string, string>> RogMeta()
+        {
+            if (!_s.ReadRogControl || string.IsNullOrEmpty(RogStatePath)) return new List<KeyValuePair<string, string>>();
+            string why;
+            var list = RogControlState.Read(RogStatePath, _wall.ToUniversalTime(), out why);
+            if (why.Length > 0) Log.Info("RogControl's settings not added to the capture: " + RogStatePath + " " + why + ".");
+            return list;
         }
 
         void FinishCapture(string note, bool forced)
@@ -667,6 +840,9 @@ namespace MetricLens.Collector
                     CaptureName = _cap != null ? _cap.Name : "",
                     Benchmarks = _bench.Running.Keys.ToList(),
                     RecordingsBase = _base,
+                    Alerts = _notices.ToList(),
+                    WheaRecordId = _wheaRecord,
+                    Game = _games.Running ?? "",
                     Message = string.Join(" ", new[] { _message, _folderMessage }.Where(m => m.Length > 0))
                 });
             }
@@ -676,6 +852,7 @@ namespace MetricLens.Collector
         public void Stop(string note)
         {
             Clock();
+            if (_whea != null) { try { _whea.Dispose(); } catch { } _whea = null; }
             if (_cap != null)
             {
                 Event("end: " + _cap.Name + " (collector stopped)", true);
@@ -695,6 +872,7 @@ namespace MetricLens.Collector
 
         public void Dispose()
         {
+            if (_whea != null) { try { _whea.Dispose(); } catch { } _whea = null; }
             if (_session != null || _cap != null) Stop("clean");
             if (_src != null) { try { _src.Dispose(); } catch { } _src = null; }
         }

@@ -58,6 +58,23 @@ namespace MetricLens
         public int MinBenchmarkSeconds { get; set; } = 10;
         public List<BenchmarkRule> Benchmarks { get; set; } = DefaultBenchmarks();
 
+        // ---------- game captures (GameWatcher) ----------
+        // Games get captures like benchmarks: a process matching Games at once, or a process from one of GameFolders while
+        // the GPU load stays at or above GameGpuLoad % for GameSeconds. GameIgnore: launchers and helpers in those folders.
+        public bool CaptureGames { get; set; } = true;
+        public int GameGpuLoad { get; set; } = 60;
+        public int GameSeconds { get; set; } = 60;
+        public List<string> GameFolders { get; set; } = DefaultGameFolders();
+        public List<BenchmarkRule> Games { get; set; } = new List<BenchmarkRule>();
+        public List<string> GameIgnore { get; set; } = DefaultGameIgnore();
+        // Write RogControl's settings (%ProgramData%\RogControl\state.json, see RogControlState) into each capture.
+        public bool ReadRogControl { get; set; } = true;
+
+        // ---------- hardware errors and alerts ----------
+        // Watch the System event log for WHEA-Logger events (hardware errors) and mark them in the recordings.
+        public bool WatchWhea { get; set; } = true;
+        public List<AlertRule> Alerts { get; set; } = DefaultAlerts();
+
         // ---------- storage ----------
         // Where sessions, captures and kept recordings go; "" = the data folder (%ProgramData%\MetricLens, Paths.Root).
         // settings.json is writable by administrators only, so this cannot be used to make the SYSTEM service write
@@ -99,6 +116,41 @@ namespace MetricLens
             };
         }
 
+        // Folders games are installed in, as path fragments (anywhere in a program's path) or full folders ("D:\Games\").
+        public static List<string> DefaultGameFolders()
+        {
+            return new List<string>
+            {
+                @"\steamapps\common\", @"\Epic Games\", @"\GOG Galaxy\Games\", @"\GOG Games\", @"\XboxGames\",
+                @"\WindowsApps\", @"\ModifiableWindowsApps\", @"\Riot Games\", @"\Ubisoft Game Launcher\games\",
+                @"\EA Games\", @"\Electronic Arts\", @"\Battle.net\", @"\Rockstar Games\"
+            };
+        }
+
+        // Processes in game folders that are not the game (patterns as in BenchmarkRule).
+        public static List<string> DefaultGameIgnore()
+        {
+            return new List<string>
+            {
+                "*launcher*", "*crash*", "*report*", "*setup*", "*install*", "*redist*", "vc_redist*", "dxsetup", "*updater*",
+                "EasyAntiCheat*", "BEService*", "*anticheat*", "steamwebhelper", "EpicWebHelper", "*helper", "UnityCrashHandler*",
+                "CefSharp*", "QtWebEngineProcess", "*overlay*", "GalaxyClient*", "Battle.net*", "Agent", "RiotClient*", "EADesktop*",
+                "Origin*", "upc", "UbisoftConnect*", "GameBar*", "XboxPcApp*", "gamingservices*"
+            };
+        }
+
+        // Alert rules a new installation starts with (all can be changed or removed in Settings, Alerts).
+        public static List<AlertRule> DefaultAlerts()
+        {
+            return new List<AlertRule>
+            {
+                new AlertRule(AlertTargets.CpuTemp, false, 95, 10),
+                new AlertRule(AlertTargets.GpuHotSpot, false, 105, 10),
+                new AlertRule(AlertTargets.GpuTemp, false, 87, 30, false),
+                new AlertRule(AlertTargets.Whea, false, 0, 0) { CooldownSeconds = 60 }
+            };
+        }
+
         public bool IsRecorded(SensorInfo s)
         {
             if (s == null) return false;
@@ -136,6 +188,24 @@ namespace MetricLens
                 if (b.Processes == null) b.Processes = new List<string>();
                 b.Processes.RemoveAll(string.IsNullOrWhiteSpace);
             }
+            if (GameFolders == null) GameFolders = DefaultGameFolders();
+            if (GameIgnore == null) GameIgnore = DefaultGameIgnore();
+            if (Games == null) Games = new List<BenchmarkRule>();
+            if (Alerts == null) Alerts = DefaultAlerts();
+            GameFolders = GameFolders.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x.Trim()).Take(100).ToList();
+            GameIgnore = GameIgnore.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x.Trim()).Take(200).ToList();
+            Games.RemoveAll(b => b == null);
+            foreach (var b in Games)
+            {
+                if (b.Name == null) b.Name = "";
+                if (b.Processes == null) b.Processes = new List<string>();
+                b.Processes.RemoveAll(string.IsNullOrWhiteSpace);
+            }
+            Alerts.RemoveAll(a => a == null);
+            if (Alerts.Count > 50) Alerts.RemoveRange(50, Alerts.Count - 50);
+            foreach (var a in Alerts) a.Normalize();
+            GameGpuLoad = Clamp(GameGpuLoad, 1, 100);
+            GameSeconds = Clamp(GameSeconds, 0, 3600);
             IntervalMs = Clamp(IntervalMs, 250, 60000);
             FlushToDiskSeconds = Clamp(FlushToDiskSeconds, 0, 300);
             PreRollSeconds = Clamp(PreRollSeconds, 0, 1800);
