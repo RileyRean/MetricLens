@@ -232,6 +232,21 @@ namespace MetricLens.Viewer
             _live.Start();
         }
 
+        bool _windowHidden;
+
+        // The main window was hidden (in the tray) or shown again. While hidden, live runs are not read every second (the
+        // window may stay in the tray for days); when shown, the timer starts again and the runs catch up at once. The
+        // catch-up reads what was written meanwhile on the UI thread, like every live read (the lists must not change
+        // while a chart draws them); a live run is a session file, which the collector closes after a day at most.
+        public void SetWindowHidden(bool hidden)
+        {
+            if (hidden == _windowHidden) return;
+            _windowHidden = hidden;
+            if (hidden) { _live.Stop(); return; }
+            _live.Start();
+            LiveTick();
+        }
+
         public void Say(string m) { var h = Message; if (h != null) h(m); }
 
         // ---------- runs ----------
@@ -317,7 +332,9 @@ namespace MetricLens.Viewer
                 long built = shown.ElapsedMilliseconds;
                 string what = Path.GetFileName(path) + " (" + reader.Rec.Count + " samples x " + reader.Rec.Series.Count + " series)";
                 // Loaded runs after the layout and drawing of the graphs.
-                _ = Dispatcher.CurrentDispatcher.BeginInvoke(new Action(() => Log.Info("Timing: opened " + what + ": read in " + read.ElapsedMilliseconds
+                // The application's dispatcher, not Dispatcher.CurrentDispatcher: after an await that one belongs to whatever
+                // thread the code continues on.
+                _ = System.Windows.Application.Current.Dispatcher.BeginInvoke(new Action(() => Log.Info("Timing: opened " + what + ": read in " + read.ElapsedMilliseconds
                     + " ms on a worker, graphs and tables built in " + built + " ms, drawn after " + shown.ElapsedMilliseconds + " ms")), DispatcherPriority.Loaded);
                 if (added) Say(Describe(reader.Rec));
                 else Say(Path.GetFileName(path) + " was not added: " + MaxRuns + " runs are open already.");
