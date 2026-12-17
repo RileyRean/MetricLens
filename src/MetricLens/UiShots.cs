@@ -92,7 +92,26 @@ namespace MetricLens.Viewer
                     await Task.Delay(500);
                     Shot(w, outDir, "1d-recordings-kept");
                     rec.ShowForShot(0, 0);
+                    rec.SearchForShot("#fans");
+                    await Task.Delay(900);
+                    Shot(w, outDir, "1e-recordings-search");
+                    rec.SearchForShot("");
+                    await Task.Delay(600);
                 }
+
+                // The notes editor of the newest run.
+                var notes = NotesWindow.ForShot(w, w.Workspace, files[0], "Cinebench R23  ·  today", null);
+                notes.Show();
+                await Task.Delay(1000);
+                Shot(notes, outDir, "1f-notes-editor");
+                notes.Close();
+
+                // History of the Cinebench runs (three, with scores and labels).
+                w.ShowPage("History");
+                await Task.Delay(1500);
+                var hist = Find<HistoryPage>(w);
+                if (hist != null) { hist.Choose("Cinebench R23"); await Task.Delay(1500); }
+                Shot(w, outDir, "1g-history");
 
                 foreach (var f in files.Take(2)) w.Workspace.OpenFile(f);
                 for (int i = 0; i < 100 && w.Workspace.Runs.Count < 2; i++) await Task.Delay(100);
@@ -110,6 +129,14 @@ namespace MetricLens.Viewer
                 if (back != null) back.IsChecked = true;
                 w.Workspace.S.Stacked = true;
 
+                // The empty Compare page offers the comparison just closed.
+                foreach (var r in w.Workspace.Runs.ToList()) w.Workspace.RemoveRun(r);
+                await Task.Delay(800);
+                Shot(w, outDir, "3b-compare-reopen");
+                w.Workspace.Say(LastCompare.Reopen(w.Workspace));
+                for (int i = 0; i < 100 && w.Workspace.Runs.Count < 2; i++) await Task.Delay(100);
+                await Task.Delay(800);
+
                 w.ShowPage("Sensors");
                 await Task.Delay(1200);
                 Shot(w, outDir, "4-sensors");
@@ -120,6 +147,19 @@ namespace MetricLens.Viewer
                 w.ShowPage("Startup");
                 await Task.Delay(1200);
                 Shot(w, outDir, "5b-settings-startup");
+                var settingsPage = Find<SettingsPage>(w);
+                if (settingsPage != null)
+                {
+                    settingsPage.SearchForShot("pawnio");
+                    await Task.Delay(500);
+                    Shot(w, outDir, "5c-settings-search");
+                }
+
+                var keys = Shortcuts.ForShot(w);
+                keys.Show();
+                await Task.Delay(800);
+                Shot(keys, outDir, "5d-shortcuts");
+                keys.Close();
 
                 var setup = new SetupWindow(w) { ShowActivated = false };
                 setup.Show();
@@ -210,7 +250,13 @@ namespace MetricLens.Viewer
             var cols = Sensors.Select(x => x.ToSeries()).ToList();
             string b = Capture(caps, day.AddMinutes(-1440 * 2), "Cinebench R23", "Cinebench", cols, 0, 0);
             string a = Capture(caps, day.AddMinutes(-30), "Cinebench R23", "Cinebench", cols, -6, 250);
-            Capture(caps, day.AddMinutes(-1440 * 3), "3DMark Time Spy", "3DMarkTimeSpy", cols, 2, 0);
+            string ts = Capture(caps, day.AddMinutes(-1440 * 3), "3DMark Time Spy", "3DMarkTimeSpy", cols, 2, 0);
+            string c = Capture(caps, day.AddMinutes(-1440 * 6), "Cinebench R23", "Cinebench", cols, 4, -150);
+            // Notes, tags and scores (RunMeta side files) for the result cards, the Compare header and History.
+            RunMeta.Save(a, new RunMeta { Label = "Fan curve B", Tags = new List<string> { "fans turbo" }, Note = "Side panel off, room 22 °C.", Score = 28512, ScoreUnit = "pts", ScoreSource = "manual" });
+            RunMeta.Save(b, new RunMeta { Label = "New paste", Score = 27980, ScoreUnit = "pts", ScoreSource = "manual" });
+            RunMeta.Save(c, new RunMeta { Label = "Stock", Tags = new List<string> { "old paste" }, Score = 26410, ScoreUnit = "pts", ScoreSource = "manual" });
+            RunMeta.Save(ts, new RunMeta { Score = 18234, ScoreUnit = "points", ScoreSource = "3dmark" });
             string session = Session(sessions, day.AddHours(-3), cols);
             // The catalog also has the memory's size sensors (not recorded), as LibreHardwareMonitor lists them.
             var catalog = Sensors.Select(x => { var c = S(x.Id, x.Name, x.Hardware, x.HardwareType, x.Type, x.Unit); c.Value = Idle(x, new Random(1)); return c; }).ToList();

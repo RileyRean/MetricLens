@@ -77,7 +77,6 @@ namespace MetricLens.Viewer
             // The last comparison is remembered for "Reopen last comparison" (Home, empty Compare page).
             LastCompare.Attach(Workspace);
             _charts.ReopenLast = () => Workspace.Say(LastCompare.Reopen(Workspace));
-            LastCompare.Changed += () => { if (Workspace.Runs.Count == 0) Workspace.FireRebuild(); };
             // ---------- Compare page: toolbar, run results, graphs | values ----------
             var open = Ui.Tool(Ui.GlyphOpen, "Open", "Open log files (Ctrl+O): MetricLens, RogControl, HWiNFO or CSV. You can also drop files on the window.");
             var live = Ui.Tool(Ui.GlyphLive, "Live", "Follow what the collector records right now.");

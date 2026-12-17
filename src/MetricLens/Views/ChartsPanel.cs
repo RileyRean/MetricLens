@@ -48,7 +48,12 @@ namespace MetricLens.Viewer
         ScrollViewer _scroll;
 
         // "Reopen last comparison" on the empty page (set by the main window; LastCompare decides whether it shows).
-        public Action ReopenLast;
+        Action _reopenLast;
+        public Action ReopenLast
+        {
+            get { return _reopenLast; }
+            set { _reopenLast = value; if (_ws.Runs.Count == 0) Build(); }
+        }
 
         void Build()
         {

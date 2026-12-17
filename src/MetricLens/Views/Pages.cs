@@ -833,6 +833,9 @@ namespace MetricLens.Viewer
         // Ctrl+F on this page.
         public void FocusSearch() { _search.FocusBox(); }
 
+        // For the UI pictures: a search typed in (shown after the search box's short delay).
+        public void SearchForShot(string q) { _search.Text = q; }
+
         // Deletes the recordings after one question; files the collector is writing are left alone.
         void Delete(List<string> paths)
         {
