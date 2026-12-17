@@ -34,37 +34,35 @@ static int StartsWith(const wchar_t *s, const wchar_t *prefix)
     return 1;
 }
 
-/* The name of an entry "NAME=value" (entries for drives start with '=' and are kept) is copied into name. */
-static int NameOf(const wchar_t *entry, wchar_t *name, int size)
-{
-    int i = 0;
-    if (entry[0] == L'=') return 0;
-    while (entry[i] && entry[i] != L'=' && i < size - 1) { name[i] = entry[i]; i++; }
-    name[i] = 0;
-    return entry[i] == L'=';
-}
-
+/* Removes the variables. The block is copied first (it must not change while it is read); in the copy each name is ended
+   where its '=' was, so names of any length are handled. Entries for drives ("=C:=C:\\") start with '=' and are kept. */
 static int Clean(void)
 {
-    /* Names are collected first and removed after: the block must not change while it is read. */
-    static wchar_t names[256][256];
-    int count = 0, n;
-    wchar_t *block = GetEnvironmentStringsW(), *p;
+    wchar_t *block = GetEnvironmentStringsW(), *end, *copy, *p;
+    SIZE_T chars;
+    int ok = 1;
     if (!block) return 0;
-    for (p = block; *p && count < 256; p += lstrlenW(p) + 1)
-    {
-        wchar_t name[256];
-        int k, hit = 0;
-        if (!NameOf(p, name, 256)) continue;
-        for (k = 0; k < (int)(sizeof(Prefixes) / sizeof(Prefixes[0])); k++) hit |= StartsWith(name, Prefixes[k]);
-        if (!hit && lstrcmpiW(name, Exact) != 0) continue;
-        lstrcpynW(names[count++], name, 256);
-    }
+    for (end = block; *end; end += lstrlenW(end) + 1) { }
+    chars = (SIZE_T)(end - block) + 1;
+    copy = (wchar_t *)HeapAlloc(GetProcessHeap(), 0, chars * sizeof(wchar_t));
+    if (!copy) { FreeEnvironmentStringsW(block); return 0; }
+    CopyMemory(copy, block, chars * sizeof(wchar_t));
     FreeEnvironmentStringsW(block);
-    for (n = 0; n < count; n++)
-        if (!SetEnvironmentVariableW(names[n], NULL)) return 0;
-    /* More than 256 such names: run again until none is left (or give up rather than start with one). */
-    return count < 256 ? 1 : Clean();
+    for (p = copy; *p; )
+    {
+        int len = lstrlenW(p), k, hit = 0;
+        wchar_t *eq = p + 1;
+        while (*eq && *eq != L'=') eq++;
+        if (p[0] != L'=' && *eq == L'=')
+        {
+            *eq = 0;
+            for (k = 0; k < (int)(sizeof(Prefixes) / sizeof(Prefixes[0])); k++) hit |= StartsWith(p, Prefixes[k]);
+            if (hit || lstrcmpiW(p, Exact) == 0) ok &= SetEnvironmentVariableW(p, NULL) ? 1 : 0;
+        }
+        p += len + 1;
+    }
+    HeapFree(GetProcessHeap(), 0, copy);
+    return ok;
 }
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, PWSTR args, int show)
