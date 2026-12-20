@@ -188,6 +188,8 @@ namespace MetricLens.Viewer
             grid.Children.Add(chartsCol);
             grid.Children.Add(splitter);
             grid.Children.Add(drawer);
+            // The drawer never takes more than the window leaves above the graphs' 160 px (a small window, a tall saved height).
+            grid.SizeChanged += (s, a) => drawerRow.MaxHeight = Math.Max(120, grid.ActualHeight - 170);
             Action showDrawer = () =>
             {
                 bool on = Workspace.S.TableOpen;
@@ -403,7 +405,7 @@ namespace MetricLens.Viewer
                     string name = group[i];
                     var rb = new RadioButton { Content = Loc.Of(name), GroupName = "nav", Style = style };
                     // A message about the page left behind (an export, a replay) means nothing on the next one.
-                    rb.Click += (s, a) => { if ((IsSettings(name) ? "Settings" : name) != _page) _message.Text = ""; ShowPage(name); };
+                    rb.Click += (s, a) => { if ((IsSettings(name) ? "Settings" : name) != _page) _message.Text = ""; MenuPicked = true; ShowPage(name); };
                     _nav[name] = rb;
                     list.Children.Add(rb);
                 }
@@ -418,6 +420,9 @@ namespace MetricLens.Viewer
         }
 
         static bool IsSettings(string name) { return Menu[1].Skip(1).Contains(name) || Menu[2].Skip(1).Contains(name); }
+
+        // Set when the user picks a page in the menu (App's KeepPage stops sending them back then).
+        public bool MenuPicked;
 
         public void ShowPage(string name)
         {

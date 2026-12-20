@@ -105,7 +105,9 @@ namespace MetricLens.CollectorHost
             {
                 // Service stop and Windows shut down both end here: the files get their end line.
                 try { engine.Dispose(); }
-                catch (Exception ex) { failed = true; Log.Error("Collector stop failed: " + ex); }
+                // A stop asked for (Pause recording, sc stop, shut down) is never a failure, even when closing the files
+                // failed: Windows' recovery must not start a service the user just stopped.
+                catch (Exception ex) { failed |= !stop.IsCancellationRequested; Log.Error("Collector stop failed: " + ex); }
             }
             if (!failed) return;
             Program.Failed = true;

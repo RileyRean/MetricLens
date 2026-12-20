@@ -115,7 +115,7 @@ namespace MetricLens.Collector
         DateTime _wall, _now, _wallPrev = DateTime.MinValue;
         TimeSpan _clockShift;
         DateTime _started, _lastScan, _lastState, _lastCatalog, _lastPawnCheck, _lastCommands, _lastRetention, _lastRotate, _lastError;
-        DateTime _sessionOpened, _sensorRetry = DateTime.MinValue;
+        DateTime _sessionOpened, _sessionOpenedWall, _sensorRetry = DateTime.MinValue;
         string _message = "";
         bool _sessionBroken, _stopped;
 
@@ -151,6 +151,10 @@ namespace MetricLens.Collector
                     // Sleep, daylight saving starting, a time sync: the files keep the clock's time (a gap), the timers
                     // count only the most one poll may take.
                     _clockShift -= step - most;
+                    // The samples before the jump are not "the last seconds" any more: a capture starting now must not
+                    // write them as its pre-roll (nor measure its frame offset from them).
+                    _ring.Clear();
+                    _spare = null;
                     Log.Info("The clock went ahead by " + step.TotalSeconds.ToString("0", CultureInfo.InvariantCulture) + " s since the last poll (sleep or a time change); timers count "
                         + most.TotalSeconds.ToString("0.#", CultureInfo.InvariantCulture) + " s of it, the files keep the clock's time.");
                 }
@@ -537,6 +541,7 @@ namespace MetricLens.Collector
         void OpenSessionFile(string reason)
         {
             _sessionOpened = _now;
+            _sessionOpenedWall = _wall;
             ChooseColumns();
             _base = ChooseBase();
             string dir = Paths.SessionsIn(_base);
@@ -577,7 +582,7 @@ namespace MetricLens.Collector
                 RetrySensors();
                 if (_sessionBroken && (now - _lastRotate).TotalSeconds > 30) { _lastRotate = now; OpenSession("write error"); }
                 // A day-old session file is closed and a new one started, after the capture if one runs.
-                if (_session != null && _cap == null && (now - _sessionOpened).TotalHours >= SessionHours)
+                if (_session != null && _cap == null && ((now - _sessionOpened).TotalHours >= SessionHours || (_wall - _sessionOpenedWall).TotalHours >= SessionHours))
                 {
                     _lastRotate = now;
                     Log.Info("The session file is " + SessionHours.ToString("0", CultureInfo.InvariantCulture) + " hours old; starting a new one.");
@@ -1036,8 +1041,9 @@ namespace MetricLens.Collector
         public void Dispose()
         {
             if (_whea != null) { try { _whea.Dispose(); } catch { } _whea = null; }
-            if (!_stopped) Stop("clean");
-            if (_src != null) { try { _src.Dispose(); } catch { } _src = null; }
+            // The sensor driver is closed even when closing the files failed (a full disk).
+            try { if (!_stopped) Stop("clean"); }
+            finally { if (_src != null) { try { _src.Dispose(); } catch { } _src = null; } }
         }
     }
 

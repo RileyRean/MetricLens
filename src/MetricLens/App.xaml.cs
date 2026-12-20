@@ -330,8 +330,8 @@ namespace MetricLens.Viewer
             Action keep = null;
             keep = () =>
             {
-                bool done = w.Workspace.Runs.Count >= expected || DateTime.UtcNow > until || _main != w;
-                if (DateTime.UtcNow <= until && _main == w && w.CurrentPage == "Compare") w.ShowPage(page);
+                bool done = w.Workspace.Runs.Count >= expected || DateTime.UtcNow > until || _main != w || w.MenuPicked;
+                if (DateTime.UtcNow <= until && _main == w && !w.MenuPicked && w.CurrentPage == "Compare") w.ShowPage(page);
                 if (done) w.Workspace.Rebuild -= keep;
             };
             w.Workspace.Rebuild += keep;
