@@ -160,10 +160,23 @@ namespace MetricLens.Viewer
                 report.Close();
 
                 // Side by side with the cursor pinned in the middle: every graph shows its values there, each column its run's.
+                // Scrolled down to the graphs, so the picture shows the columns and their values boxes.
                 w.Workspace.Pin((w.Workspace.XMin + w.Workspace.XMax) / 2);
-                await Task.Delay(1000);
+                var graphs = FindVisual<ChartsPanel>(w);
+                System.Windows.Controls.ScrollViewer graphsScroll = null;
+                if (graphs != null && graphs.Children.Count > 1)
+                {
+                    DependencyObject up = graphs;
+                    while (up != null && !(up is System.Windows.Controls.ScrollViewer)) up = VisualTreeHelper.GetParent(up);
+                    graphsScroll = up as System.Windows.Controls.ScrollViewer;
+                    var firstGraph = graphs.Children[1] as FrameworkElement;
+                    if (graphsScroll != null && firstGraph != null)
+                        graphsScroll.ScrollToVerticalOffset(graphsScroll.VerticalOffset + firstGraph.TranslatePoint(new Point(0, 0), graphsScroll).Y - 8);
+                }
+                await Task.Delay(1200);
                 Shot(w, outDir, "2c-compare-cursor-every-graph");
                 w.Workspace.Unpin();
+                if (graphsScroll != null) graphsScroll.ScrollToHome();
 
                 // Through the toolbar's own button, so the picture shows it chosen.
                 var layout = Layout(w, "Overlay");
@@ -469,7 +482,7 @@ namespace MetricLens.Viewer
                         {
                             double ft = 1000.0 / fps * (0.9 + 0.2 * fr.NextDouble());
                             if (fr.NextDouble() < 0.004) ft *= 3.5;
-                            frames.Add(t + ms / 1000.0, ft, ft * 1.6);
+                            frames.Add(t + ms / 1000.0, ft, ft * 1.6, ft * 2.4);
                             frameTimes.Add((float)ft);
                             ms += ft; sum += ft; n++; lat += ft * 1.6;
                             if (ft > max) max = ft;
@@ -479,6 +492,7 @@ namespace MetricLens.Viewer
                         row[c0 + 1] = (float)(sum / n);
                         row[c0 + 2] = (float)max;
                         row[c0 + 3] = (float)(lat / n);
+                        row[c0 + 4] = (float)(lat / n * 1.5);
                     }
                     w.Write(start.AddSeconds(t), row);
                 }
@@ -486,7 +500,7 @@ namespace MetricLens.Viewer
                 {
                     frames.Dispose();
                     var st = FrameStats.Of(frameTimes);
-                    foreach (var kv in FrameCapture.SummaryMeta(st, 1.6 * st.AvgMs)) w.Meta(kv.Key, kv.Value);
+                    foreach (var kv in FrameCapture.SummaryMeta(st, 1.6 * st.AvgMs, 2.4 * st.AvgMs)) w.Meta(kv.Key, kv.Value);
                 }
             }
             File.SetLastWriteTime(path, start.AddSeconds(720));
