@@ -9,8 +9,9 @@ namespace MetricLens.Data
 {
     // The raw frame times of a capture, in a side file next to it: "<capture>.csv.frames.csv". One line per frame:
     //   # MetricLens frames,1
-    //   t_s,frametime_ms,latency_ms
-    //   12.345,16.67,24.1          (seconds since the capture started, the frame time, the display latency or empty)
+    //   t_s,frametime_ms,latency_ms,input_latency_ms
+    //   12.345,16.67,24.1,31.5     (seconds since the capture started, the frame time, the display latency or empty, and
+    //                               the input latency; the last column is left out when there is none, as in older files)
     // The collector writes it while the capture runs (append only, handed to Windows after every batch, forced to the
     // disk every few seconds; a line without its line break at the end was cut by a crash and is not read). Recordings are
     // never rewritten, so this lives beside the capture like RunMeta's notes; Library's Keep, Unkeep, Rename and MoveAll
@@ -20,7 +21,7 @@ namespace MetricLens.Data
     {
         public const string Suffix = ".frames.csv";
         public const string Magic = "# MetricLens frames,1";
-        public const string Header = "t_s,frametime_ms,latency_ms";
+        public const string Header = "t_s,frametime_ms,latency_ms,input_latency_ms";
         // Limits when reading: lines (a frame line is about 20 bytes), frames (about 10 h at 144 FPS) and file size.
         public const int MaxLine = 256;
         public const int MaxFrames = 5_000_000;
@@ -65,27 +66,31 @@ namespace MetricLens.Data
                     return;
                 }
                 if (!d.Valid || line.Length == 0 || line[0] == '#' || line[0] == 't' || d.FrameTimes.Count >= MaxFrames) return;
-                float t, ft, lat;
-                if (!ParseLine(line, out t, out ft, out lat)) { d.Bad++; return; }
+                float t, ft, lat, input;
+                if (!ParseLine(line, out t, out ft, out lat, out input)) { d.Bad++; return; }
                 d.T.Add(t);
                 d.FrameTimes.Add(ft);
                 d.Latency.Add(lat);
+                d.InputLatency.Add(input);
             });
             d.TooLong = split.TooLong;
             if (d.FrameTimes.Count >= MaxFrames) d.Capped = true;
             return d;
         }
 
-        // "12.345,16.67,24.1" or "12.345,16.67," (no latency).
-        internal static bool ParseLine(ReadOnlySpan<byte> line, out float t, out float ft, out float lat)
+        // "12.345,16.67,24.1,31.5", "12.345,16.67,24.1" (no input latency, and every older file) or "12.345,16.67," (no latency).
+        internal static bool ParseLine(ReadOnlySpan<byte> line, out float t, out float ft, out float lat, out float input)
         {
-            t = ft = lat = float.NaN;
+            t = ft = lat = input = float.NaN;
             int a = line.IndexOf((byte)',');
             if (a <= 0) return false;
             var rest = line.Slice(a + 1);
             int b = rest.IndexOf((byte)',');
             var ftSpan = b < 0 ? rest : rest.Slice(0, b);
             var latSpan = b < 0 ? ReadOnlySpan<byte>.Empty : rest.Slice(b + 1);
+            int c = latSpan.IndexOf((byte)',');
+            var inSpan = c < 0 ? ReadOnlySpan<byte>.Empty : latSpan.Slice(c + 1);
+            if (c >= 0) latSpan = latSpan.Slice(0, c);
             double v;
             int used;
             if (!Utf8Parser.TryParse(line.Slice(0, a), out v, out used) || used != a || double.IsNaN(v) || double.IsInfinity(v)) return false;
@@ -93,13 +98,16 @@ namespace MetricLens.Data
             if (!Utf8Parser.TryParse(ftSpan, out v, out used) || used != ftSpan.Length || !(v > 0) || double.IsInfinity(v)) return false;
             ft = (float)v;
             if (latSpan.Length > 0 && Utf8Parser.TryParse(latSpan, out v, out used) && used == latSpan.Length && !double.IsInfinity(v)) lat = (float)v;
+            if (inSpan.Length > 0 && Utf8Parser.TryParse(inSpan, out v, out used) && used == inSpan.Length && !double.IsInfinity(v)) input = (float)v;
             return true;
         }
 
-        public static string Line(double t, double ft, double lat)
+        public static string Line(double t, double ft, double lat, double input = double.NaN)
         {
-            return t.ToString("0.###", CultureInfo.InvariantCulture) + "," + ft.ToString("0.###", CultureInfo.InvariantCulture) + ","
-                + (double.IsNaN(lat) || double.IsInfinity(lat) ? "" : lat.ToString("0.###", CultureInfo.InvariantCulture));
+            Func<double, string> n = v => double.IsNaN(v) || double.IsInfinity(v) ? "" : v.ToString("0.###", CultureInfo.InvariantCulture);
+            string s = n(t) + "," + n(ft) + "," + n(lat);
+            // The input latency column only when there is one: lines without input stay as older files have them.
+            return double.IsNaN(input) || double.IsInfinity(input) ? s : s + "," + n(input);
         }
     }
 
@@ -110,6 +118,7 @@ namespace MetricLens.Data
         public readonly List<float> T = new List<float>();
         public readonly List<float> FrameTimes = new List<float>();
         public readonly List<float> Latency = new List<float>();
+        public readonly List<float> InputLatency = new List<float>();
         public int Count { get { return FrameTimes.Count; } }
     }
 
@@ -133,9 +142,9 @@ namespace MetricLens.Data
             _fs.Flush(true);
         }
 
-        public void Add(double t, double ft, double lat)
+        public void Add(double t, double ft, double lat, double input = double.NaN)
         {
-            _buf.Append(FrameLog.Line(t, ft, lat)).Append("\r\n");
+            _buf.Append(FrameLog.Line(t, ft, lat, input)).Append("\r\n");
             Frames++;
         }
 

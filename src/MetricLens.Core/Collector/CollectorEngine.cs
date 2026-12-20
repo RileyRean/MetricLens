@@ -767,7 +767,7 @@ namespace MetricLens.Collector
                 {
                     c.Frames.Seal();
                     var st = c.Frames.Stats();
-                    foreach (var kv in FrameCapture.SummaryMeta(st, c.Frames.LatencyAvg)) c.W.Meta(kv.Key, kv.Value);
+                    foreach (var kv in FrameCapture.SummaryMeta(st, c.Frames.LatencyAvg, c.Frames.InputLatencyAvg)) c.W.Meta(kv.Key, kv.Value);
                     if (st.Ok) Log.Info("Frame times of " + c.Frames.Process + ": " + st.Count + " frames, " + st.AvgFps.ToString("0.#") + " FPS average, 1% low " + st.Low1.ToString("0.#") + ", 0.1% low " + st.Low01.ToString("0.#"));
                 }
                 catch (Exception ex) { Log.Warn("Frame summary not written: " + ex.Message); }

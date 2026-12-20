@@ -7,7 +7,7 @@ using MetricLens.Data;
 
 namespace MetricLens.Viewer
 {
-    // The frame rate rows of the compare header: average FPS, 1% low, 0.1% low and display latency of each run, from the
+    // The frame rate rows of the compare header: average FPS, 1% low, 0.1% low, display latency and input latency of each run, from the
     // summary lines the collector writes when a capture with frame times ends ("# frames.avg_fps,..."), with the
     // difference to the first run. Shown only when a run has them. See FrameStats for the definitions. The frame times
     // panel (FramesPanel) shows these same summary values when a run has them.
@@ -25,6 +25,7 @@ namespace MetricLens.Viewer
             new[] { "frames.low1", Loc.T("1% low"), Loc.T("1% low: the slowest 1% of the frames, their frame times averaged and turned into FPS (as CapFrameX counts it)."), "FPS", "FrameRate" },
             new[] { "frames.low01", Loc.T("0.1% low"), Loc.T("0.1% low: the slowest 0.1% of the frames, averaged and turned into FPS."), "FPS", "FrameRate" },
             new[] { "frames.latency_avg_ms", Loc.T("Latency"), Loc.T("Average display latency: from the start of a frame's work on the CPU until it is on the screen (PresentMon's DisplayLatency)."), "ms", "FrameTime" },
+            new[] { "frames.input_latency_avg_ms", Loc.T("Input latency"), Loc.T("Average input latency: from the first keyboard or mouse input that went into a frame until that frame is on the screen (PresentMon's AllInputToPhotonLatency). Only frames that had input count."), "ms", "FrameTime" },
                 };
             }
         }
