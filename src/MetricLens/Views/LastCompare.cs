@@ -18,7 +18,6 @@ namespace MetricLens.Viewer
         // Runs being opened again, by path, with the alignment to give them once they are open.
         static readonly Dictionary<string, ViewerSettings.LastRun> Pending = new Dictionary<string, ViewerSettings.LastRun>(StringComparer.OrdinalIgnoreCase);
         static DateTime _pendingSince;
-        const string StartText = "Start of the recording";
 
         public static event Action Changed;
 
@@ -42,7 +41,7 @@ namespace MetricLens.Viewer
             var list = _ws.Runs.Where(r => !r.Live && !string.IsNullOrEmpty(r.Rec.Path)).Select(r => new ViewerSettings.LastRun
             {
                 Path = r.Rec.Path,
-                AnchorText = (r.AnchorText == StartText || r.AnchorText == Loc.T("Start of the recording")) && r.Anchor == 0 ? "" : r.AnchorText,
+                AnchorText = r.AnchorAtStart ? "" : r.AnchorText,
                 AnchorT = r.Anchor,
                 Offset = r.Offset
             }).ToList();

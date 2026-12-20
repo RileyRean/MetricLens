@@ -251,6 +251,9 @@ namespace MetricLens.Viewer
             p.Children.Add(new TextBlock { Text = glyph, FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 13, VerticalAlignment = VerticalAlignment.Center });
             if (!string.IsNullOrEmpty(text)) p.Children.Add(new TextBlock { Text = text, Margin = new Thickness(7, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
             b.Content = p;
+            // Screen readers would read the icon font's glyph: the button's name is its text, or its tooltip.
+            string name = !string.IsNullOrEmpty(text) ? text : b.ToolTip as string;
+            if (!string.IsNullOrEmpty(name)) System.Windows.Automation.AutomationProperties.SetName(b, name);
         }
 
         // A thin vertical line between groups of toolbar buttons.

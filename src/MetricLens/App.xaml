@@ -37,7 +37,14 @@
                                 <Setter TargetName='Box' Property='BorderBrush' Value='{StaticResource DkAccent}'/>
                                 <Setter TargetName='Tick' Property='Visibility' Value='Visible'/>
                             </Trigger>
-                            <Trigger Property='IsEnabled' Value='False'><Setter Property='Opacity' Value='0.45'/></Trigger>
+                            <!-- Disabled: grey instead of the accent, ticked or not (after IsChecked so it wins). -->
+                            <Trigger Property='IsEnabled' Value='False'>
+                                <Setter Property='Opacity' Value='0.45'/>
+                                <Setter Property='Cursor' Value='Arrow'/>
+                                <Setter TargetName='Box' Property='Background' Value='#383838'/>
+                                <Setter TargetName='Box' Property='BorderBrush' Value='#555555'/>
+                                <Setter TargetName='Tick' Property='Stroke' Value='#A8A8A8'/>
+                            </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
@@ -97,6 +104,10 @@
                                 </ToggleButton.Template>
                             </ToggleButton>
                             <ContentPresenter x:Name='Sel' IsHitTestVisible='False' Content='{TemplateBinding SelectionBoxItem}' ContentTemplate='{TemplateBinding SelectionBoxItemTemplate}' Margin='10,0,28,0' VerticalAlignment='Center' HorizontalAlignment='Left'/>
+                            <!-- Editable combo boxes (IsEditable): WPF types into this part; hidden otherwise. -->
+                            <TextBox x:Name='PART_EditableTextBox' Visibility='Collapsed' Background='Transparent' BorderThickness='0' Padding='0'
+                                     Foreground='#E6E6E6' CaretBrush='#E6E6E6' Margin='9,0,28,0' VerticalAlignment='Center'
+                                     IsReadOnly='{Binding IsReadOnly, RelativeSource={RelativeSource TemplatedParent}}'/>
                             <Popup IsOpen='{TemplateBinding IsDropDownOpen}' Placement='Bottom' AllowsTransparency='True' Focusable='False' PopupAnimation='Fade'>
                                 <Border MinWidth='{Binding ActualWidth, ElementName=Root}' MaxHeight='{TemplateBinding MaxDropDownHeight}' Background='{StaticResource DkBg}' BorderBrush='{StaticResource DkBorder}' BorderThickness='1' CornerRadius='6' Margin='0,2,0,0'>
                                     <ScrollViewer>
@@ -107,6 +118,11 @@
                         </Grid>
                         <ControlTemplate.Triggers>
                             <Trigger Property='IsEnabled' Value='False'><Setter TargetName='Sel' Property='Opacity' Value='0.8'/></Trigger>
+                            <Trigger Property='IsEditable' Value='True'>
+                                <Setter TargetName='PART_EditableTextBox' Property='Visibility' Value='Visible'/>
+                                <Setter TargetName='Sel' Property='Visibility' Value='Collapsed'/>
+                                <Setter Property='IsTabStop' Value='False'/>
+                            </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>

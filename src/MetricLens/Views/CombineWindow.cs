@@ -148,17 +148,19 @@ namespace MetricLens.Viewer
             grid.RowDefinitions.Add(new RowDefinition());
             for (int c = 0; c < heads.Length; c++) Cell(grid, 0, c, heads[c], Ui.Muted);
             int row = 1;
+            // Outliers start unticked, but never so many that fewer than two runs are left to average: then all stay ticked.
+            bool tickAll = _all.Count(x => !x.Outlier) < 2;
             foreach (var r in _all)
             {
                 grid.RowDefinitions.Add(new RowDefinition());
-                var cb = new CheckBox { IsChecked = !r.Outlier, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 3, 8, 3), ToolTip = Loc.T("Include this run in the average") };
+                var cb = new CheckBox { IsChecked = tickAll || !r.Outlier, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 3, 8, 3), ToolTip = Loc.T("Include this run in the average") };
                 cb.Click += (s, a) => Rebuild();
                 _include[r] = cb;
                 Grid.SetRow(cb, row);
                 grid.Children.Add(cb);
                 var date = r.Input.Rec.Start != DateTime.MinValue ? r.Input.Rec.Start.ToString("d MMM yyyy, HH:mm", CultureInfo.CurrentCulture) : "";
                 Cell(grid, row, 1, r.Input.Title + (date.Length > 0 ? "  ·  " + date : ""), Ui.Text);
-                Cell(grid, row, 2, r.Input.Score.HasValue ? Ui.Num(r.Input.Score.Value) + (r.Input.ScoreUnit.Length > 0 ? " " + r.Input.ScoreUnit : "") : "–", Ui.Text);
+                Cell(grid, row, 2, r.Input.Score.HasValue ? Scores.Format(r.Input.Score.Value) + (r.Input.ScoreUnit.Length > 0 ? " " + r.Input.ScoreUnit : "") : "–", Ui.Text);
                 Cell(grid, row, 3, Head(r, "cpu.temp"), Ui.Text);
                 Cell(grid, row, 4, Head(r, "cpu.clock"), Ui.Text);
                 Cell(grid, row, 5, Head(r, "gpu.clock"), Ui.Text);
@@ -196,7 +198,13 @@ namespace MetricLens.Viewer
             var chosen = _all.Where(r => _include[r].IsChecked == true).Select(r => r.Input).ToList();
             _open.IsEnabled = _save.IsEnabled = false;
             _stability.Children.Clear();
-            if (chosen.Count < 2) { _status.Text = Loc.T("Tick two or more runs to combine."); _result = null; return; }
+            if (chosen.Count < 2)
+            {
+                _status.Text = Loc.T("Tick two or more runs to combine.");
+                _stability.Children.Add(Ui.Note(Loc.T("Tick two runs to see stability.")));
+                _result = null;
+                return;
+            }
             _status.Text = Loc.F("Averaging {0} runs…", chosen.Count);
             AggregateResult res;
             try { res = await Task.Run(() => Aggregate.Build(chosen, Threshold())); }
@@ -207,14 +215,14 @@ namespace MetricLens.Viewer
             {
                 var line = new TextBlock { Margin = new Thickness(0, 2, 0, 2), TextWrapping = TextWrapping.Wrap };
                 line.Inlines.Add(new System.Windows.Documents.Run(f.Label + ":  "));
-                line.Inlines.Add(new System.Windows.Documents.Run(f.Percent.ToString("0.0", CultureInfo.CurrentCulture) + " %  " + (f.Passes ? "passes" : Loc.T("below 97 %")))
+                line.Inlines.Add(new System.Windows.Documents.Run(f.Percent.ToString("0.0", CultureInfo.CurrentCulture) + " %  " + (f.Passes ? Loc.T("passes") : Loc.T("below 97 %")))
                     { FontWeight = FontWeights.SemiBold, Foreground = f.Passes ? Ui.Good : Ui.Warn });
                 line.Inlines.Add(new System.Windows.Documents.Run("   " + Loc.F("worst {0} {1} ({2}), best {3} {1} ({4})", Ui.Num(f.Worst), f.Unit, f.WorstRun, Ui.Num(f.Best), f.BestRun)) { Foreground = Ui.Muted });
                 Fmt.Tabular(line);
                 _stability.Children.Add(line);
             }
             if (res.Stability.Count == 0) _stability.Children.Add(Ui.Note(Loc.T("No value every run has (score, FPS or clocks).")));
-            _status.Text = (note != null ? note + " " : "") + Loc.F("{0}: {1} samples every {2} s, {3} sensors", res.Average.Name, res.Average.Count, Ui.Num(res.Step), res.Average.Series.Count) + (res.Score.HasValue ? Loc.F(", average score {0}{1}", Ui.Num(res.Score.Value), (res.ScoreUnit.Length > 0 ? " " + res.ScoreUnit : "")) : "") + ".";
+            _status.Text = (note != null ? note + " " : "") + Loc.F("{0}: {1} samples every {2} s, {3} sensors", res.Average.Name, res.Average.Count, Ui.Num(res.Step), res.Average.Series.Count) + (res.Score.HasValue ? Loc.F(", average score {0}{1}", Scores.Format(res.Score.Value), (res.ScoreUnit.Length > 0 ? " " + res.ScoreUnit : "")) : "") + ".";
             _open.IsEnabled = _save.IsEnabled = true;
         }
 

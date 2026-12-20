@@ -123,6 +123,12 @@ namespace MetricLens.Viewer
             if (_layerStale) _layer.InvalidateVisual();
         }
 
+        // True while the graphs are saved as a picture: no values box, so a pinned cursor does not cover every graph.
+        public bool NoTooltip;
+
+        // The cursor layer drawn again now (the values box shows or hides with NoTooltip).
+        public void RefreshLayer() { _layer.InvalidateVisual(); }
+
         // Draws what was skipped, in view or not (before the graphs are saved as a picture).
         public void RefreshAll()
         {
@@ -164,6 +170,11 @@ namespace MetricLens.Viewer
                 RingPen = Frozen(new Pen(Ui.Surface, 2));
                 SelBrush = Ui.Br("#303A5FCD");
                 TipBack = Ui.Br("#F02B2B2F");
+                // A lane's compact box lets the lines show through a little (the same colour, see-through).
+                var lane = TipBack.Clone();
+                lane.Opacity = 0.8;
+                lane.Freeze();
+                LaneTipBack = lane;
                 TipEdge = Frozen(new Pen(Ui.Br("#4A4B55"), 1));
                 ThermalBand = Ui.Br("#26FF6E6E");
                 OtherBand = Ui.Br("#22FFB74D");
@@ -357,20 +368,25 @@ namespace MetricLens.Viewer
             if (data) DrawTooltip(dc, h);
         }
 
-        static Brush TipBack;
+        static Brush TipBack, LaneTipBack;
         static Pen TipEdge;
 
-        // Next to the cursor in the chart under the pointer: this chart's sensors, a column per run with its value at the
-        // cursor, and a column per run B-D with its difference to A. As many lines as fit; the rest are in the table.
+        // Next to the cursor in every graph (the cursor is shared, so each graph shows its own values at the same moment):
+        // this chart's sensors, a column per run with its value at the cursor, and a column per run B-D with its
+        // difference to A. A lane of the side by side view shows only its own run. As many lines as fit; the rest are in
+        // the table. Marker texts show only in the graph under the pointer. A lane is narrow, so its box is compact: a colour
+        // swatch and the value per line (the legend names the colours), see-through, inside the plot on the side of the
+        // cursor with more room.
         void DrawTooltip(DrawingContext dc, double h)
         {
             var cur = _ws.Cursor;
-            if (!_hovered || _selecting || _panning || !cur.HasValue || cur.Value < _ws.XMin || cur.Value > _ws.XMax) return;
-            var runs = _ws.Runs;
+            if (NoTooltip || _selecting || _panning || !cur.HasValue || cur.Value < _ws.XMin || cur.Value > _ws.XMax) return;
+            var runs = DrawRuns.ToList();
             int n = runs.Count;
             var list = _g.Series.Where(_ws.Visible).ToList();
             if (n == 0 || list.Count == 0) return;
             double t = cur.Value;
+            bool compact = _only != null;
             const double pad = 7, gap = 12, lineH = 15, sw = 9;
 
             // Columns: name | A..D | B−A..D−A
@@ -389,11 +405,14 @@ namespace MetricLens.Viewer
             foreach (var s in shown)
             {
                 var cells = new FormattedText[cols];
-                var name = Text(_g.Label(s), Ui.Text, 11);
-                name.MaxTextWidth = 150;
-                name.MaxLineCount = 1;
-                name.Trimming = TextTrimming.CharacterEllipsis;
-                cells[0] = name;
+                if (!compact)
+                {
+                    var name = Text(_g.Label(s), Ui.Text, 11);
+                    name.MaxTextWidth = 150;
+                    name.MaxLineCount = 1;
+                    name.Trimming = TextTrimming.CharacterEllipsis;
+                    cells[0] = name;
+                }
                 double a = double.NaN;
                 for (int i = 0; i < n; i++)
                 {
@@ -411,9 +430,10 @@ namespace MetricLens.Viewer
                 if (header[c] != null && c > 0) widths[c] = header[c].Width;
                 foreach (var r in rows) if (r[c] != null) widths[c] = Math.Max(widths[c], c == 0 ? r[c].Width + sw + 5 : r[c].Width);
             }
+            if (compact) widths[0] = sw;
             var moreText = more > 0 ? Text(Loc.F("+{0} more in the table", more), Ui.Muted, 11) : null;
             // The full text of markers at the cursor (WHEA errors, alerts, notes), in their colour, under the time.
-            var marks = MarkerTexts(t, _only == null && n > 1);
+            var marks = _hovered ? MarkerTexts(t, _only == null && n > 1) : new List<FormattedText>();
             double w = widths.Sum() + gap * (cols - 1);
             w = Math.Max(w, header[0].Width);
             if (moreText != null) w = Math.Max(w, moreText.Width);
@@ -423,12 +443,24 @@ namespace MetricLens.Viewer
             double boxH = pad * 2 + lineH * (1 + rows.Count + (moreText != null ? 1 : 0)) + marksH;
 
             double cx = X(t);
-            double x0 = cx + 14;
-            if (x0 + w > ActualWidth - 2) x0 = cx - 14 - w;
-            x0 = Math.Max(2, x0);
+            double x0;
+            if (compact)
+            {
+                // Inside the plot, on the side of the cursor with more room; never over the y axis labels.
+                double right = Left + PlotWidth;
+                x0 = right - cx >= cx - Left ? cx + 10 : cx - 10 - w;
+                x0 = Math.Max(Left + 2, Math.Min(x0, right - 2 - w));
+                x0 = Math.Max(Left, x0);
+            }
+            else
+            {
+                x0 = cx + 14;
+                if (x0 + w > ActualWidth - 2) x0 = cx - 14 - w;
+                x0 = Math.Max(2, x0);
+            }
             double y0 = Top + 2;
             if (y0 + boxH > h - 2) y0 = Math.Max(0, h - 2 - boxH);
-            dc.DrawRoundedRectangle(TipBack, TipEdge, new Rect(x0, y0, w, boxH), 5, 5);
+            dc.DrawRoundedRectangle(compact ? LaneTipBack : TipBack, TipEdge, new Rect(x0, y0, w, boxH), 5, 5);
 
             double y = y0 + pad;
             dc.DrawText(header[0], new Point(x0 + pad, y));
@@ -448,7 +480,7 @@ namespace MetricLens.Viewer
                 y += lineH;
                 var r = rows[k];
                 dc.DrawRoundedRectangle(_ws.ColorOf(shown[k].Id), null, new Rect(x0 + pad, y + (lineH - sw) / 2 - 1, sw, sw), 2, 2);
-                dc.DrawText(r[0], new Point(x0 + pad + sw + 5, y));
+                if (r[0] != null) dc.DrawText(r[0], new Point(x0 + pad + sw + 5, y));
                 colX = x0 + pad + widths[0] + gap;
                 for (int c = 1; c < cols; c++)
                 {
@@ -711,7 +743,7 @@ namespace MetricLens.Viewer
                 _ws.FireCursor();
                 return;
             }
-            // A pinned cursor does not move, but the tooltip shows in the chart under the pointer.
+            // A pinned cursor does not move; the chart under the pointer adds the marker texts to its values box.
             if (!_hovered) { _hovered = true; if (_ws.Pinned) _layer.InvalidateVisual(); }
             _ws.SetCursor(TimeAt(x));
         }
@@ -740,7 +772,17 @@ namespace MetricLens.Viewer
         protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
         {
             Focus();
-            if (e.ClickCount == 2) { _down = false; _ws.Fit(); e.Handled = true; return; }
+            if (e.ClickCount == 2)
+            {
+                // The first click of the double-click pinned the cursor: free it again (Fit's redraw shows that, one event;
+                // the next mouse move puts the cursor back under the pointer).
+                _down = false;
+                _ws.Pinned = false;
+                _ws.Cursor = null;
+                _ws.Fit();
+                e.Handled = true;
+                return;
+            }
             _downX = e.GetPosition(this).X;
             _down = true;
             _selecting = false;

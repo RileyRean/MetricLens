@@ -33,7 +33,8 @@ namespace MetricLens.Data
         readonly int _columns;
         readonly int _flushSeconds;
         readonly StringBuilder _line = new StringBuilder(1024);
-        DateTime _lastDiskFlush = DateTime.UtcNow;
+        // Environment.TickCount64 (monotonic): a clock set back must not stop the flushes to the disk.
+        long _lastDiskFlush = Environment.TickCount64;
         bool _closed;
 
         public string Path { get; private set; }
@@ -143,8 +144,8 @@ namespace MetricLens.Data
         void Commit(bool toDisk)
         {
             _w.Flush();
-            var now = DateTime.UtcNow;
-            if (toDisk || _flushSeconds == 0 || (now - _lastDiskFlush).TotalSeconds >= _flushSeconds)
+            long now = Environment.TickCount64;
+            if (toDisk || _flushSeconds == 0 || now - _lastDiskFlush >= _flushSeconds * 1000L)
             {
                 _fs.Flush(true);
                 _lastDiskFlush = now;

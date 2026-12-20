@@ -649,7 +649,8 @@ namespace MetricLens.Tests
             Directory.CreateSymbolicLink(link, elsewhere);
             Save(new CollectorSettings { RecordingsFolder = chosen });
             var clock = new DateTime(2026, 12, 14, 12, 0, 0);
-            var e = new CollectorEngine(_ => new FakeSensors(), () => new string[0]) { Now = () => clock };
+            // Polls an hour apart stand for an hour of polls: the steady clock must count the whole step.
+            var e = new CollectorEngine(_ => new FakeSensors(), () => new string[0]) { Now = () => clock, MaxStepSeconds = 7200 };
             e.Start();
             string first = e.SessionPath;
             // The first poll and the hourly retries keep the session while the link is there.

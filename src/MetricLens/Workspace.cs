@@ -21,6 +21,8 @@ namespace MetricLens.Viewer
         public int Slot;
         public double Anchor;
         public string AnchorText = Loc.T("Start of the recording");
+        // Lined up at the start of the recording (no event): compare this, never AnchorText (shown text, rule 15).
+        public bool AnchorAtStart = true;
         public double Offset;
         // Live runs: the markers shown in the runs bar and the graphs' top bar, and failed reads in a row.
         public int MarkersSeen;
@@ -100,6 +102,7 @@ namespace MetricLens.Viewer
         {
             Anchor = m != null ? m.T : 0;
             AnchorText = m != null ? m.Text : Loc.T("Start of the recording");
+            AnchorAtStart = m == null;
         }
 
         // Captures line up at their first benchmark start; sessions at their start.
@@ -280,9 +283,20 @@ namespace MetricLens.Viewer
         {
             if (hidden == _windowHidden) return;
             _windowHidden = hidden;
-            if (hidden) { _live.Stop(); return; }
+            if (hidden || _closed) { _live.Stop(); return; }
             _live.Start();
             LiveTick();
+        }
+
+        bool _closed;
+
+        // The window of this workspace is gone (closed, or made again for a new look): the live timer stops for good. A
+        // running DispatcherTimer is kept by the dispatcher, and through its Tick by this workspace and every page that
+        // listens to it, so an old window would otherwise stay in memory (and keep reading live files) until MetricLens quits.
+        public void Close()
+        {
+            _closed = true;
+            _live.Stop();
         }
 
         public void Say(string m) { var h = Message; if (h != null) h(m); }
@@ -801,7 +815,9 @@ namespace MetricLens.Viewer
                         r.ReadErrors = 0;
                         if (r.Custom != null) r.Custom.Extend();
                     }
-                    catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                    // Any failure counts (not only IO): a file that always throws must not be retried and logged
+                    // every second for as long as the window is open.
+                    catch (Exception ex)
                     {
                         if (++r.ReadErrors == 1) Log.Warn("Live update of " + r.Rec.Path + ": " + ex.Message);
                         if (r.ReadErrors < MaxReadErrors) continue;

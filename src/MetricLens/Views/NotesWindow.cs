@@ -121,20 +121,30 @@ namespace MetricLens.Viewer
             _source.Text = src.Length == 0 || src == "manual" ? "" : Loc.F("Imported from {0}.", src == ScoreImport.Source3DMark ? Loc.T("3DMark's result file") : src == ScoreImport.SourceCinebench ? Loc.T("a Cinebench log") : src == ScoreImport.SourcePresentMon ? Loc.T("PresentMon's frame times (average FPS)") : src);
         }
 
-        bool TryScore(out double? score)
+        // The typed score (Scores.ParseScore: one '.' or ',' is the decimal mark in any language). False with why when it
+        // cannot be read for sure.
+        bool TryScore(out double? score, out string why)
         {
             score = null;
-            string t = (_score.Text ?? "").Trim().Replace(" ", "");
-            if (t.Length == 0) return true;
+            why = null;
             double v;
-            if (double.TryParse(t, NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.CurrentCulture, out v)
-                || double.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out v))
+            switch (Scores.ParseScore(_score.Text, CultureInfo.CurrentCulture, out v))
             {
-                if (double.IsNaN(v) || double.IsInfinity(v) || Math.Abs(v) > 1e12) return false;
-                score = v;
-                return true;
+                case Scores.ParseResult.Empty: return true;
+                case Scores.ParseResult.Ok: score = v; return true;
+                case Scores.ParseResult.Ambiguous:
+                    why = Loc.T("The score could be read two ways. Write it without thousands separators, with one '.' or ',' for decimals: 27980 or 12.5.");
+                    return false;
+                default:
+                    why = Loc.T("The score must be a number.");
+                    return false;
             }
-            return false;
+        }
+
+        bool TryScore(out double? score)
+        {
+            string why;
+            return TryScore(out score, out why);
         }
 
         void ShowPerWatt()
@@ -167,7 +177,8 @@ namespace MetricLens.Viewer
         {
             if (_readOnly) return;
             double? score;
-            if (!TryScore(out score)) { _error.Text = Loc.T("The score must be a number."); return; }
+            string why;
+            if (!TryScore(out score, out why)) { _error.Text = why; return; }
             var m = new RunMeta
             {
                 Label = _label.Text ?? "",

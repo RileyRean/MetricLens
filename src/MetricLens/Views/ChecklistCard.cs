@@ -27,7 +27,7 @@ namespace MetricLens.Viewer
             _runSetup = runSetup;
             Visibility = Visibility.Collapsed;
             var hide = Ui.Button(Loc.T("Hide"), Loc.T("Hide this list (it also goes away by itself once everything is done)."));
-            hide.Click += (s, a) => { _main.Workspace.S.ChecklistHidden = true; _main.Workspace.S.Save(); Visibility = Visibility.Collapsed; };
+            hide.Click += (s, a) => { _main.Workspace.S.ChecklistHidden = true; _main.Workspace.S.Save(); Visibility = Visibility.Collapsed; OffersSetup = false; };
             var diag = Ui.Button(Loc.T("Copy diagnostics"), Loc.T("Copy versions, states and the end of both logs to the clipboard, for a bug report."));
             diag.Click += (s, a) => DiagnosticsReport.Copy(m => { _status.Text = m; _main.Workspace.Say(m); });
             var card = Ui.Card(Ui.Stack(
@@ -40,9 +40,12 @@ namespace MetricLens.Viewer
         }
 
         // Reads the state on a worker, then shows what is missing (or hides itself).
+        // The list shows a Run setup button now (Home then leaves out its own).
+        public bool OffersSetup { get; private set; }
+
         public async void Refresh()
         {
-            if (_main.Workspace.S.ChecklistHidden) { Visibility = Visibility.Collapsed; return; }
+            if (_main.Workspace.S.ChecklistHidden) { Visibility = Visibility.Collapsed; OffersSetup = false; return; }
             if (_checking) return;
             _checking = true;
             List<ChecklistItem> items;
@@ -54,8 +57,9 @@ namespace MetricLens.Viewer
 
         public void Show(List<ChecklistItem> items)
         {
-            if (_main.Workspace.S.ChecklistHidden || Checklist.AllDone(items)) { Visibility = Visibility.Collapsed; return; }
+            if (_main.Workspace.S.ChecklistHidden || Checklist.AllDone(items)) { Visibility = Visibility.Collapsed; OffersSetup = false; return; }
             Visibility = Visibility.Visible;
+            OffersSetup = items.Any(x => !x.Done && x.Action == Checklist.ActSetup && x.ActionText.Length > 0);
             _rows.Children.Clear();
             foreach (var it in items) _rows.Children.Add(Row(it));
         }
@@ -102,7 +106,7 @@ namespace MetricLens.Viewer
             };
             g.Children.Add(mark);
             var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-            text.Children.Add(new TextBlock { Text = it.Title, Foreground = it.Done ? Ui.Muted : Ui.Text, FontWeight = it.Done ? FontWeights.Normal : FontWeights.SemiBold });
+            text.Children.Add(new TextBlock { Text = it.Done || it.Todo.Length == 0 ? it.Title : it.Todo, Foreground = it.Done ? Ui.Muted : Ui.Text, FontWeight = it.Done ? FontWeights.Normal : FontWeights.SemiBold });
             if (!it.Done) text.Children.Add(new TextBlock { Text = it.Next, Foreground = Ui.Muted, FontSize = 12, TextWrapping = TextWrapping.Wrap });
             Grid.SetColumn(text, 1);
             g.Children.Add(text);

@@ -190,6 +190,10 @@ namespace MetricLens.Viewer
                     Say(why);
                     return;
                 }
+                // Busy while it runs: a new look (theme or language) makes the main window again, which would lose this
+                // page and with it the test; the rebuild waits, and closing asks to wait until the test ends.
+                _ws.BeginBusy(Loc.T("the stress test"));
+                _busy = true;
                 Log.Info("Stress test started: " + name + " (" + _exe + ")");
                 Say(Loc.F("Stress test running: {0}. The collector records it as a capture.", name));
                 _timer.Start();
@@ -269,7 +273,10 @@ namespace MetricLens.Viewer
             if (_job != null) { _job.Dispose(); _job = null; }
             foreach (var h in _held) h.Dispose();
             _held.Clear();
+            if (_busy) { _busy = false; _ws.EndBusy(); }
         }
+
+        bool _busy;
 
         void ShowRun()
         {

@@ -38,7 +38,7 @@ namespace MetricLens
                 { "#C8C8C8", "#55565E" }, { "#A8A8A8", "#5C5D66" }, { "#9C9C9C", "#6E6F78" }, { "#8A8A8A", "#7F7F86" },
                 { "#7A7A7A", "#9A9BA3" }, { "#555555", "#B8B9C0" },
                 // status (also text): darker steps that read on white
-                { "#7BD88F", "#1E8A3C" }, { "#FFB74D", "#B25E00" }, { "#FF6E6E", "#C62828" },
+                { "#7BD88F", "#1E8A3C" }, { "#FFB74D", "#9A4F00" }, { "#FF6E6E", "#C62828" },
                 { "#26FF6E6E", "#2EE53935" }, { "#22FFB74D", "#33FFA726" },
                 // surfaces
                 { "#242424", "#FFFFFF" }, { "#1B1B1F", "#F4F4F6" }, { "#1E1F24", "#F6F6F8" }, { "#141414", "#ECECEF" },

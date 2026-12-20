@@ -64,6 +64,9 @@ namespace MetricLens.Viewer
             Run("description " + Name + " \"Records hardware sensors from every start of Windows for the MetricLens viewer.\"", out o);
             // Restart after a crash: 5 s, 5 s, then 1 min; the failure count resets after a day.
             Run("failure " + Name + " reset= 86400 actions= restart/5000/restart/5000/restart/60000", out o);
+            // Also when the service stops by itself with an exit code other than 0 (the collector after an error), not only
+            // when its process crashes.
+            Run("failureflag " + Name + " 1", out o);
             return Start();
         }
 
@@ -118,9 +121,17 @@ namespace MetricLens.Viewer
 
         public static string Stop()
         {
+            bool stopping;
+            return Stop(out stopping);
+        }
+
+        // stopping: sc.exe stopped the service, or it was not running (callers test this, never the text).
+        public static string Stop(out bool stopping)
+        {
             string o;
             int code = Run("stop " + Name, out o);
-            return code == 0 || code == 1062 ? Loc.T("The collector is stopping; its files are closed properly.") : Loc.F("Not stopped: {0}", o.Trim());
+            stopping = code == 0 || code == 1062;
+            return stopping ? Loc.T("The collector is stopping; its files are closed properly.") : Loc.F("Not stopped: {0}", o.Trim());
         }
 
         static int Run(string args, out string output)

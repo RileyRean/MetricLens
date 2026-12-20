@@ -528,8 +528,20 @@ namespace MetricLens.Viewer
 
         bool _stateBusy;
 
-        // sc.exe and the registry are asked on a worker thread, so the window never waits for them.
+        // sc.exe and the registry are asked on a worker thread, so the window never waits for them. Called by a timer
+        // (async void): a failure shows in the state line instead of ending MetricLens.
         async void ShowState()
+        {
+            try { await ShowStateCore(); }
+            catch (Exception ex)
+            {
+                Log.Warn("Collector state: " + ex.Message);
+                _state.Text = Loc.F("The collector's state could not be read: {0}", ex.Message);
+                _state.Foreground = Ui.Warn;
+            }
+        }
+
+        async System.Threading.Tasks.Task ShowStateCore()
         {
             if (_stateBusy) return;
             _stateBusy = true;

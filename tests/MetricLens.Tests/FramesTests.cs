@@ -96,7 +96,7 @@ namespace MetricLens.Tests
         public void ReadsPresentMon2()
         {
             var csv = new PresentMonCsv();
-            string row1 = "game.exe,1234,0x1,DXGI,0,0,1,Hardware: Independent Flip,Application,1.500,NA,16.6,16.7,0.1,1.2,20.0,NA,16.667,10,6,1,9,8,1,25.5,16.7,NA,NA,NA,NA,NA";
+            string row1 = "game.exe,1234,0x1,DXGI,0,0,1,Hardware: Independent Flip,Application,1.500,NA,16.6,16.7,0.1,1.2,20.0,NA,16.667,10,6,1,9,8,1,25.5,16.7,NA,NA,NA,41.25,38.5";
             string row2 = "game.exe,1234,0x1,DXGI,0,0,1,Hardware: Independent Flip,Application,1.517,NA,16.6,NA,0.1,1.2,NA,NA,16.9,10,6,1,9,8,1,NA,NA,NA,NA,NA,NA,NA";
             var f = Parse(csv, V2Header + "\r\n" + row1 + "\r\n" + row2 + "\r\n");
             Assert.True(csv.HasHeader);
@@ -109,6 +109,27 @@ namespace MetricLens.Tests
             Assert.Equal(16.9, f[1].FrameTimeMs, 6);
             // Not displayed: no latency.
             Assert.True(double.IsNaN(f[1].LatencyMs));
+            // Input latency: AllInputToPhotonLatency is preferred over ClickToPhotonLatency; NA (no input) is NaN.
+            Assert.True(csv.HasInputLatency);
+            Assert.Equal(41.25, f[0].InputLatencyMs, 6);
+            Assert.True(double.IsNaN(f[1].InputLatencyMs));
+        }
+
+        [Fact]
+        public void ReadsInputLatencyColumnsByName()
+        {
+            // Only ClickToPhotonLatency, in another place; negative and far too large values are NaN.
+            var csv = new PresentMonCsv();
+            var f = Parse(csv, "Application,ProcessID,CPUStartTime,ClickToPhotonLatency,FrameTime,DisplayLatency\n"
+                + "g.exe,1,0.5,22.5,16.6,30\n"
+                + "g.exe,1,0.6,-1,16.6,30\n"
+                + "g.exe,1,0.7,99999,16.6,30\n");
+            Assert.True(csv.HasInputLatency);
+            Assert.Equal(3, f.Count);
+            Assert.Equal(22.5, f[0].InputLatencyMs, 6);
+            Assert.True(double.IsNaN(f[1].InputLatencyMs));
+            Assert.True(double.IsNaN(f[2].InputLatencyMs));
+            Assert.Equal(30, f[2].LatencyMs, 6);
         }
 
         [Fact]
@@ -126,6 +147,9 @@ namespace MetricLens.Tests
             Assert.Equal(8.333, f[0].FrameTimeMs, 6);
             Assert.Equal(12.5, f[0].LatencyMs, 6);
             Assert.True(double.IsNaN(f[1].LatencyMs));
+            // 1.x has no input latency.
+            Assert.False(csv.HasInputLatency);
+            Assert.True(double.IsNaN(f[0].InputLatencyMs));
         }
 
         [Fact]
@@ -190,17 +214,19 @@ namespace MetricLens.Tests
         public void AccumulatorGivesOneRowPerPoll()
         {
             var a = new FrameAccumulator();
-            a.Add(10, 20);
+            a.Add(10, 20, 50);
             a.Add(20, double.NaN);
-            a.Add(30, 40);
-            var row = new float[6];
+            a.Add(30, 40, double.NaN);
+            var row = new float[2 + FrameSeries.Count];
             a.Take(row, 2);
             Assert.Equal(1000f * 3 / 60, row[2], 3);
             Assert.Equal(20f, row[3], 3);
             Assert.Equal(30f, row[4], 3);
             Assert.Equal(30f, row[5], 3);
+            Assert.Equal(50f, row[6], 3);
+            Assert.Equal(FrameSeries.Count, FrameSeries.All().Count);
             a.Take(row, 2);
-            Assert.True(float.IsNaN(row[2]) && float.IsNaN(row[3]) && float.IsNaN(row[4]) && float.IsNaN(row[5]));
+            Assert.True(float.IsNaN(row[2]) && float.IsNaN(row[3]) && float.IsNaN(row[4]) && float.IsNaN(row[5]) && float.IsNaN(row[6]));
         }
     }
 
@@ -548,12 +574,29 @@ namespace MetricLens.Tests
         }
 
         [Fact]
+        public void OldSideFileWithoutInputLatencyLoads()
+        {
+            // A side file from before the input latency column: three columns, still read in full.
+            var text = "# MetricLens frames,1\r\nt_s,frametime_ms,latency_ms\r\n0.5,16.67,20.25\r\n0.517,16.9,\r\n";
+            var d = FrameLog.Read(new MemoryStream(Encoding.ASCII.GetBytes(text)));
+            Assert.True(d.Valid);
+            Assert.Equal(2, d.Count);
+            Assert.Equal(0, d.Bad);
+            Assert.Equal(20.25f, d.Latency[0], 3);
+            Assert.True(float.IsNaN(d.Latency[1]));
+            Assert.True(d.InputLatency.All(float.IsNaN));
+            // Lines without input latency are written the old way.
+            Assert.Equal("0.5,16.67,20.25", FrameLog.Line(0.5, 16.67, 20.25));
+            Assert.Equal("0.5,16.67,,12", FrameLog.Line(0.5, 16.67, double.NaN, 12));
+        }
+
+        [Fact]
         public void SideFileRoundTripAndCutLastLine()
         {
             string rec = Path.Combine(_dir, "run.csv");
             using (var w = new FrameLogWriter(FrameLog.PathFor(rec), 0))
             {
-                w.Add(0.5, 16.67, 20.25);
+                w.Add(0.5, 16.67, 20.25, 33.5);
                 w.Add(0.517, 16.9, double.NaN);
                 w.Commit();
             }
@@ -564,6 +607,8 @@ namespace MetricLens.Tests
             Assert.Equal(16.67f, d.FrameTimes[0], 3);
             Assert.Equal(20.25f, d.Latency[0], 3);
             Assert.True(float.IsNaN(d.Latency[1]));
+            Assert.Equal(33.5f, d.InputLatency[0], 3);
+            Assert.True(float.IsNaN(d.InputLatency[1]));
             Assert.True(Library.IsSideFile(Path.GetFileName(FrameLog.PathFor(rec))));
             Assert.False(Library.IsSideFile("run.csv"));
             Assert.Equal(Library.FramesSuffix, FrameLog.Suffix);
@@ -628,9 +673,9 @@ namespace MetricLens.Tests
                 if (fc != null && capture == null)
                 {
                     capture = e.CapturePath;
-                    var csv = "Application,ProcessID,CPUStartTime,MsBetweenPresents,FrameTime,DisplayLatency\n"
-                        + string.Concat(Enumerable.Range(0, 99).Select(k => "3DMarkTimeSpy.exe,1," + (k * 0.01).ToString(System.Globalization.CultureInfo.InvariantCulture) + ",10,10,15\n"))
-                        + "3DMarkTimeSpy.exe,1,1.0,100,100,NA\n";
+                    var csv = "Application,ProcessID,CPUStartTime,MsBetweenPresents,FrameTime,DisplayLatency,AllInputToPhotonLatency\n"
+                        + string.Concat(Enumerable.Range(0, 99).Select(k => "3DMarkTimeSpy.exe,1," + (k * 0.01).ToString(System.Globalization.CultureInfo.InvariantCulture) + ",10,10,15," + (k % 2 == 0 ? "25" : "NA") + "\n"))
+                        + "3DMarkTimeSpy.exe,1,1.0,100,100,NA,NA\n";
                     fc.Pump(new MemoryStream(Encoding.ASCII.GetBytes(csv)));
                 }
                 clock = clock.AddSeconds(1);
@@ -644,6 +689,8 @@ namespace MetricLens.Tests
             Assert.Equal("FPS", rec.Get(FrameSeries.Fps).Info.Unit);
             Assert.Contains(rec.Get(FrameSeries.Fps).Values, v => !float.IsNaN(v));
             Assert.Contains(rec.Get(FrameSeries.Latency).Values, v => Math.Abs(v - 15) < 0.01);
+            Assert.Contains(rec.Get(FrameSeries.InputLatency).Values, v => Math.Abs(v - 25) < 0.01);
+            Assert.Equal("25", rec.Meta["frames.input_latency_avg_ms"]);
             Assert.Equal("100", rec.Meta["frames.count"]);
             Assert.Equal("91.74", rec.Meta["frames.avg_fps"]);
             Assert.Equal("10", rec.Meta["frames.low1"]);
@@ -652,6 +699,8 @@ namespace MetricLens.Tests
             var d = FrameLog.Read(capture);
             Assert.Equal(100, d.Count);
             Assert.True(d.T[0] >= 0);
+            Assert.Equal(25f, d.InputLatency[0], 3);
+            Assert.True(float.IsNaN(d.InputLatency[1]));
             // The side file is not a recording of its own.
             Assert.DoesNotContain(Library.List(s, "").Select(x => x.Path), p => Library.IsSideFile(Path.GetFileName(p)));
         }

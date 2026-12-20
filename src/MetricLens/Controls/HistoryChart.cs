@@ -156,8 +156,9 @@ namespace MetricLens.Viewer
                     double v = first.Value(_points[i]);
                     if (cap.Length == 0 || double.IsNaN(v)) continue;
                     var t = Text(cap, 11, Ui.Text);
-                    double x = Math.Max(2, Math.Min(w - Right - t.Width, xs[i] - t.Width / 2));
-                    if (x < capRight + 4) continue;
+                    // Inside the plot: left of Left are the y-axis labels, which a caption must not cover.
+                    double x = Math.Max(Left + 2, Math.Min(w - Right - t.Width, xs[i] - t.Width / 2));
+                    if (x < capRight + 4 || x + t.Width > w - Right + 0.5) continue;
                     double y = Y(v) - 8 - t.Height;
                     if (y < 0) y = Y(v) + 8;
                     dc.DrawText(t, new Point(x, y));

@@ -419,6 +419,44 @@ namespace MetricLens.Data
             return v.ToString(a >= 1000 ? "#,0" : a >= 100 ? "0.#" : a >= 10 ? "0.##" : "0.###", CultureInfo.CurrentCulture);
         }
 
+        public enum ParseResult { Ok, Empty, NotNumber, Ambiguous }
+
+        // A score typed by the user. Spaces (also no-break ones) are dropped. One '.' or ',' is the decimal mark in any
+        // language, so "12.5" and "12,5" are both 12.5 (the current culture's parsing would read "12.5" as 125 in German).
+        // Refused as ambiguous: more than one separator ("1.234,5", "27,980.5"), and one that is the culture's thousands
+        // separator followed by exactly three digits ("27,980" in English, "27.980" in German), which could mean either.
+        // Only digits, one separator and a leading sign; at most 1e12.
+        public static ParseResult ParseScore(string text, CultureInfo culture, out double value)
+        {
+            value = double.NaN;
+            var sb = new System.Text.StringBuilder();
+            foreach (char c in text ?? "") if (!char.IsWhiteSpace(c) && c != '\u00A0' && c != '\u202F') sb.Append(c);
+            string t = sb.ToString();
+            if (t.Length == 0) return ParseResult.Empty;
+            int start = t[0] == '-' || t[0] == '+' ? 1 : 0;
+            int sep = -1, seps = 0, digits = 0;
+            for (int i = start; i < t.Length; i++)
+            {
+                char c = t[i];
+                if (c >= '0' && c <= '9') digits++;
+                else if (c == '.' || c == ',') { seps++; sep = i; }
+                else return ParseResult.NotNumber;
+            }
+            if (digits == 0) return ParseResult.NotNumber;
+            if (seps > 1) return ParseResult.Ambiguous;
+            if (seps == 1)
+            {
+                string group = (culture ?? CultureInfo.InvariantCulture).NumberFormat.NumberGroupSeparator;
+                bool isGroup = group == t[sep].ToString();
+                if (isGroup && t.Length - sep - 1 == 3 && sep > start) return ParseResult.Ambiguous;
+            }
+            double v;
+            if (!double.TryParse(t.Replace(',', '.'), NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out v)
+                || double.IsNaN(v) || double.IsInfinity(v) || Math.Abs(v) > 1e12) return ParseResult.NotNumber;
+            value = v;
+            return ParseResult.Ok;
+        }
+
         // "pts/W", "FPS/W", "points/W".
         public static string PerWattUnit(string unit)
         {

@@ -17,6 +17,8 @@ namespace MetricLens.CollectorHost
     public static class Program
     {
         public const string ServiceName = "MetricLens";
+        // Set when the worker ended by an error, so Main returns 1 (the host itself stops without one).
+        public static volatile bool Failed;
 
         public static int Main(string[] args)
         {
@@ -59,7 +61,7 @@ namespace MetricLens.CollectorHost
                     builder.Services.Configure<HostOptions>(o => o.ShutdownTimeout = TimeSpan.FromSeconds(15));
                     builder.Services.AddHostedService<Worker>();
                     builder.Build().Run();
-                    return 0;
+                    return Failed ? 1 : 0;
                 }
                 catch (Exception ex)
                 {
@@ -84,27 +86,41 @@ namespace MetricLens.CollectorHost
                 OpenWhea = () => new EventLogWheaSource(),
                 Version = Assembly.GetExecutingAssembly().GetName().Version?.ToString() ?? ""
             };
+            bool failed = false;
             try
             {
                 engine.Start();
                 if (!engine.AsService) Console.WriteLine("Collecting " + engine.Columns.Count + " sensors to " + engine.SessionPath + ". Press Ctrl+C to stop.");
-                var next = DateTime.UtcNow;
+                // On a monotonic clock: a wall clock set back would make the wait that much longer (FixedRate).
+                var rate = new FixedRate(Environment.TickCount64);
                 while (!stop.IsCancellationRequested)
                 {
                     engine.Tick();
-                    // Fixed rate: the next poll is due one interval after the last one was due, not after it finished.
-                    next = next.AddMilliseconds(engine.IntervalMs);
-                    var wait = next - DateTime.UtcNow;
-                    if (wait < TimeSpan.Zero) { next = DateTime.UtcNow; wait = TimeSpan.Zero; }
+                    int wait = rate.NextWait(Environment.TickCount64, engine.IntervalMs);
                     try { await Task.Delay(wait, stop); } catch (TaskCanceledException) { break; }
                 }
             }
-            catch (Exception ex) { Log.Error("Collector stopped by an error: " + ex); throw; }
+            catch (Exception ex) { failed = true; Log.Error("Collector stopped by an error: " + ex); }
             finally
             {
                 // Service stop and Windows shut down both end here: the files get their end line.
-                engine.Dispose();
+                try { engine.Dispose(); }
+                // A stop asked for (Pause recording, sc stop, shut down) is never a failure, even when closing the files
+                // failed: Windows' recovery must not start a service the user just stopped.
+                catch (Exception ex) { failed |= !stop.IsCancellationRequested; Log.Error("Collector stop failed: " + ex); }
             }
+            if (!failed) return;
+            Program.Failed = true;
+            Environment.ExitCode = 1;
+            if (engine.AsService)
+            {
+                // A service that stops itself cleanly reports exit code 0 and Windows' recovery (sc failure) never restarts
+                // it: end the process with a non-zero code instead, after the files got their end line above.
+                Log.Error("Ending the service process with exit code 1 so Windows restarts it.");
+                Environment.Exit(1);
+            }
+            // Console: the host stops and Main returns 1.
+            throw new InvalidOperationException("The collector stopped by an error; see collector.log.");
         }
     }
 }

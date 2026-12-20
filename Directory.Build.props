@@ -9,7 +9,7 @@
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <!-- Version of local builds. Release builds get the tag as the version from the GitHub Actions workflow. Keep this at the
          latest release, so a local build is never newer than it and the updater still offers the next one. -->
-    <Version>0.1.0</Version>
+    <Version>0.2.0</Version>
     <Authors>RileyRean</Authors>
     <Product>MetricLens</Product>
   </PropertyGroup>

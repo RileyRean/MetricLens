@@ -101,7 +101,7 @@ namespace MetricLens.Viewer
             DockPanel.SetDock(leftBox, Dock.Left);
             dock.Children.Add(leftBox);
             dock.Children.Add(preview);
-            Content = Chrome.Frame(this, "Report", null, true, dock);
+            Content = Chrome.Frame(this, Loc.T("Report"), null, true, dock);
             Build();
         }
 
@@ -168,7 +168,7 @@ namespace MetricLens.Viewer
                 Cell(runs, row, 3, r.Date == DateTime.MinValue ? "–" : r.Date.ToString("d MMM yyyy, HH:mm", CultureInfo.CurrentCulture), Ui.Text);
                 Cell(runs, row, 4, r.Benchmark.Length > 0 ? r.Benchmark : "–", Ui.Text);
                 Cell(runs, row, 5, Ui.Dur(r.HasBenchmark ? r.BenchSeconds : r.Seconds) + (r.HasBenchmark ? Loc.T(" (benchmark)") : ""), Ui.Text);
-                Cell(runs, row, 6, r.Score.HasValue ? Ui.Num(r.Score.Value) + (r.ScoreUnit.Length > 0 ? " " + r.ScoreUnit : "") : "–", Ui.Text);
+                Cell(runs, row, 6, r.Score.HasValue ? Scores.Format(r.Score.Value) + (r.ScoreUnit.Length > 0 ? " " + r.ScoreUnit : "") : "–", Ui.Text);
                 row++;
             }
             _doc.Children.Add(Ui.Card(Ui.Stack(Ui.Title(Loc.T("Runs")), runs)));

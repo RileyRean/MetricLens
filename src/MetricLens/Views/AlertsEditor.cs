@@ -28,6 +28,7 @@ namespace MetricLens.Viewer
             public TextBox Threshold, Seconds, Cooldown;
             public TextBlock Unit;
             public FrameworkElement Condition;
+            public TextBlock AnyError;
         }
 
         readonly List<Line> _lines = new List<Line>();
@@ -79,8 +80,8 @@ namespace MetricLens.Viewer
             l.Sensor.SelectedItem = current;
             l.Sensor.ToolTip = Loc.T("What to watch. The CPU and GPU entries find the right sensor on any PC; a sensor must be recorded to be watched.");
             l.Compare = new ComboBox { Width = 76, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
-            l.Compare.Items.Add("above");
-            l.Compare.Items.Add("below");
+            l.Compare.Items.Add(Loc.T("above"));
+            l.Compare.Items.Add(Loc.T("below"));
             l.Compare.SelectedIndex = rule.Below ? 1 : 0;
             l.Threshold = Ui.Number(60);
             l.Threshold.Text = rule.Threshold.ToString("0.##", CultureInfo.CurrentCulture);
@@ -96,10 +97,16 @@ namespace MetricLens.Viewer
             cond.Children.Add(l.Compare);
             cond.Children.Add(l.Threshold);
             cond.Children.Add(l.Unit);
-            cond.Children.Add(Muted("for"));
+            cond.Children.Add(Muted(Loc.T("for")));
             cond.Children.Add(l.Seconds);
-            cond.Children.Add(Muted("s"));
+            cond.Children.Add(Muted(Loc.T("s")));
             l.Condition = cond;
+            // A hardware-error rule shows this in the condition's place; the condition is only hidden (it keeps its
+            // room), so "again after" lines up with the other rows.
+            l.AnyError = Muted(Loc.T("on every hardware error"));
+            var condCell = new Grid { VerticalAlignment = VerticalAlignment.Center };
+            condCell.Children.Add(cond);
+            condCell.Children.Add(l.AnyError);
 
             var remove = Ui.Tool("\uE711", null, Loc.T("Remove this rule"));
             remove.Foreground = Ui.Muted;
@@ -109,10 +116,10 @@ namespace MetricLens.Viewer
             var left = new WrapPanel { VerticalAlignment = VerticalAlignment.Center };
             left.Children.Add(l.On);
             left.Children.Add(l.Sensor);
-            left.Children.Add(cond);
+            left.Children.Add(condCell);
             left.Children.Add(Muted(Loc.T("again after")));
             left.Children.Add(l.Cooldown);
-            left.Children.Add(Muted("s"));
+            left.Children.Add(Muted(Loc.T("s")));
             row.Children.Add(left);
             remove.Click += (o, a) => { _lines.Remove(l); _rows.Children.Remove(row); };
             l.Sensor.SelectionChanged += (o, a) => ShowKind(l);
@@ -131,7 +138,8 @@ namespace MetricLens.Viewer
         {
             var c = l.Sensor.SelectedItem as Choice;
             bool whea = c != null && c.Id == AlertTargets.Whea;
-            l.Condition.Visibility = whea ? Visibility.Collapsed : Visibility.Visible;
+            l.Condition.Visibility = whea ? Visibility.Hidden : Visibility.Visible;
+            l.AnyError.Visibility = whea ? Visibility.Visible : Visibility.Collapsed;
             l.Unit.Text = c != null ? c.Unit : "";
         }
 

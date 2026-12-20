@@ -20,7 +20,7 @@ namespace MetricLens.Viewer
         public bool Playing { get { return _timer.IsEnabled; } }
         public int Speed { get; set; }
 
-        // Started or stopped (the toolbar's button shows play or pause).
+        // Started, stopped or a new speed (the toolbar's button shows play or pause, the speed buttons the speed).
         public event Action Changed;
 
         public Replay(Workspace ws)
@@ -55,16 +55,21 @@ namespace MetricLens.Viewer
             if (!_timer.IsEnabled) return;
             _timer.Stop();
             _clock.Stop();
+            // The "Playing at…" line would stay in the status bar after the replay ended.
+            _ws.Say("");
             Fire();
         }
 
-        // A new speed takes effect from where the cursor is now.
+        // A new speed takes effect from where the cursor is now. Changed fires so the toolbar's speed buttons follow a
+        // speed set from elsewhere.
         public void SetSpeed(int speed)
         {
+            if (Speed == speed) return;
             Speed = speed;
             _ws.S.ReplaySpeed = speed;
             _ws.S.Save();
-            if (Playing) { _from = _t; _clock.Restart(); }
+            if (Playing) { _from = _t; _clock.Restart(); _ws.Say(Loc.F("Playing at {0}× — press pause, Esc or right-click a graph to stop.", Speed)); }
+            Fire();
         }
 
         void Tick()

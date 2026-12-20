@@ -38,14 +38,16 @@ namespace MetricLens.Collector
         readonly PresentMonCsv _csv = new PresentMonCsv();
         readonly object _sync = new object();
         readonly List<float> _all = new List<float>();
-        double _latSum;
-        long _latCount;
+        double _latSum, _inSum;
+        long _latCount, _inCount;
         FrameLogWriter _log;
         readonly double _offset;
         double _cumulative;
         bool _finished, _sealed;
         Process _proc;
         ProcessJob _job;
+        // PresentMon's checked files, held without write or delete sharing while it runs (rule 12); closed by Stop.
+        List<ToolFile> _held;
         Thread _outThread, _errThread;
         public string FramesPath { get; private set; }
         public string Process { get; private set; }
@@ -142,6 +144,7 @@ namespace MetricLens.Collector
                 why = pin.VerifyAndHold(held);
                 if (why != null) return null;
                 fc = new FrameCapture(framesPath, offsetSeconds, flushSeconds) { Process = processName, SessionName = session };
+                fc._held = held;
                 var psi = StartInfo(pin, args);
                 psi.RedirectStandardOutput = true;
                 psi.RedirectStandardError = true;
@@ -163,7 +166,11 @@ namespace MetricLens.Collector
                 if (fc != null) fc.Stop();
                 return null;
             }
-            finally { foreach (var h in held) h.Dispose(); }
+            finally
+            {
+                // On success the files stay held until Stop; otherwise Stop or Dispose above already closed them.
+                if (fc == null || fc._proc == null) { foreach (var h in held) h.Dispose(); held.Clear(); }
+            }
         }
 
         static ProcessStartInfo StartInfo(PinnedTool pin, List<string> args)
@@ -264,6 +271,9 @@ namespace MetricLens.Collector
             if (_errThread != null) _errThread.Join(1000);
             _outThread = _errThread = null;
             if (_job != null) { _job.Dispose(); _job = null; }
+            var held = _held;
+            _held = null;
+            if (held != null) foreach (var h in held) { try { h.Dispose(); } catch { } }
             lock (_sync)
             {
                 _finished = true;
@@ -318,12 +328,13 @@ namespace MetricLens.Collector
             if (_sealed) return;
             PresentMonFrame f;
             if (!_csv.Line(line, out f)) return;
-            Acc.Add(f.FrameTimeMs, f.LatencyMs);
+            Acc.Add(f.FrameTimeMs, f.LatencyMs, f.InputLatencyMs);
             _cumulative += f.FrameTimeMs / 1000.0;
             double t = _offset + (double.IsNaN(f.Time) ? _cumulative : f.Time);
             if (_all.Count < MaxFrames) _all.Add((float)f.FrameTimeMs);
             if (!double.IsNaN(f.LatencyMs)) { _latSum += f.LatencyMs; _latCount++; }
-            if (_log != null && _log.Frames < MaxFrames) _log.Add(t, f.FrameTimeMs, f.LatencyMs);
+            if (!double.IsNaN(f.InputLatencyMs)) { _inSum += f.InputLatencyMs; _inCount++; }
+            if (_log != null && _log.Frames < MaxFrames) _log.Add(t, f.FrameTimeMs, f.LatencyMs, f.InputLatencyMs);
         }
 
         static void ReadErrors(Stream s)
@@ -356,9 +367,10 @@ namespace MetricLens.Collector
         }
 
         public double LatencyAvg { get { lock (_sync) return _latCount > 0 ? _latSum / _latCount : double.NaN; } }
+        public double InputLatencyAvg { get { lock (_sync) return _inCount > 0 ? _inSum / _inCount : double.NaN; } }
 
         // The "# key,value" lines a capture gets when it ends.
-        public static List<KeyValuePair<string, string>> SummaryMeta(FrameStats st, double latencyAvg)
+        public static List<KeyValuePair<string, string>> SummaryMeta(FrameStats st, double latencyAvg, double inputLatencyAvg = double.NaN)
         {
             var m = new List<KeyValuePair<string, string>>();
             Func<double, string> n = v => double.IsNaN(v) || double.IsInfinity(v) ? "" : v.ToString("0.##", CultureInfo.InvariantCulture);
@@ -370,6 +382,7 @@ namespace MetricLens.Collector
                 m.Add(new KeyValuePair<string, string>("frames.low01", n(st.Low01)));
             }
             if (!double.IsNaN(latencyAvg)) m.Add(new KeyValuePair<string, string>("frames.latency_avg_ms", n(latencyAvg)));
+            if (!double.IsNaN(inputLatencyAvg)) m.Add(new KeyValuePair<string, string>("frames.input_latency_avg_ms", n(inputLatencyAvg)));
             m.Add(new KeyValuePair<string, string>("frames.source", "PresentMon " + PinnedTool.PresentMon.Version));
             return m;
         }

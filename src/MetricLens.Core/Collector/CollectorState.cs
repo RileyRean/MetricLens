@@ -29,17 +29,30 @@ namespace MetricLens.Collector
         public string Message { get; set; } = "";
         // The latest alerts and hardware errors (newest last, at most CollectorNotice.Keep), for the viewer's notifications.
         public List<CollectorNotice> Alerts { get; set; } = new List<CollectorNotice>();
-        // The event log record of the last WHEA event written, so the next start goes on after it (0: none yet).
+        // The event log record of the last WHEA event written, so the next start goes on after it (0: none yet), and its
+        // time in UTC (MinValue in older files), which tells what is new after the System log was cleared (WheaMark).
         public long WheaRecordId { get; set; }
+        public DateTime WheaTimeUtc { get; set; }
         // The game being captured now ("" when none).
         public string Game { get; set; } = "";
 
         public static CollectorState Load() { return Json.Read<CollectorState>(Paths.State); }
 
+        // Updated in UTC (MinValue in files of older collectors, which have only the local Updated).
+        public DateTime UpdatedUtc { get; set; }
+
         // Running and updated recently (a crash leaves Running = true behind).
-        public bool IsAlive()
+        public bool IsAlive() { return IsAlive(DateTime.UtcNow); }
+
+        // In UTC, so the hour daylight saving ends (or starts) does not make a running collector look stopped or a stopped
+        // one look running. Files without UpdatedUtc are compared in local time as before.
+        public bool IsAlive(DateTime utcNow)
         {
-            return Running && (DateTime.Now - Updated).TotalSeconds < Math.Max(15, IntervalMs / 1000.0 * 4);
+            if (!Running) return false;
+            double age = UpdatedUtc != DateTime.MinValue
+                ? (utcNow - UpdatedUtc).TotalSeconds
+                : (utcNow.ToLocalTime() - Updated).TotalSeconds;
+            return age < Math.Max(15, IntervalMs / 1000.0 * 4);
         }
     }
 

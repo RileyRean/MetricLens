@@ -138,7 +138,7 @@ namespace MetricLens.Viewer
             AppDomain.CurrentDomain.UnhandledException += (s, a) => Log.Error("Unhandled: " + a.ExceptionObject);
             // Signing out or shutting down Windows must not be held up by a window that hides to the tray on close.
             SessionEnding += (s, a) => Quitting = true;
-            var w = _main = new MainWindow();
+            var w = _main = NewMain();
             // Follow Windows: not while a dialog of the window is open (it would close with the window); the next change or
             // start picks the colours up then.
             Theme.WatchWindows(() => _main != null ? _main.Workspace.S.Theme : "", () => { if (_main != null && _main.OwnedWindows.Count == 0) Restyle(_main.CurrentPage); });
@@ -282,9 +282,10 @@ namespace MetricLens.Viewer
                 var sw = Stopwatch.StartNew();
                 old.Retire();
                 old.Close();
+                old.Workspace.Close();
                 // Pages of the old window listen to these; they must not keep it (and its runs) in memory.
                 RunMetaCache.DropListeners();
-                var w = _main = new MainWindow();
+                var w = _main = NewMain();
                 w.WindowStartupLocation = WindowStartupLocation.Manual;
                 if (state == WindowState.Normal && !double.IsNaN(left)) { w.Left = left; w.Top = top; }
                 w.WindowState = state;
@@ -296,9 +297,12 @@ namespace MetricLens.Viewer
                     catch (Exception ex) { _tray = null; Log.Warn("Tray icon not shown again: " + ex.Message); visible = true; }
                 }
                 if (visible) w.Show();
+                page = string.IsNullOrEmpty(page) ? "Home" : page;
+                int expected = old.Workspace.Runs.Count;
                 if (reopen) w.Workspace.Say(LastCompare.Reopen(w.Workspace));
                 if (live) w.Workspace.OpenLive();
-                w.ShowPage(string.IsNullOrEmpty(page) ? "Home" : page);
+                w.ShowPage(page);
+                if (page != "Compare" && expected > 0) KeepPage(w, page, expected);
                 Log.Info("Timing: window made again for the new look in " + sw.ElapsedMilliseconds + " ms (" + (Theme.IsLight ? "light" : "dark") + ", " + Loc.Code + ")");
             }
             finally
@@ -306,6 +310,31 @@ namespace MetricLens.Viewer
                 Rebuilding = false;
                 Current.ShutdownMode = mode;
             }
+        }
+
+        // A main window whose workspace stops its live timer when the window really closes (not when it hides to the
+        // tray), so a closed window is not kept in memory by the timer.
+        static MainWindow NewMain()
+        {
+            var w = new MainWindow();
+            w.Closed += (s, a) => w.Workspace.Close();
+            return w;
+        }
+
+        // The runs reopened after a new look load on workers, and the main window shows Compare whenever a run is added.
+        // Until the runs that were open are back (at most a minute), the page the user was on is shown again instead.
+        // Handlers run in the order they were added, so this one runs after the window's own.
+        static void KeepPage(MainWindow w, string page, int expected)
+        {
+            var until = DateTime.UtcNow.AddMinutes(1);
+            Action keep = null;
+            keep = () =>
+            {
+                bool done = w.Workspace.Runs.Count >= expected || DateTime.UtcNow > until || _main != w || w.MenuPicked;
+                if (DateTime.UtcNow <= until && _main == w && !w.MenuPicked && w.CurrentPage == "Compare") w.ShowPage(page);
+                if (done) w.Workspace.Rebuild -= keep;
+            };
+            w.Workspace.Rebuild += keep;
         }
 
         protected override void OnExit(ExitEventArgs e)

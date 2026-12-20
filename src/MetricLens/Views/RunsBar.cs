@@ -585,7 +585,7 @@ namespace MetricLens.Viewer
         {
             var anchor = new ComboBox
             {
-                MinWidth = 80, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 0),
+                MinWidth = 130, MaxWidth = 260, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 0),
                 ToolTip = Loc.F("Time 0 of run {0}: {1}. Pick the same event in every run to line them up.", r.Letter, r.AnchorText)
             };
             // Items with a template that cuts a long name with "…" (the plain text of a ComboBoxItem would be clipped).
@@ -636,16 +636,16 @@ namespace MetricLens.Viewer
         // A fine shift in seconds: Enter or leaving the box applies, the arrow keys move by a second.
         FrameworkElement ShiftBox(Run r)
         {
-            var off = Ui.Number(40);
+            var off = Ui.Number(48);
             off.Margin = new Thickness(0, 2, 4, 2);
-            off.Text = r.Offset.ToString("0.#", CultureInfo.CurrentCulture);
+            off.Text = r.Offset.ToString("0.###", CultureInfo.CurrentCulture);
             off.ToolTip = Loc.F("Moves run {0} in time, in seconds (+ = later). Enter applies; the arrow keys move it by a second.", r.Letter);
             // Only finite shifts up to MaxOffset: NaN, infinity or huge numbers would blank the graphs and break the time axis.
             Action<double> set = v =>
             {
                 if (v != r.Offset && !_ws.SetOffset(r, v))
                     _ws.Say(Loc.F("The shift must be a number of seconds from -{0} to {1}.", Workspace.MaxOffset.ToString("0", CultureInfo.CurrentCulture), Workspace.MaxOffset.ToString("0", CultureInfo.CurrentCulture)));
-                off.Text = r.Offset.ToString("0.#", CultureInfo.CurrentCulture);
+                off.Text = r.Offset.ToString("0.###", CultureInfo.CurrentCulture);
             };
             bool typed = false;
             Action apply = () =>
@@ -654,7 +654,8 @@ namespace MetricLens.Viewer
                 if (double.TryParse(off.Text, NumberStyles.Float, CultureInfo.CurrentCulture, out v) || double.TryParse(off.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out v)) set(v);
                 else set(double.NaN);
             };
-            off.KeyDown += (s, a) => { if (a.Key == Key.Enter) { typed = false; apply(); } };
+            // Enter applies only what was typed: an untouched box must not set the shown (rounded) text back as the shift.
+            off.KeyDown += (s, a) => { if (a.Key == Key.Enter && typed) { typed = false; apply(); } };
             off.PreviewKeyDown += (s, a) =>
             {
                 if (a.Key != Key.Up && a.Key != Key.Down) return;
