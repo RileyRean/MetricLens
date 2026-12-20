@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -360,13 +360,15 @@ namespace MetricLens.Viewer
         static Brush TipBack;
         static Pen TipEdge;
 
-        // Next to the cursor in the chart under the pointer: this chart's sensors, a column per run with its value at the
-        // cursor, and a column per run B-D with its difference to A. As many lines as fit; the rest are in the table.
+        // Next to the cursor in every graph (the cursor is shared, so each graph shows its own values at the same moment):
+        // this chart's sensors, a column per run with its value at the cursor, and a column per run B-D with its
+        // difference to A. A lane of the side by side view shows only its own run. As many lines as fit; the rest are in
+        // the table. Marker texts show only in the graph under the pointer.
         void DrawTooltip(DrawingContext dc, double h)
         {
             var cur = _ws.Cursor;
-            if (!_hovered || _selecting || _panning || !cur.HasValue || cur.Value < _ws.XMin || cur.Value > _ws.XMax) return;
-            var runs = _ws.Runs;
+            if (_selecting || _panning || !cur.HasValue || cur.Value < _ws.XMin || cur.Value > _ws.XMax) return;
+            var runs = DrawRuns.ToList();
             int n = runs.Count;
             var list = _g.Series.Where(_ws.Visible).ToList();
             if (n == 0 || list.Count == 0) return;
@@ -413,7 +415,7 @@ namespace MetricLens.Viewer
             }
             var moreText = more > 0 ? Text(Loc.F("+{0} more in the table", more), Ui.Muted, 11) : null;
             // The full text of markers at the cursor (WHEA errors, alerts, notes), in their colour, under the time.
-            var marks = MarkerTexts(t, _only == null && n > 1);
+            var marks = _hovered ? MarkerTexts(t, _only == null && n > 1) : new List<FormattedText>();
             double w = widths.Sum() + gap * (cols - 1);
             w = Math.Max(w, header[0].Width);
             if (moreText != null) w = Math.Max(w, moreText.Width);
@@ -711,7 +713,7 @@ namespace MetricLens.Viewer
                 _ws.FireCursor();
                 return;
             }
-            // A pinned cursor does not move, but the tooltip shows in the chart under the pointer.
+            // A pinned cursor does not move; the chart under the pointer adds the marker texts to its values box.
             if (!_hovered) { _hovered = true; if (_ws.Pinned) _layer.InvalidateVisual(); }
             _ws.SetCursor(TimeAt(x));
         }

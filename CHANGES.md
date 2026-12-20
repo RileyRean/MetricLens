@@ -4,6 +4,14 @@ What changed in each version, newest first. The text of a version can be copied 
 
 ## Unreleased
 
+### Compare
+- **Side by side** now puts the runs next to each other: run A in the left column, run B to its right (then C and D), each with its own lane of every graph, on the same time window and the same scales.
+- **Values at the cursor in every graph**: pointing at any graph shows, next to the cursor, the values at that moment in every graph on the page (each row its own sensors), not only in the graph under the mouse. Side by side, each column shows its own run's values; markers' texts still show only in the graph under the mouse.
+
+## 0.2.0
+
+Released 17 Dec 2026 (it also holds what v0.1.1 released: the UI pictures in CI).
+
 ### Results at a glance
 - **Home** page, the first one shown: what the collector records now (live CPU and GPU temperature, power and load), this PC's CPU, GPU, memory and drives, the **latest benchmark** with big numbers (average over the benchmark, peak, and the difference to the previous run of the same benchmark) and **Compare with previous run**, and the recent results.
 - **Recordings** as result cards: each benchmark run shows its name, time, length and average CPU and GPU temperature and power; sessions are slim rows with their time, length and size. Filters Benchmarks / Sessions / Kept / All, click to choose runs, Compare in the header; the list refreshes by itself.

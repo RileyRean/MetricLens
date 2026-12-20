@@ -178,14 +178,25 @@ namespace MetricLens.Viewer
             body.Children.Add(Legend(g));
             if (stacked)
             {
-                foreach (var r in _ws.Runs)
+                // Side by side: one column per run, run A on the left, B to its right (and C, D after it), each with its
+                // own lane of this graph. The lanes share the time window, the y scale and the cursor, so the same moment
+                // sits at the same place in every column and each column shows its run's values there.
+                var grid = new Grid { Margin = new Thickness(0, 2, 0, 0) };
+                for (int i = 0; i < _ws.Runs.Count; i++)
                 {
+                    grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                    var r = _ws.Runs[i];
                     string what = r.Rec.Benchmark.Length > 0 ? r.Rec.Benchmark : r.Rec.Title;
                     string when = r.Rec.Start.Year > 2000 ? "  ·  " + r.Rec.Start.ToString("d MMM HH:mm", System.Globalization.CultureInfo.CurrentCulture) : "";
                     string label = r.Label;
-                    body.Children.Add(new TextBlock { Text = r.Letter + (label.Length > 0 ? "  ·  " + label : "") + "  ·  " + what + when, Foreground = Ui.Muted, FontSize = 11, Margin = new Thickness(0, 6, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis });
-                    body.Children.Add(Add(new Chart(_ws, g, r, 120)));
+                    string text = r.Letter + (label.Length > 0 ? "  ·  " + label : "") + "  ·  " + what + when;
+                    var col = new StackPanel { Margin = new Thickness(i == 0 ? 0 : 6, 0, i == _ws.Runs.Count - 1 ? 0 : 6, 0) };
+                    col.Children.Add(new TextBlock { Text = text, ToolTip = text, Foreground = Ui.Muted, FontSize = 11, Margin = new Thickness(0, 6, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis });
+                    col.Children.Add(Add(new Chart(_ws, g, r, 180)));
+                    Grid.SetColumn(col, i);
+                    grid.Children.Add(col);
                 }
+                body.Children.Add(grid);
             }
             else body.Children.Add(Add(new Chart(_ws, g, null, 180)));
             return Ui.Card(body);

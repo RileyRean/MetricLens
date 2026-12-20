@@ -86,7 +86,7 @@ namespace MetricLens.Viewer
             // ---------- Compare page: toolbar, run results, graphs | values ----------
             var open = Ui.Tool(Ui.GlyphOpen, Loc.T("Open"), Loc.T("Open log files (Ctrl+O): MetricLens, RogControl, HWiNFO or CSV. You can also drop files on the window."));
             var live = Ui.Tool(Ui.GlyphLive, Loc.T("Live"), Loc.T("Follow what the collector records right now."));
-            var stacked = new RadioButton { Content = Loc.T("Side by side"), ToolTip = Loc.T("One graph per run, one above the other, on the same scales.") };
+            var stacked = new RadioButton { Content = Loc.T("Side by side"), ToolTip = Loc.T("One column per run, A on the left and B to its right, on the same time window and scales.") };
             var overlay = new RadioButton { Content = Loc.T("Overlay"), ToolTip = Loc.T("All runs in one graph; runs differ by line style.") };
             stacked.IsChecked = Workspace.S.Stacked;
             overlay.IsChecked = !Workspace.S.Stacked;
