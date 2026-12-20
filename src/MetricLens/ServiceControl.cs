@@ -64,6 +64,9 @@ namespace MetricLens.Viewer
             Run("description " + Name + " \"Records hardware sensors from every start of Windows for the MetricLens viewer.\"", out o);
             // Restart after a crash: 5 s, 5 s, then 1 min; the failure count resets after a day.
             Run("failure " + Name + " reset= 86400 actions= restart/5000/restart/5000/restart/60000", out o);
+            // Also when the service stops by itself with an exit code other than 0 (the collector after an error), not only
+            // when its process crashes.
+            Run("failureflag " + Name + " 1", out o);
             return Start();
         }
 

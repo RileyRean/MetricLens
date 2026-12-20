@@ -19,12 +19,51 @@ namespace MetricLens.Collector
     }
 
     // Where WHEA events come from: the System event log on Windows (MetricLens.Collector's EventLogWheaSource), a fake in
-    // the tests. Start calls found on any thread, for events with a RecordId after afterRecordId (0: only new events),
-    // until it is disposed, possibly twice for one event (WheaInbox drops repeats). It must return at once: the backlog is
-    // read on a worker.
+    // the tests. Start calls found on any thread, for new events and for those in the log after `after` (RecordId 0: only
+    // new events; WheaMark.InBacklog), until it is disposed, possibly twice for one event (WheaInbox drops repeats). It
+    // must return at once: the backlog is read on a worker.
     public interface IWheaSource : IDisposable
     {
-        void Start(long afterRecordId, Action<WheaEvent> found);
+        void Start(WheaMark after, Action<WheaEvent> found);
+    }
+
+    // The last WHEA event the collector wrote (state.json), so the next start goes on after it. Record ids start again at
+    // 1 when the System log is cleared: then the newest record id is below the mark, and the time tells what is new.
+    public sealed class WheaMark
+    {
+        public long RecordId;
+        // TimeCreated of that event in UTC (DateTime.MinValue when unknown: state files of older collectors do not have it).
+        public DateTime TimeUtc;
+
+        public WheaMark() { }
+        public WheaMark(long recordId, DateTime timeUtc) { RecordId = recordId; TimeUtc = timeUtc; }
+
+        static DateTime Utc(DateTime t) { return t.Kind == DateTimeKind.Utc ? t : t.ToUniversalTime(); }
+
+        // Moves the mark to an event the collector wrote. A smaller record id moves it only when the log started again:
+        // the event is newer than the mark (an older one is from the backlog, read on its own worker, arriving late).
+        public bool Advance(WheaEvent e)
+        {
+            if (e == null || e.RecordId <= 0) return false;
+            bool restarted = e.RecordId < RecordId && (TimeUtc == DateTime.MinValue || Utc(e.Time) > TimeUtc);
+            if (e.RecordId <= RecordId && !restarted) return false;
+            RecordId = e.RecordId;
+            TimeUtc = Utc(e.Time);
+            return true;
+        }
+
+        // Whether the log started again since the mark: its newest record id is below it.
+        public bool LogRestarted(long newestRecordId) { return RecordId > 0 && newestRecordId > 0 && newestRecordId < RecordId; }
+
+        // Whether an event in the log (read newest first) is still one to report at the start; the first false ends the
+        // backlog. restarted: LogRestarted for the newest event (then every event after the mark's time, all of them when
+        // that time is unknown).
+        public bool InBacklog(WheaEvent e, bool restarted)
+        {
+            if (e == null || e.RecordId <= 0) return false;
+            if (!restarted) return e.RecordId > RecordId;
+            return TimeUtc == DateTime.MinValue || Utc(e.Time) > TimeUtc;
+        }
     }
 
     public static class Whea

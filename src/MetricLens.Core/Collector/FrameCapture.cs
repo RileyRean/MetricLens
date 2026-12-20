@@ -46,6 +46,8 @@ namespace MetricLens.Collector
         bool _finished, _sealed;
         Process _proc;
         ProcessJob _job;
+        // PresentMon's checked files, held without write or delete sharing while it runs (rule 12); closed by Stop.
+        List<ToolFile> _held;
         Thread _outThread, _errThread;
         public string FramesPath { get; private set; }
         public string Process { get; private set; }
@@ -142,6 +144,7 @@ namespace MetricLens.Collector
                 why = pin.VerifyAndHold(held);
                 if (why != null) return null;
                 fc = new FrameCapture(framesPath, offsetSeconds, flushSeconds) { Process = processName, SessionName = session };
+                fc._held = held;
                 var psi = StartInfo(pin, args);
                 psi.RedirectStandardOutput = true;
                 psi.RedirectStandardError = true;
@@ -163,7 +166,11 @@ namespace MetricLens.Collector
                 if (fc != null) fc.Stop();
                 return null;
             }
-            finally { foreach (var h in held) h.Dispose(); }
+            finally
+            {
+                // On success the files stay held until Stop; otherwise Stop or Dispose above already closed them.
+                if (fc == null || fc._proc == null) { foreach (var h in held) h.Dispose(); held.Clear(); }
+            }
         }
 
         static ProcessStartInfo StartInfo(PinnedTool pin, List<string> args)
@@ -264,6 +271,9 @@ namespace MetricLens.Collector
             if (_errThread != null) _errThread.Join(1000);
             _outThread = _errThread = null;
             if (_job != null) { _job.Dispose(); _job = null; }
+            var held = _held;
+            _held = null;
+            if (held != null) foreach (var h in held) { try { h.Dispose(); } catch { } }
             lock (_sync)
             {
                 _finished = true;

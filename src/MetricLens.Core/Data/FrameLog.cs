@@ -128,7 +128,8 @@ namespace MetricLens.Data
         readonly FileStream _fs;
         readonly StringBuilder _buf = new StringBuilder(64 * 1024);
         readonly int _flushSeconds;
-        DateTime _lastDisk = DateTime.UtcNow;
+        // Environment.TickCount64 (monotonic): a clock set back must not stop the flushes to the disk.
+        long _lastDisk = Environment.TickCount64;
         public string Path { get; private set; }
         public long Frames { get; private set; }
 
@@ -158,8 +159,8 @@ namespace MetricLens.Data
                 _fs.Write(b, 0, b.Length);
                 _fs.Flush(false);
             }
-            var now = DateTime.UtcNow;
-            if (_flushSeconds == 0 || (now - _lastDisk).TotalSeconds >= _flushSeconds)
+            long now = Environment.TickCount64;
+            if (_flushSeconds == 0 || now - _lastDisk >= _flushSeconds * 1000L)
             {
                 _fs.Flush(true);
                 _lastDisk = now;

@@ -16,7 +16,8 @@ namespace MetricLens.Tests
         public Action<WheaEvent> Found;
         public long After = -1;
         public bool Disposed;
-        public void Start(long afterRecordId, Action<WheaEvent> found) { After = afterRecordId; Found = found; }
+        public DateTime AfterTimeUtc;
+        public void Start(WheaMark after, Action<WheaEvent> found) { After = after.RecordId; AfterTimeUtc = after.TimeUtc; Found = found; }
         public void Dispose() { Disposed = true; }
     }
 

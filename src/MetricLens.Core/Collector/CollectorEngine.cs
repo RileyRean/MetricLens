@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using MetricLens.Data;
@@ -10,7 +11,9 @@ namespace MetricLens.Collector
     // and a new one when it is a day old). While a benchmark runs it also writes a capture: the last PreRollSeconds from
     // memory, the benchmark, and PostRollSeconds after it ended. Both files survive a crash (see RecordingWriter).
     // Files get the wall clock (Now); every interval is measured on a steady clock made from it (Steady), so a clock that
-    // goes back (daylight saving ends, a time sync) does not stop the timed work.
+    // goes back (daylight saving ends, a time sync) does not stop the timed work, and one that jumps ahead (sleep, daylight
+    // saving starts, a time sync) does not count the jump: an alert's seconds, a post-roll or a benchmark's length only
+    // count the time the collector polled.
     public sealed class CollectorEngine : IDisposable
     {
         sealed class Capture
@@ -32,6 +35,12 @@ namespace MetricLens.Collector
         readonly Func<CollectorSettings, ISensorSource> _open;
         readonly Func<IEnumerable<string>> _processes;
         public Func<DateTime> Now = () => DateTime.Now;
+        // The UTC time written to state.json (CollectorState.UpdatedUtc), so the viewer's IsAlive does not depend on daylight
+        // saving.
+        public Func<DateTime> UtcNow = () => DateTime.UtcNow;
+        // The most the steady clock moves between two polls (at least 3 intervals): a longer step of the wall clock (sleep,
+        // daylight saving, a time sync) counts only this much.
+        public double MaxStepSeconds = 5;
         public bool AsService;
         public string Version = "";
         // Seconds between benchmark scans, catalog writes, PawnIO checks and state writes (shorter in tests). The catalog
@@ -71,7 +80,8 @@ namespace MetricLens.Collector
         readonly bool _ownProcesses;
         IWheaSource _whea;
         readonly WheaInbox _inbox = new WheaInbox();
-        long _wheaRecord;
+        // The last WHEA event written (state.json), so the next start goes on after it.
+        readonly WheaMark _wheaMark = new WheaMark();
         readonly AlertEvaluator _alerts = new AlertEvaluator();
         readonly GameWatcher _games = new GameWatcher();
         readonly List<CollectorNotice> _notices = new List<CollectorNotice>();
@@ -107,7 +117,7 @@ namespace MetricLens.Collector
         DateTime _started, _lastScan, _lastState, _lastCatalog, _lastPawnCheck, _lastCommands, _lastRetention, _lastRotate, _lastError;
         DateTime _sessionOpened, _sensorRetry = DateTime.MinValue;
         string _message = "";
-        bool _sessionBroken;
+        bool _sessionBroken, _stopped;
 
         public CollectorEngine(Func<CollectorSettings, ISensorSource> open, Func<IEnumerable<string>> processes)
         {
@@ -122,14 +132,28 @@ namespace MetricLens.Collector
         public IList<SensorInfo> Columns { get { return _cols; } }
         public string RecordingsBase { get { return _base; } }
 
-        // The steady clock: the wall clock plus every step it went back so far. Never goes back.
+        // The steady clock: the wall clock plus every step it went back so far, minus what it jumped ahead beyond
+        // MaxStepSeconds. Never goes back, and moves at most that much between two polls.
         internal DateTime Steady(DateTime wall)
         {
             if (_wallPrev != DateTime.MinValue && wall < _wallPrev)
             {
                 // Counted as one poll after the last one.
                 _clockShift += (_wallPrev - wall) + TimeSpan.FromMilliseconds(IntervalMs);
-                Log.Info("The clock went back by " + (_wallPrev - wall).TotalSeconds.ToString("0") + " s; the files keep the clock's time.");
+                Log.Info("The clock went back by " + (_wallPrev - wall).TotalSeconds.ToString("0", CultureInfo.InvariantCulture) + " s; the files keep the clock's time.");
+            }
+            else if (_wallPrev != DateTime.MinValue)
+            {
+                var most = TimeSpan.FromSeconds(Math.Max(MaxStepSeconds, 3 * IntervalMs / 1000.0));
+                var step = wall - _wallPrev;
+                if (step > most)
+                {
+                    // Sleep, daylight saving starting, a time sync: the files keep the clock's time (a gap), the timers
+                    // count only the most one poll may take.
+                    _clockShift -= step - most;
+                    Log.Info("The clock went ahead by " + step.TotalSeconds.ToString("0", CultureInfo.InvariantCulture) + " s since the last poll (sleep or a time change); timers count "
+                        + most.TotalSeconds.ToString("0.#", CultureInfo.InvariantCulture) + " s of it, the files keep the clock's time.");
+                }
             }
             _wallPrev = wall;
             return wall + _clockShift;
@@ -176,7 +200,8 @@ namespace MetricLens.Collector
         {
             var old = CollectorState.Load();
             if (old == null) return;
-            _wheaRecord = old.WheaRecordId;
+            _wheaMark.RecordId = old.WheaRecordId;
+            _wheaMark.TimeUtc = old.WheaTimeUtc;
             if (old.Alerts != null) _notices.AddRange(old.Alerts.Where(n => n != null).Take(CollectorNotice.Keep));
             const string note = "unexpected: the PC or the collector stopped without closing this file (found at the next start)";
             foreach (var p in new[] { old.SessionPath, old.CapturePath })
@@ -211,7 +236,7 @@ namespace MetricLens.Collector
         // Opens the sensor reader for _s. LibreHardwareMonitor keeps the driver and its locks in shared (static) state that
         // closing a reader tears down, so the old reader is closed first, never after the new one opened. If the new one
         // cannot be opened, the reader for fallback (the settings before) is opened again, or none at all (empty values,
-        // tried again later), and false is returned. At the start, with no old reader, the error is thrown.
+        // tried again later), and false is returned. At the start, with no old reader, none at all (RetrySensors).
         bool OpenSensors(CollectorSettings fallback)
         {
             var old = _src;
@@ -219,7 +244,16 @@ namespace MetricLens.Collector
             try { _src = _open(_s); }
             catch (Exception ex)
             {
-                if (old == null) throw;
+                if (old == null)
+                {
+                    // At the start: record without sensors (empty files, but the service runs, state.json says why) and try
+                    // again every SensorRetrySeconds (RetrySensors).
+                    _src = new NoSensors();
+                    _sensorRetry = _now.AddSeconds(SensorRetrySeconds);
+                    _message = "The sensors could not be opened: " + ex.Message + " Tried again every " + SensorRetrySeconds.ToString("0", CultureInfo.InvariantCulture) + " s.";
+                    Log.Error(_message);
+                    return false;
+                }
                 Log.Error("The sensors could not be opened with the new settings: " + ex.Message);
                 try { _src = _open(fallback ?? _s); Log.Info("The sensors are read with the earlier settings until the new ones work."); }
                 catch (Exception again)
@@ -230,6 +264,13 @@ namespace MetricLens.Collector
                 try { _src.Select(_cols); } catch { }
                 return false;
             }
+            Opened();
+            return true;
+        }
+
+        // A sensor reader for _s is open: what it lacks goes into the message.
+        void Opened()
+        {
             _hwKey = _s.HardwareKey();
             _pawnAtOpen = PawnIoInstalled();
             _message = "";
@@ -239,7 +280,22 @@ namespace MetricLens.Collector
                     : "PawnIO driver not installed: no CPU temperatures, clocks or power. Install it in the viewer's Settings window, or: " + PawnIo.ManualCommand;
             Log.Info(PawnIo.Describe());
             if (_message.Length > 0) Log.Warn(_message);
-            return true;
+        }
+
+        // No sensor reader could be opened (at the start, or none at all after a settings change): try again every
+        // SensorRetrySeconds with the settings in effect, and start a new session file with the sensors when it works.
+        void RetrySensors()
+        {
+            if (!(_src is NoSensors) || _now < _sensorRetry) return;
+            _sensorRetry = _now.AddSeconds(SensorRetrySeconds);
+            ISensorSource src;
+            try { src = _open(_s); }
+            catch (Exception ex) { Throttled("The sensors could still not be opened: " + ex.Message, _now); return; }
+            _src = src;
+            Log.Info("The sensors could be opened now.");
+            Opened();
+            OpenSession("sensors opened");
+            _catalogDue = true;
         }
 
         // PawnIO was installed while the collector ran: open the sensors again (LibreHardwareMonitor looks for the driver
@@ -297,7 +353,7 @@ namespace MetricLens.Collector
                     _whea = OpenWhea();
                     if (_whea != null)
                     {
-                        _whea.Start(_wheaRecord, _inbox.Add);
+                        _whea.Start(new WheaMark(_wheaMark.RecordId, _wheaMark.TimeUtc), _inbox.Add);
                         Log.Info("Watching the System event log for hardware errors (WHEA-Logger).");
                     }
                 }
@@ -326,7 +382,8 @@ namespace MetricLens.Collector
             while (n < 20 && _inbox.TryTake(out e))
             {
                 n++;
-                if (e.RecordId > _wheaRecord) _wheaRecord = e.RecordId;
+                // Also back to a small record id after the System log was cleared (WheaMark.Advance).
+                _wheaMark.Advance(e);
                 string text = Whea.Format(e, _wall);
                 Log.Warn("Hardware error: " + text);
                 Event(text, true);
@@ -447,7 +504,7 @@ namespace MetricLens.Collector
 
         IEnumerable<KeyValuePair<string, string>> CommonMeta()
         {
-            yield return new KeyValuePair<string, string>("interval_ms", _s.IntervalMs.ToString());
+            yield return new KeyValuePair<string, string>("interval_ms", _s.IntervalMs.ToString(CultureInfo.InvariantCulture));
             yield return new KeyValuePair<string, string>("collector", Version);
             foreach (var h in _src.All.Select(x => x.Hardware).Where(x => x.Length > 0).Distinct())
                 yield return new KeyValuePair<string, string>("hardware", h);
@@ -517,12 +574,13 @@ namespace MetricLens.Collector
             try
             {
                 ReloadSettings();
+                RetrySensors();
                 if (_sessionBroken && (now - _lastRotate).TotalSeconds > 30) { _lastRotate = now; OpenSession("write error"); }
                 // A day-old session file is closed and a new one started, after the capture if one runs.
                 if (_session != null && _cap == null && (now - _sessionOpened).TotalHours >= SessionHours)
                 {
                     _lastRotate = now;
-                    Log.Info("The session file is " + SessionHours.ToString("0") + " hours old; starting a new one.");
+                    Log.Info("The session file is " + SessionHours.ToString("0", CultureInfo.InvariantCulture) + " hours old; starting a new one.");
                     OpenSession("new day");
                 }
 
@@ -721,8 +779,8 @@ namespace MetricLens.Collector
                 {
                     new KeyValuePair<string, string>("benchmark", name),
                     new KeyValuePair<string, string>("process", process ?? ""),
-                    new KeyValuePair<string, string>("pre_roll_s", _s.PreRollSeconds.ToString()),
-                    new KeyValuePair<string, string>("post_roll_s", _s.PostRollSeconds.ToString())
+                    new KeyValuePair<string, string>("pre_roll_s", _s.PreRollSeconds.ToString(CultureInfo.InvariantCulture)),
+                    new KeyValuePair<string, string>("post_roll_s", _s.PostRollSeconds.ToString(CultureInfo.InvariantCulture))
                 };
                 if (source == "game") meta.Add(new KeyValuePair<string, string>("source", "game"));
                 meta.AddRange(CommonMeta());
@@ -737,7 +795,9 @@ namespace MetricLens.Collector
             {
                 Log.Error("Capture not started: " + ex.Message);
                 if (w != null) { try { w.Close("write error"); } catch { } }
-                if (frames != null) StopFrames(frames, null);
+                // Without a capture file the frames side file PresentMon already writes would be left alone: deleted once
+                // PresentMon let go of it.
+                if (frames != null) StopFrames(frames, w == null ? path : null);
                 _cap = null;
             }
         }
@@ -768,7 +828,7 @@ namespace MetricLens.Collector
                     c.Frames.Seal();
                     var st = c.Frames.Stats();
                     foreach (var kv in FrameCapture.SummaryMeta(st, c.Frames.LatencyAvg, c.Frames.InputLatencyAvg)) c.W.Meta(kv.Key, kv.Value);
-                    if (st.Ok) Log.Info("Frame times of " + c.Frames.Process + ": " + st.Count + " frames, " + st.AvgFps.ToString("0.#") + " FPS average, 1% low " + st.Low1.ToString("0.#") + ", 0.1% low " + st.Low01.ToString("0.#"));
+                    if (st.Ok) Log.Info("Frame times of " + c.Frames.Process + ": " + st.Count + " frames, " + st.AvgFps.ToString("0.#", CultureInfo.InvariantCulture) + " FPS average, 1% low " + st.Low1.ToString("0.#", CultureInfo.InvariantCulture) + ", 0.1% low " + st.Low01.ToString("0.#", CultureInfo.InvariantCulture));
                 }
                 catch (Exception ex) { Log.Warn("Frame summary not written: " + ex.Message); }
             }
@@ -783,7 +843,7 @@ namespace MetricLens.Collector
                     try { File.Delete(c.W.Path); } catch { }
                     // The frames side file goes with it, once PresentMon let go of it.
                     if (c.Frames != null) { StopFrames(c.Frames, c.W.Path); c.Frames = null; }
-                    Log.Info("Capture of " + c.Name + " deleted: the benchmark ran only " + c.BenchSeconds.ToString("0") + " s.");
+                    Log.Info("Capture of " + c.Name + " deleted: the benchmark ran only " + c.BenchSeconds.ToString("0", CultureInfo.InvariantCulture) + " s.");
                 }
             }
             else Log.Info("Capture finished: " + c.W.Path);
@@ -925,6 +985,7 @@ namespace MetricLens.Collector
                     AsService = AsService,
                     Started = _started,
                     Updated = _wall,
+                    UpdatedUtc = UtcNow(),
                     IntervalMs = _s.IntervalMs,
                     SessionPath = SessionPath,
                     SessionSamples = _session != null ? _session.Samples : 0,
@@ -935,7 +996,8 @@ namespace MetricLens.Collector
                     Benchmarks = _bench.Running.Keys.ToList(),
                     RecordingsBase = _base,
                     Alerts = _notices.ToList(),
-                    WheaRecordId = _wheaRecord,
+                    WheaRecordId = _wheaMark.RecordId,
+                    WheaTimeUtc = _wheaMark.TimeUtc,
                     Game = _games.Running ?? "",
                     Message = string.Join(" ", new[] { _message, _folderMessage }.Where(m => m.Length > 0))
                 });
@@ -945,6 +1007,9 @@ namespace MetricLens.Collector
 
         public void Stop(string note)
         {
+            // Never started (Start failed before the settings were read): there is nothing to close or to report.
+            if (_s == null) return;
+            _stopped = true;
             Clock();
             if (_whea != null) { try { _whea.Dispose(); } catch { } _whea = null; }
             if (_cap != null)
@@ -963,12 +1028,15 @@ namespace MetricLens.Collector
         {
             if (_cap != null) { _cap.W.Abandon(); if (_cap.Frames != null) _cap.Frames.Stop(); _cap = null; }
             if (_session != null) { _session.Abandon(); _session = null; }
+            _stopped = true;
         }
 
+        // Stops like Stop("clean") when Stop was not called, also without an open file (a session that could not be
+        // created), so state.json says Running = false.
         public void Dispose()
         {
             if (_whea != null) { try { _whea.Dispose(); } catch { } _whea = null; }
-            if (_session != null || _cap != null) Stop("clean");
+            if (!_stopped) Stop("clean");
             if (_src != null) { try { _src.Dispose(); } catch { } _src = null; }
         }
     }
