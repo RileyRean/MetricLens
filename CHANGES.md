@@ -8,6 +8,9 @@ What changed in each version, newest first. The text of a version can be copied 
 - **Side by side** now puts the runs next to each other: run A in the left column, run B to its right (then C and D), each with its own lane of every graph, on the same time window and the same scales.
 - **Values at the cursor in every graph**: pointing at any graph shows, next to the cursor, the values at that moment in every graph on the page (each row its own sensors), not only in the graph under the mouse. Side by side, each column shows its own run's values; markers' texts still show only in the graph under the mouse.
 
+### Frame times
+- **Input latency** (PresentMon 2.x's AllInputToPhotonLatency, or ClickToPhotonLatency): how long from a keyboard or mouse input until its frame is on the screen. A new **Input latency (average)** graph in the **Frames** group, an **Input latency** row next to **Latency** in Compare, and a fourth column in the frames side file (older side files still load). PresentMon 1.x has no such column.
+
 ## 0.2.0
 
 Released 17 Dec 2026 (it also holds what v0.1.1 released: the UI pictures in CI).
@@ -41,7 +44,6 @@ Released 17 Dec 2026 (it also holds what v0.1.1 released: the UI pictures in CI)
 - Every frame is kept next to its capture in `<capture>.csv.frames.csv`. It is kept, renamed, moved and deleted together with its capture.
 - Compare: **Avg FPS**, **1% low**, **0.1% low** and **Latency** rows in the runs' results (with the difference to run A), and a **Frame times** card with each run's frame time distribution as a percentile curve or a histogram. The header and the card always show the same numbers.
 - The title bar pill shows "frame times of game.exe: N frames" while such a capture runs.
-- **Input latency** (PresentMon 2.x's AllInputToPhotonLatency, or ClickToPhotonLatency): how long from a keyboard or mouse input until its frame is on the screen. A new **Input latency (average)** graph in the **Frames** group, an **Input latency** row next to **Latency** in Compare, and a fourth column in the frames side file (older side files still load). PresentMon 1.x has no such column.
 
 ### Why a run went badly: hardware errors, limits, alerts
 - **Hardware errors**: the collector watches the Windows System log for WHEA-Logger events (corrected and fatal CPU, cache, memory and PCI Express errors). Each one becomes a red marker in the session and in a running capture ("whea: 19 Corrected hardware error, Processor Core"). Errors logged while the collector was stopped, such as a fatal error logged at the boot after a crash, are added at its next start (at most 50 from the last day). On by default: Settings, Collector, **Watch for hardware errors**. Waiting for the event log no longer holds up the collector.

@@ -495,7 +495,7 @@
   "Off: {0}": "",
   "On or off": "",
   "Once the collector has run, its sensors are listed below.": "",
-  "One graph per run, one above the other, on the same scales.": "",
+  "One column per run, A on the left and B to its right, on the same time window and scales.": "",
   "One per line. A part of a path (\\steamapps\\common\\) matches anywhere; a full folder (D:\\Games\\) matches programs inside it. The folder right after it names the game.": "",
   "One per line: Name = process, process. Process names without .exe; * matches any text; !name skips a process (for example a launcher: 3DMark = 3DMark*, !3DMark). A line starting with # is off.": "",
   "Open": "",
