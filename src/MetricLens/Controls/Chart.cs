@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -122,6 +122,12 @@ namespace MetricLens.Viewer
             if (_linesStale) InvalidateVisual();
             if (_layerStale) _layer.InvalidateVisual();
         }
+
+        // True while the graphs are saved as a picture: no values box, so a pinned cursor does not cover every graph.
+        public bool NoTooltip;
+
+        // The cursor layer drawn again now (the values box shows or hides with NoTooltip).
+        public void RefreshLayer() { _layer.InvalidateVisual(); }
 
         // Draws what was skipped, in view or not (before the graphs are saved as a picture).
         public void RefreshAll()
@@ -367,7 +373,7 @@ namespace MetricLens.Viewer
         void DrawTooltip(DrawingContext dc, double h)
         {
             var cur = _ws.Cursor;
-            if (_selecting || _panning || !cur.HasValue || cur.Value < _ws.XMin || cur.Value > _ws.XMax) return;
+            if (NoTooltip || _selecting || _panning || !cur.HasValue || cur.Value < _ws.XMin || cur.Value > _ws.XMax) return;
             var runs = DrawRuns.ToList();
             int n = runs.Count;
             var list = _g.Series.Where(_ws.Visible).ToList();

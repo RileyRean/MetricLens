@@ -159,6 +159,12 @@ namespace MetricLens.Viewer
                 Shot(report, outDir, "9-report");
                 report.Close();
 
+                // Side by side with the cursor pinned in the middle: every graph shows its values there, each column its run's.
+                w.Workspace.Pin((w.Workspace.XMin + w.Workspace.XMax) / 2);
+                await Task.Delay(1000);
+                Shot(w, outDir, "2c-compare-cursor-every-graph");
+                w.Workspace.Unpin();
+
                 // Through the toolbar's own button, so the picture shows it chosen.
                 var layout = Layout(w, "Overlay");
                 if (layout != null) layout.IsChecked = true; else { w.Workspace.S.Stacked = false; w.Workspace.FireRebuild(); }

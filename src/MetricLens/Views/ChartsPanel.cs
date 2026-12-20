@@ -296,8 +296,20 @@ namespace MetricLens.Viewer
             double w = ActualWidth, h = ActualHeight;
             if (w < 10 || h < 10) return null;
             // Graphs scrolled out of view skipped their last redraws: draw them now.
-            foreach (var c in _charts) c.RefreshAll();
-            UpdateLayout();
+            foreach (var c in _charts) { c.RefreshAll(); c.NoTooltip = true; c.RefreshLayer(); }
+            try
+            {
+                UpdateLayout();
+                return RenderNow(w, h);
+            }
+            finally
+            {
+                foreach (var c in _charts) { c.NoTooltip = false; c.RefreshLayer(); }
+            }
+        }
+
+        BitmapSource RenderNow(double w, double h)
+        {
             const double scale = 2;
             var head = new FormattedText(RunsCaption(), System.Globalization.CultureInfo.CurrentCulture, FlowDirection.LeftToRight, new Typeface("Segoe UI"), 12, Ui.Text, 1.0)
             {
