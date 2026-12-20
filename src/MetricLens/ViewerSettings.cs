@@ -16,6 +16,12 @@ namespace MetricLens.Viewer
         // Graphs folded to their title (by group key).
         public List<string> Collapsed { get; set; } = new List<string>();
         public bool StatsMode { get; set; } = false;
+        // Compare's values table: a drawer under the graphs, closed by default, and its height when open.
+        public bool TableOpen { get; set; } = false;
+        public double TableHeight { get; set; } = 260;
+
+        // A drawer height that fits a window: 120 to 900 px, 260 for anything not a number.
+        public static double TableHeightOk(double h) { return double.IsNaN(h) || double.IsInfinity(h) ? 260 : Math.Max(120, Math.Min(900, h)); }
         public double Width { get; set; } = 1500;
         public double Height { get; set; } = 900;
         public bool Maximized { get; set; } = false;

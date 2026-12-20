@@ -39,7 +39,12 @@ namespace MetricLens.Viewer
         readonly TextBlock _collectorText = new TextBlock { VerticalAlignment = VerticalAlignment.Center, FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 420 };
         readonly System.Windows.Shapes.Ellipse _collectorDot = new System.Windows.Shapes.Ellipse { Width = 8, Height = 8, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
         readonly TextBlock _message = new TextBlock { Foreground = Ui.Muted, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(14, 0, 14, 0) };
-        readonly Button _capture;
+        readonly Button _capture, _marker;
+        // Compare's Table button: opens or closes the values table under the graphs.
+        readonly Button _table = Ui.Tool(GlyphTableOpen, null, null);
+        const string GlyphTableOpen = "\uE70E", GlyphTableClose = "\uE70D";
+        // How the mouse works on the graphs, in the status bar while Compare is shown.
+        readonly TextBlock _hint = new TextBlock();
         readonly DispatcherTimer _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
         CollectorState _state;
         bool _navigating, _stateLoading;
@@ -94,7 +99,8 @@ namespace MetricLens.Viewer
             overlay.Checked += (s, a) => { Workspace.S.Stacked = false; Workspace.S.Save(); Workspace.FireRebuild(); };
             var fit = Ui.Tool(Ui.GlyphFit, Loc.T("All"), Loc.T("Show every run from start to end (or double-click a graph)."));
             var zoomOut = Ui.Tool(Ui.GlyphZoomOut, null, Loc.T("Zoom out (or turn the mouse wheel down over a graph)."));
-            var marker = Ui.Tool(Ui.GlyphMarker, Loc.T("Marker"), Loc.T("Write a note into the recording now, for example 'side panel off'."));
+            _table.ToolTip = Loc.T("Show or hide the values table under the graphs: every run's values at the cursor, or Min, P1, Avg, P99 and Max over the visible range.");
+            var marker = _marker = Ui.Tool(Ui.GlyphMarker, Loc.T("Marker"), Loc.T("Write a note into the recording now, for example 'side panel off'."));
             _capture = Ui.Tool(Ui.GlyphRecord, Loc.T("Capture"), Loc.T("Save a capture now, until you stop it: for a test no benchmark rule catches."));
             var image = Ui.Tool(Ui.GlyphImage, Loc.T("Save image"), Loc.T("Save the graphs as a PNG picture."));
             open.Click += (s, a) => OpenDialog();
@@ -124,12 +130,22 @@ namespace MetricLens.Viewer
             // CSV), then Save image.
             var copy = Ui.Tool(Ui.GlyphCopy, Loc.T("Copy"), Loc.T("Copy the graphs as a picture, or the results and the range table as text, Markdown or CSV."));
             var exportGroup = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Top };
+            exportGroup.Children.Add(_table);
+            exportGroup.Children.Add(Ui.Divider());
             exportGroup.Children.Add(extras.Report);
             exportGroup.Children.Add(copy);
             exportGroup.Children.Add(image);
             DockPanel.SetDock(exportGroup, Dock.Right);
             toolbar.Children.Add(exportGroup);
             toolbar.Children.Add(tools);
+            // Without a run there is nothing to play, report, copy or save: those buttons wait for one.
+            Action needRuns = () =>
+            {
+                bool any = Workspace.Runs.Count > 0;
+                foreach (var b in new UIElement[] { extras.Play, extras.Speed, extras.Report, copy, image }) b.IsEnabled = any;
+            };
+            Workspace.Rebuild += needRuns;
+            needRuns();
             var toolbarBox = new Border { Child = toolbar, Background = Ui.Br("#B3141416"), BorderBrush = Ui.Br("#2E2F36"), BorderThickness = new Thickness(0, 0, 0, 1) };
 
             // The runs' results on top, then the graphs; both scroll, so the graphs get the whole height once scrolled to.
@@ -151,16 +167,47 @@ namespace MetricLens.Viewer
                 m.IsOpen = true;
             };
             var chartsCol = new ScrollViewer { Content = Ui.Stack(runsBar, new FramesPanel(Workspace), _charts), VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+            // The graphs get the whole width (their time axis is horizontal). The values table ("At the cursor" or "Visible
+            // range") is a drawer under them, across the whole width, closed by default and opened with the Table button;
+            // its height is dragged with the splitter above it. Both are remembered in the viewer settings.
             var grid = new Grid();
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 420 });
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(370), MinWidth = 260 });
-            var readScroll = new ScrollViewer { Content = _readout, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto };
-            Grid.SetColumn(readScroll, 1);
+            grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star), MinHeight = 160 });
+            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            var drawerRow = new RowDefinition { Height = new GridLength(0) };
+            grid.RowDefinitions.Add(drawerRow);
+            // Only vertical scrolling: the table gets the drawer's width, so its Min/P1/Avg/P99/Max columns stay in view.
+            var readScroll = new ScrollViewer { Content = _readout, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+            var drawer = new Border { Child = readScroll, Background = Ui.Br("#B3141416"), BorderBrush = Ui.Br("#2E2F36"), BorderThickness = new Thickness(0, 1, 0, 0) };
+            Grid.SetRow(drawer, 2);
+            var splitter = new GridSplitter
+            {
+                Height = 5, HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Center, Background = Brushes.Transparent,
+                ResizeDirection = GridResizeDirection.Rows, ResizeBehavior = GridResizeBehavior.PreviousAndNext, ToolTip = Loc.T("Drag to resize")
+            };
+            Grid.SetRow(splitter, 1);
             grid.Children.Add(chartsCol);
-            grid.Children.Add(readScroll);
-            var splitter = new GridSplitter { Width = 5, HorizontalAlignment = HorizontalAlignment.Left, Background = Brushes.Transparent, ResizeBehavior = GridResizeBehavior.PreviousAndCurrent, ToolTip = Loc.T("Drag to resize") };
-            Grid.SetColumn(splitter, 1);
             grid.Children.Add(splitter);
+            grid.Children.Add(drawer);
+            Action showDrawer = () =>
+            {
+                bool on = Workspace.S.TableOpen;
+                drawer.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+                splitter.Visibility = drawer.Visibility;
+                drawerRow.MinHeight = on ? 120 : 0;
+                drawerRow.Height = new GridLength(on ? ViewerSettings.TableHeightOk(Workspace.S.TableHeight) : 0);
+                Ui.SetTool(_table, on ? GlyphTableClose : GlyphTableOpen, Loc.T("Table"));
+                _table.Foreground = on ? Ui.Accent : Ui.Text;
+            };
+            // The dragged height is kept when the drawer closes.
+            splitter.DragCompleted += (s, a) => { Workspace.S.TableHeight = ViewerSettings.TableHeightOk(drawerRow.ActualHeight); Workspace.S.Save(); };
+            _table.Click += (s, a) =>
+            {
+                if (Workspace.S.TableOpen && drawerRow.ActualHeight > 0) Workspace.S.TableHeight = ViewerSettings.TableHeightOk(drawerRow.ActualHeight);
+                Workspace.S.TableOpen = !Workspace.S.TableOpen;
+                Workspace.S.Save();
+                showDrawer();
+            };
+            showDrawer();
             var compare = new DockPanel();
             DockPanel.SetDock(toolbarBox, Dock.Top);
             compare.Children.Add(toolbarBox);
@@ -172,11 +219,12 @@ namespace MetricLens.Viewer
             foreach (var p in new FrameworkElement[] { _home, _compare, _recordings, _history, _sensors, _stress, _settingsHost }) pages.Children.Add(p);
 
             // ---------- status bar ----------
-            var hint = new TextBlock
-            {
-                Text = Loc.T("Wheel: zoom   ·   Drag: zoom to a range   ·   Right-drag: move   ·   Click: pin the cursor   ·   Double-click: everything"),
-                Foreground = Ui.Muted, FontSize = 11, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 14, 0)
-            };
+            var hint = _hint;
+            hint.Text = Loc.T("Wheel: zoom   ·   Drag: zoom to a range   ·   Right-drag: move   ·   Click: pin the cursor   ·   Double-click: everything");
+            hint.Foreground = Ui.Muted;
+            hint.FontSize = 11;
+            hint.VerticalAlignment = VerticalAlignment.Center;
+            hint.Margin = new Thickness(0, 0, 14, 0);
             var statusDock = new DockPanel();
             DockPanel.SetDock(hint, Dock.Right);
             statusDock.Children.Add(hint);
@@ -306,6 +354,15 @@ namespace MetricLens.Viewer
             if (Extras != null && Extras.Replay.Playing) Extras.Replay.Stop();
         }
 
+        // The Compare page (UI pictures look for its own buttons in it, not the menu's items of the same name).
+        internal FrameworkElement ComparePage { get { return _compare; } }
+
+        // Opens or closes Compare's values table, as the Table button does.
+        internal void ShowTable(bool on)
+        {
+            if (Workspace.S.TableOpen != on) _table.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        }
+
         // Compare's combine, replay and report tools.
         internal CompareExtras Extras { get; private set; }
 
@@ -345,7 +402,8 @@ namespace MetricLens.Viewer
                 {
                     string name = group[i];
                     var rb = new RadioButton { Content = Loc.Of(name), GroupName = "nav", Style = style };
-                    rb.Click += (s, a) => ShowPage(name);
+                    // A message about the page left behind (an export, a replay) means nothing on the next one.
+                    rb.Click += (s, a) => { if ((IsSettings(name) ? "Settings" : name) != _page) _message.Text = ""; ShowPage(name); };
                     _nav[name] = rb;
                     list.Children.Add(rb);
                 }
@@ -372,6 +430,7 @@ namespace MetricLens.Viewer
                 _page = settings ? "Settings" : name;
                 _home.Visibility = name == "Home" ? Visibility.Visible : Visibility.Collapsed;
                 _compare.Visibility = name == "Compare" ? Visibility.Visible : Visibility.Collapsed;
+                _hint.Visibility = _compare.Visibility;
                 _recordings.Visibility = name == "Recordings" ? Visibility.Visible : Visibility.Collapsed;
                 _sensors.Visibility = name == "Sensors" ? Visibility.Visible : Visibility.Collapsed;
                 _stress.Visibility = name == "Stress test" ? Visibility.Visible : Visibility.Collapsed;
@@ -481,6 +540,7 @@ namespace MetricLens.Viewer
                 _collectorText.Foreground = Ui.Warn;
                 _collectorDot.Fill = Ui.Warn;
                 _capture.IsEnabled = false;
+                _marker.IsEnabled = false;
                 return;
             }
             bool capturing = _state.CaptureName.Length > 0;
@@ -493,6 +553,7 @@ namespace MetricLens.Viewer
             _collectorText.Foreground = _state.Message.Length > 0 ? Ui.Warn : Ui.Text;
             _collectorDot.Fill = _state.Message.Length > 0 || capturing ? Ui.Warn : Ui.Good;
             _capture.IsEnabled = true;
+            _marker.IsEnabled = true;
             Ui.SetTool(_capture, capturing ? Ui.GlyphStop : Ui.GlyphRecord, capturing ? Loc.T("Stop capture") : Loc.T("Capture"));
         }
 

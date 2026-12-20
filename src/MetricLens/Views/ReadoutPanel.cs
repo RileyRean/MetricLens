@@ -10,7 +10,7 @@ using MetricLens.Data;
 
 namespace MetricLens.Viewer
 {
-    // The table beside the graphs. Pointing at a sensor's row highlights it in the graphs.
+    // The values table in the drawer under the graphs (Compare's Table button). Pointing at a sensor's row highlights it in the graphs.
     //   At the cursor: one line per sensor; a column per run with its value at the same moment, then a column per run B-D
     //   with its difference to A (▲ higher, ▼ lower).
     //   Visible range: per sensor a row per run with Min, Avg and Max over the time shown (zoom with the mouse wheel over a
@@ -56,7 +56,10 @@ namespace MetricLens.Viewer
         public ReadoutPanel(Workspace ws)
         {
             _ws = ws;
-            Margin = new Thickness(0, 12, 14, 12);
+            Margin = new Thickness(12, 8, 12, 10);
+            // The drawer spans the window: past this width the numbers would drift far from the sensor names.
+            MaxWidth = 1100;
+            HorizontalAlignment = HorizontalAlignment.Left;
             var card = new StackPanel();
             card.Children.Add(Ui.Row(null, _atCursor, _range));
             card.Children.Add(_head);
@@ -73,13 +76,20 @@ namespace MetricLens.Viewer
             ws.Rebuild += Build;
             ws.Redraw += Update;
             ws.CursorChanged += Update;
+            // While the drawer is closed nothing is built or filled; opening it catches up. RangeTable (Copy, export)
+            // works either way.
+            IsVisibleChanged += (s, a) => { if (IsVisible && _stale) Build(); };
             Build();
         }
+
+        bool _stale = true;
 
         // ---------- building ----------
 
         void Build()
         {
+            if (!IsVisible) { _stale = true; return; }
+            _stale = false;
             _builtRuns = _ws.Runs.ToList();
             _builtGroups = _ws.Groups;
             _rangeKey = "";
@@ -217,13 +227,12 @@ namespace MetricLens.Viewer
             {
                 int gr = AddRow(g);
                 Put(g, GroupTitle(grp.Title), gr, 0);
-                string[] heads = { Loc.T("Min"), "P1", Loc.T("Avg"), "P99", Loc.T("Max"), Loc.T("Above") };
-                for (int i = 0; i < heads.Length; i++)
+                for (int i = 0; i < HeadKeys.Length; i++)
                 {
-                    var h = Head(heads[i]);
+                    var h = Head(HeadText(HeadKeys[i]));
                     h.VerticalAlignment = VerticalAlignment.Bottom;
                     h.IsHitTestVisible = true;
-                    h.ToolTip = HeadTip(heads[i]);
+                    h.ToolTip = HeadTip(HeadKeys[i]);
                     Put(g, h, gr, 1 + i);
                 }
                 Put(g, AboveBox(grp), AddRow(g), 0, RangeCols);
@@ -260,14 +269,29 @@ namespace MetricLens.Viewer
             }
         }
 
-        static string HeadTip(string head)
+        // The range columns by key (never by the shown, translated text).
+        static readonly string[] HeadKeys = { "Min", "P1", "Avg", "P99", "Max", "Above" };
+
+        static string HeadText(string key)
         {
-            switch (head)
+            switch (key)
+            {
+                case "Min": return Loc.T("Min");
+                case "Avg": return Loc.T("Avg");
+                case "Max": return Loc.T("Max");
+                case "Above": return Loc.T("Above");
+                default: return key;
+            }
+        }
+
+        static string HeadTip(string key)
+        {
+            switch (key)
             {
                 case "P1": return Loc.T("1st percentile: 1 % of the samples in the visible range are lower (the low end without single dips).");
                 case "P99": return Loc.T("99th percentile: 1 % of the samples are higher (the peak without single spikes).");
                 case "Above": return Loc.T("Time (m:ss) above the value set under the graph's title, in the visible range.");
-                default: return Loc.F("{0} over the visible range", head);
+                default: return Loc.F("{0} over the visible range", HeadText(key));
             }
         }
 
@@ -322,6 +346,8 @@ namespace MetricLens.Viewer
 
         void Update()
         {
+            if (!IsVisible) { _stale = true; return; }
+            if (_stale) { Build(); return; }
             if (!_builtRuns.SequenceEqual(_ws.Runs) || !ReferenceEquals(_builtGroups, _ws.Groups)) { Build(); return; }
             bool range = _ws.S.StatsMode;
             _cursorGrid.Visibility = range ? Visibility.Collapsed : Visibility.Visible;
@@ -405,7 +431,10 @@ namespace MetricLens.Viewer
                 row.P1.Text = both ? Fmt.Delta(me.P1 - a.P1, type) : "";
                 row.P99.Text = both ? Fmt.Delta(me.P99 - a.P99, type) : "";
                 string pct = both ? Fmt.Percent(me.Basic.Avg - a.Basic.Avg, a.Basic.Avg) : "";
-                row.Avg.Text = both ? Fmt.Delta(me.Basic.Avg - a.Basic.Avg, type) + (pct.Length > 0 && Fmt.Delta(me.Basic.Avg - a.Basic.Avg, type) != "= 0" ? "  " + pct : "") : "";
+                // No percentage when the averages are equal at the shown precision (Fmt.Delta's "= 0", which is not translated).
+                string avgDelta = both ? Fmt.Delta(me.Basic.Avg - a.Basic.Avg, type) : "";
+                bool equal = avgDelta == "= 0";
+                row.Avg.Text = both ? avgDelta + (pct.Length > 0 && !equal ? "  " + pct : "") : "";
                 double d = me.Above - a.Above;
                 row.Above.Text = double.IsNaN(d) ? "" : Math.Abs(d) < 0.5 ? "= 0" : (d > 0 ? "▲ " : "▼ ") + Ui.Dur(Math.Abs(d));
             }

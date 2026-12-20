@@ -25,7 +25,7 @@ namespace MetricLens.Viewer
             Replay = new Replay(ws);
             Combine = Ui.Tool(GlyphCombine, Loc.T("Combine"), Loc.T("Average the open runs of the same benchmark into one run (aligned at the benchmark start), with outliers and stability. To choose from all recordings: select them on the Recordings page, right-click, Combine runs…"));
             Combine.Click += (s, a) => CombineOpen();
-            Play = Ui.Tool(GlyphPlay, null, Loc.T("Replay: the cursor moves through the runs at the chosen speed (Esc stops)."));
+            Play = Ui.Tool(GlyphPlay, null, PlayTip());
             Play.Click += (s, a) => Replay.Toggle();
             var options = Replay.Speeds.Select(x =>
             {
@@ -36,10 +36,17 @@ namespace MetricLens.Viewer
             }).ToArray();
             Speed = Ui.Segmented("replay-speed", options);
             Speed.Margin = new Thickness(4, 0, 0, 0);
-            Replay.Changed += () => Ui.SetTool(Play, Replay.Playing ? GlyphPause : GlyphPlay, null);
+            Replay.Changed += () =>
+            {
+                Ui.SetTool(Play, Replay.Playing ? GlyphPause : GlyphPlay, null);
+                Play.ToolTip = Replay.Playing ? Loc.T("Pause the replay (Esc or a right click on a graph stops it too).") : PlayTip();
+                for (int i = 0; i < options.Length; i++) if (Replay.Speeds[i] == Replay.Speed && options[i].IsChecked != true) options[i].IsChecked = true;
+            };
             Report = Ui.Tool(GlyphReport, Loc.T("Report…"), Loc.T("A side-by-side summary of the open runs and chosen sensors, saved as a PNG picture or a self-contained HTML file."));
             Report.Click += (s, a) => OpenReport();
         }
+
+        static string PlayTip() { return Loc.T("Replay: the cursor moves through the runs at the chosen speed (Esc stops)."); }
 
         void CombineOpen()
         {

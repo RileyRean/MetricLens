@@ -163,7 +163,7 @@ namespace MetricLens.Viewer
             int hidden = g.Series.Count(s => !_ws.Visible(s));
             title.Children.Add(new TextBlock
             {
-                Text = "   " + g.Series.Count + (g.Series.Count == 1 ? " sensor" : " sensors") + (hidden > 0 ? Loc.F(", {0} hidden", hidden) : ""),
+                Text = "   " + (g.Series.Count == 1 ? Loc.T("1 sensor") : Loc.F("{0} sensors", g.Series.Count)) + (hidden > 0 ? Loc.F(", {0} hidden", hidden) : ""),
                 Foreground = Ui.Muted, FontSize = 11, VerticalAlignment = VerticalAlignment.Center
             });
             title.MouseLeftButtonUp += (s, a) =>

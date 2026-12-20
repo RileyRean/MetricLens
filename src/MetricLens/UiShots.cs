@@ -124,6 +124,8 @@ namespace MetricLens.Viewer
                 foreach (var f in files.Take(2)) w.Workspace.OpenFile(f);
                 for (int i = 0; i < 100 && w.Workspace.Runs.Count < 2; i++) await Task.Delay(100);
                 await Task.Delay(1500);
+                // The values table is a drawer under the graphs, closed by default: the graphs get the whole width.
+                w.ShowTable(false);
                 w.Workspace.Pin(300);
                 await Task.Delay(800);
                 Shot(w, outDir, "2-compare-side-by-side");
@@ -175,34 +177,45 @@ namespace MetricLens.Viewer
                 }
                 await Task.Delay(1200);
                 Shot(w, outDir, "2c-compare-cursor-every-graph");
+                // The Table button opens the drawer under the graphs; its Visible range table across the window's width.
+                w.ShowTable(true);
+                await Task.Delay(800);
+                var drawerRange = Layout(w.ComparePage, "Visible range");
+                if (drawerRange != null) drawerRange.IsChecked = true;
+                await Task.Delay(1000);
+                Shot(w, outDir, "2d-compare-table-drawer");
                 w.Workspace.Unpin();
+                w.ShowTable(false);
                 if (graphsScroll != null) graphsScroll.ScrollToHome();
 
-                // Through the toolbar's own button, so the picture shows it chosen.
-                var layout = Layout(w, "Overlay");
+                // Through the toolbar's own button (not the menu's Overlay item), so the picture shows it chosen.
+                var layout = Layout(w.ComparePage, "Overlay");
                 if (layout != null) layout.IsChecked = true; else { w.Workspace.S.Stacked = false; w.Workspace.FireRebuild(); }
                 await Task.Delay(1200);
                 Shot(w, outDir, "3-compare-overlay");
-                // The Visible range table (P1, P99, time above) beside the graphs.
-                var rangeMode = Layout(w, "Visible range");
+                // The Visible range table (P1, P99, time above) in the drawer under the graphs.
+                w.ShowTable(true);
+                await Task.Delay(600);
+                var rangeMode = Layout(w.ComparePage, "Visible range");
                 if (rangeMode != null)
                 {
                     rangeMode.IsChecked = true;
                     await Task.Delay(1000);
                     Shot(w, outDir, "3b-compare-range-table");
-                    var cursorMode = Layout(w, "At the cursor");
+                    var cursorMode = Layout(w.ComparePage, "At the cursor");
                     if (cursorMode != null) cursorMode.IsChecked = true;
                 }
-                var hist = Layout(w, "Histogram");
+                w.ShowTable(false);
+                var hist = Layout(w.ComparePage, "Histogram");
                 if (hist != null)
                 {
                     hist.IsChecked = true;
                     await Task.Delay(600);
                     Shot(w, outDir, "3c-compare-frames-histogram");
-                    var pct = Layout(w, "Percentiles");
+                    var pct = Layout(w.ComparePage, "Percentiles");
                     if (pct != null) pct.IsChecked = true;
                 }
-                var back = Layout(w, "Side by side");
+                var back = Layout(w.ComparePage, "Side by side");
                 if (back != null) back.IsChecked = true;
                 w.Workspace.S.Stacked = true;
 
@@ -223,6 +236,8 @@ namespace MetricLens.Viewer
                 Shot(w, outDir, "5-settings");
                 w.ShowPage("Benchmarks");
                 await Task.Delay(1200);
+                ScrollToHeading(w, "Game captures");
+                await Task.Delay(400);
                 Shot(w, outDir, "5c-settings-benchmarks-games");
                 w.ShowPage("Alerts");
                 await Task.Delay(1200);
@@ -235,6 +250,8 @@ namespace MetricLens.Viewer
                 Shot(w, outDir, "5c-settings-analysis");
                 w.ShowPage("Benchmarks");
                 await Task.Delay(1200);
+                ScrollToHeading(w, "Frame times");
+                await Task.Delay(400);
                 Shot(w, outDir, "5c-settings-benchmarks-frames");
                 w.ShowPage("Overlay");
                 await Task.Delay(1200);
@@ -249,6 +266,9 @@ namespace MetricLens.Viewer
                 var settingsPage = Find<SettingsPage>(w);
                 if (settingsPage != null)
                 {
+                    // The search is on the settings page: show it first (the stress test page is in front now).
+                    w.ShowPage("Collector");
+                    await Task.Delay(800);
                     settingsPage.SearchForShot("pawnio");
                     await Task.Delay(500);
                     Shot(w, outDir, "5c-settings-search");
@@ -317,6 +337,34 @@ namespace MetricLens.Viewer
                 var rb = c as System.Windows.Controls.RadioButton;
                 if (rb != null && text.Equals(rb.Content as string)) return rb;
                 var hit = Layout(c, text);
+                if (hit != null) return hit;
+            }
+            return null;
+        }
+
+        // Scrolls the shown settings page so the heading with this (English) text is at the top: two pictures of one
+        // section show its different parts.
+        static void ScrollToHeading(DependencyObject root, string text)
+        {
+            var heading = FindText(root, text);
+            if (heading == null) return;
+            DependencyObject up = heading;
+            while (up != null && !(up is System.Windows.Controls.ScrollViewer)) up = VisualTreeHelper.GetParent(up);
+            var scroll = up as System.Windows.Controls.ScrollViewer;
+            if (scroll == null) { heading.BringIntoView(); return; }
+            scroll.UpdateLayout();
+            scroll.ScrollToVerticalOffset(Math.Max(0, scroll.VerticalOffset + heading.TranslatePoint(new Point(0, 0), scroll).Y - 8));
+        }
+
+        static FrameworkElement FindText(DependencyObject d, string text)
+        {
+            if (d == null) return null;
+            for (int i = 0; i < VisualTreeHelper.GetChildrenCount(d); i++)
+            {
+                var c = VisualTreeHelper.GetChild(d, i);
+                var tb = c as System.Windows.Controls.TextBlock;
+                if (tb != null && tb.IsVisible && text.Equals(tb.Text)) return tb;
+                var hit = FindText(c, text);
                 if (hit != null) return hit;
             }
             return null;
