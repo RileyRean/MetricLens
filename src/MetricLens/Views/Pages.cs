@@ -94,8 +94,6 @@ namespace MetricLens.Viewer
             _search.Margin = new Thickness(12, 0, 0, 0);
             _search.Box.ToolTip = Loc.T("Find runs by name, benchmark, label, note or tag (#tag). Every word must match. Ctrl+F; Esc clears.");
             _search.Search += q => { _words = RunSearch.Words(q); _limit = Batch; _anchor = null; Show(); };
-            DockPanel.SetDock(_search, Dock.Left);
-            TitleRow.Children.Add(_search);
             // Notes saved anywhere (this page, Compare, Home) show on the cards at once.
             RunMetaCache.Changed += path =>
             {
@@ -120,6 +118,14 @@ namespace MetricLens.Viewer
             right.Children.Add(folder);
             DockPanel.SetDock(right, Dock.Right);
             TitleRow.Children.Add(right);
+            // The search comes last and fills what is left (up to its own width, down to 160), so with runs chosen the
+            // buttons on the right (Clear, Compare, Open folder) keep their room on a narrow window.
+            _search.Width = double.NaN;
+            _search.MaxWidth = 240;
+            _search.MinWidth = 160;
+            _search.HorizontalAlignment = HorizontalAlignment.Left;
+            TitleRow.LastChildFill = true;
+            TitleRow.Children.Add(_search);
 
             _scroll = new ScrollViewer { Content = _list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = true, FocusVisualStyle = null, Padding = new Thickness(0, 4, 0, 0) };
             // One right-click menu for the list, filled for the recording under the pointer when it opens (building one
@@ -498,13 +504,13 @@ namespace MetricLens.Viewer
                 _withDate = withDate;
                 var grid = new Grid();
                 grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 120 });
+                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 190 });
                 grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                 // As wide on every card (with or without Compare with previous), so the numbers line up in columns.
                 grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto, SharedSizeGroup = "Actions" });
                 grid.Children.Add(Box);
 
-                var name = new TextBlock { Text = it.Title, FontSize = 16, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
+                var name = new TextBlock { Text = it.Title, ToolTip = it.Title, FontSize = 16, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
                 var line = new DockPanel { Margin = new Thickness(0, 3, 0, 0), LastChildFill = true };
                 var tags = new StackPanel { Orientation = Orientation.Horizontal };
                 AddTags(tags, it, live);
@@ -841,7 +847,7 @@ namespace MetricLens.Viewer
 
         void RenameItem(LibraryItem it)
         {
-            string name = InputDialog.Ask(Window.GetWindow(this), "Rename", Loc.T("New name:"), it.Title);
+            string name = InputDialog.Ask(Window.GetWindow(this), Loc.T("Rename"), Loc.T("New name:"), it.Title);
             if (string.IsNullOrWhiteSpace(name)) return;
             string newPath, error;
             if (!Library.Rename(it.Path, name, out newPath, out error)) _ws.Say(Loc.F("Not renamed: {0}", error));
@@ -891,6 +897,10 @@ namespace MetricLens.Viewer
             string error = "";
             foreach (var path in doomed)
             {
+                // Checked again now, not when the list was made: the folder (or one above it) may have become a link
+                // since, and the elevated viewer must not delete through it.
+                string bad = Library.WritableProblem(Library.BaseOf(path));
+                if (bad != null) { error = bad; Log.Warn("Not deleted " + path + ": " + bad); continue; }
                 try { File.Delete(path); done++; }
                 catch (Exception ex) { error = ex.Message; continue; }
                 // Its notes and frame times go with it.
@@ -922,9 +932,8 @@ namespace MetricLens.Viewer
     public sealed class SensorsPage : Page
     {
         readonly Workspace _ws;
-        readonly TextBox _search = new TextBox { Margin = new Thickness(0, 6, 0, 6), MaxWidth = 420, HorizontalAlignment = HorizontalAlignment.Left, MinWidth = 300 };
+        readonly SearchBox _search = new SearchBox(Loc.T("Filter by name, hardware or type"), 360) { Margin = new Thickness(0, 6, 0, 6), HorizontalAlignment = HorizontalAlignment.Left };
         readonly TreeView _tree = new TreeView();
-        readonly DispatcherTimer _searchDelay = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(200) };
         readonly HashSet<string> _treeOpen = new HashSet<string>(), _treeClosed = new HashSet<string>();
         bool _filling;
         bool _stale = true;
@@ -939,9 +948,8 @@ namespace MetricLens.Viewer
             ess.Click += (s, a) => _ws.SelectOnly(_ws.EssentialIds().ToList());
             all.Click += (s, a) => _ws.SelectOnly(_ws.AllSeries().Select(x => x.Id).ToList());
             none.Click += (s, a) => _ws.SelectOnly(new string[0]);
-            _search.ToolTip = Loc.T("Filter the list by name, hardware or type");
-            _search.TextChanged += (s, a) => { _searchDelay.Stop(); _searchDelay.Start(); };
-            _searchDelay.Tick += (s, a) => { _searchDelay.Stop(); FillTree(); };
+            _search.Box.ToolTip = Loc.T("Filter the list by name, hardware or type");
+            _search.Search += q => FillTree();
             var top = Ui.Stack(Ui.Buttons(ess, all, none), _search);
             var dock = new DockPanel();
             DockPanel.SetDock(top, Dock.Top);
@@ -961,7 +969,7 @@ namespace MetricLens.Viewer
             try
             {
                 _tree.Items.Clear();
-                string q = (_search.Text ?? "").Trim();
+                string q = _search.Text.Trim();
                 var all = _ws.AllSeries().ToList();
                 if (all.Count == 0) { _tree.Items.Add(new TreeViewItem { Header = new TextBlock { Text = Loc.T("Open a recording to choose its sensors."), Foreground = Ui.Muted } }); return; }
                 var match = all.Where(s => q.Length == 0

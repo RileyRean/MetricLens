@@ -118,9 +118,17 @@ namespace MetricLens.Viewer
 
         public static string Stop()
         {
+            bool stopping;
+            return Stop(out stopping);
+        }
+
+        // stopping: sc.exe stopped the service, or it was not running (callers test this, never the text).
+        public static string Stop(out bool stopping)
+        {
             string o;
             int code = Run("stop " + Name, out o);
-            return code == 0 || code == 1062 ? Loc.T("The collector is stopping; its files are closed properly.") : Loc.F("Not stopped: {0}", o.Trim());
+            stopping = code == 0 || code == 1062;
+            return stopping ? Loc.T("The collector is stopping; its files are closed properly.") : Loc.F("Not stopped: {0}", o.Trim());
         }
 
         static int Run(string args, out string output)

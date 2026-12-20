@@ -575,10 +575,45 @@ namespace MetricLens.Tests
             var none = Checklist.Build(new ChecklistInput { ServiceState = "not installed" });
             Assert.False(Checklist.AllDone(none));
             Assert.All(none, x => Assert.False(x.Done));
-            Assert.Equal(Checklist.ActSetup, none.First(x => x.Key == "running").Action);
+            // One Run setup button: the running row waits for the service row's setup.
+            Assert.Single(none, x => x.Action == Checklist.ActSetup && x.ActionText.Length > 0);
+            Assert.Equal("", none.First(x => x.Key == "running").ActionText);
+            Assert.All(none, x => Assert.NotEqual("", x.Todo));
             var stopped = Checklist.Build(new ChecklistInput { ServiceState = "stopped" });
             Assert.True(stopped.First(x => x.Key == "service").Done);
             Assert.Equal(Checklist.ActStartService, stopped.First(x => x.Key == "running").Action);
+        }
+
+        [Fact]
+        public void TypedScoreReadsOneSeparatorAsDecimalInEveryLanguage()
+        {
+            var de = new System.Globalization.CultureInfo("de-DE");
+            var en = new System.Globalization.CultureInfo("en-US");
+            double v;
+            foreach (var c in new[] { de, en, System.Globalization.CultureInfo.InvariantCulture })
+            {
+                Assert.Equal(Scores.ParseResult.Ok, Scores.ParseScore("12.5", c, out v));
+                Assert.Equal(12.5, v);
+                Assert.Equal(Scores.ParseResult.Ok, Scores.ParseScore("12,5", c, out v));
+                Assert.Equal(12.5, v);
+                Assert.Equal(Scores.ParseResult.Ok, Scores.ParseScore(" 27 980 ", c, out v));
+                Assert.Equal(27980, v);
+                Assert.Equal(Scores.ParseResult.Ok, Scores.ParseScore("-3", c, out v));
+                Assert.Equal(-3, v);
+                Assert.Equal(Scores.ParseResult.Empty, Scores.ParseScore("  ", c, out v));
+                Assert.Equal(Scores.ParseResult.NotNumber, Scores.ParseScore("12a", c, out v));
+                Assert.Equal(Scores.ParseResult.NotNumber, Scores.ParseScore("1e5", c, out v));
+                Assert.Equal(Scores.ParseResult.NotNumber, Scores.ParseScore("1e13".Replace("e13", "0000000000000"), c, out v));
+                Assert.Equal(Scores.ParseResult.Ambiguous, Scores.ParseScore("1.234,5", c, out v));
+                Assert.Equal(Scores.ParseResult.Ambiguous, Scores.ParseScore("27,980.5", c, out v));
+            }
+            // A thousands separator of the language followed by three digits could mean either.
+            Assert.Equal(Scores.ParseResult.Ambiguous, Scores.ParseScore("27.980", de, out v));
+            Assert.Equal(Scores.ParseResult.Ambiguous, Scores.ParseScore("27,980", en, out v));
+            Assert.Equal(Scores.ParseResult.Ok, Scores.ParseScore("27,980", de, out v));
+            Assert.Equal(27.98, v);
+            Assert.Equal(Scores.ParseResult.Ok, Scores.ParseScore("27.980", en, out v));
+            Assert.Equal(27.98, v);
         }
     }
 }

@@ -127,6 +127,13 @@ namespace MetricLens.Viewer
                 }
                 while (_again && IsVisible);
             }
+            catch (Exception ex)
+            {
+                // An async void timer: an exception here would end MetricLens. Shown under the state instead.
+                Log.Warn("Home update: " + ex.Message);
+                _stateMessage.Text = Loc.F("Could not read the collector's state: {0}", ex.Message);
+                _stateMessage.Visibility = Visibility.Visible;
+            }
             finally { _ticking = false; _again = false; }
         }
 
@@ -184,7 +191,8 @@ namespace MetricLens.Viewer
 
         void ShowLive(bool alive, CollectorState st)
         {
-            if (!alive) { ShowLiveChild(_setup); return; }
+            // One Run setup button on the page: the Getting started list's when it shows one.
+            if (!alive) { ShowLiveChild(_checklist.Visibility == Visibility.Visible && _checklist.OffersSetup ? null : _setup); return; }
             var rec = _reader != null ? _reader.Rec : null;
             if (rec == null || rec.Count == 0)
             {

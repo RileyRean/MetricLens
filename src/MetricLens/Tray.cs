@@ -90,18 +90,19 @@ namespace MetricLens.Viewer
             try
             {
                 bool running = _pauseStops;
+                bool stopped = false;
                 string msg = await Task.Run(() =>
                 {
                     if (!running) return ServiceControl.State() == "not installed" ? Loc.T("The collector service is not installed: run the setup (Collector in the menu).") : ServiceControl.Start();
-                    return ServiceControl.Stop();
+                    return ServiceControl.Stop(out stopped);
                 });
-                bool paused = running && msg == Loc.T("The collector is stopping; its files are closed properly.");
+                bool paused = running && stopped;
                 if (paused) msg = Loc.F("Recording paused: {0} Resume it from the tray icon or the Collector settings.", msg);
                 Log.Info("Tray: " + msg);
                 UI(() => _win.Workspace.Say(msg));
                 // Hidden in the tray, the status bar is not seen: a note from the icon instead.
                 if (!_win.IsVisible) _icon.ShowBalloonTip(8000, Loc.T("MetricLens"), msg.Length > 250 ? msg.Substring(0, 247) + "..." : msg, WinForms.ToolTipIcon.Info);
-                _icon.Text = paused ? Loc.T("MetricLens (recording paused)") : "MetricLens";
+                _icon.Text = paused ? Loc.T("MetricLens (recording paused)") : Loc.T("MetricLens");
             }
             catch (Exception ex) { Log.Warn("Tray: " + ex.Message); }
             finally { _busy = false; }

@@ -75,7 +75,7 @@ namespace MetricLens.Viewer
                 Log.Info("Startup task created for " + Exe);
                 return null;
             }
-            catch (Exception ex) { Log.Warn("Startup task not created: " + ex.Message); return "Windows did not create the startup task: " + ex.Message; }
+            catch (Exception ex) { Log.Warn("Startup task not created: " + ex.Message); return Loc.F("Windows did not create the startup task: {0}", ex.Message); }
         }
 
         // Removes the task. Null when done (or there was none), else why not.
@@ -88,7 +88,7 @@ namespace MetricLens.Viewer
                 return null;
             }
             catch (COMException ex) when (ex.HResult == NotFound) { return null; }
-            catch (Exception ex) { Log.Warn("Startup task not removed: " + ex.Message); return "Windows did not remove the startup task: " + ex.Message; }
+            catch (Exception ex) { Log.Warn("Startup task not removed: " + ex.Message); return Loc.F("Windows did not remove the startup task: {0}", ex.Message); }
         }
 
         // At start, when the user chose "Start with Windows". Returns the choice to keep:

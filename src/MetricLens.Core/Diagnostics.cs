@@ -139,7 +139,10 @@ namespace MetricLens
     public sealed class ChecklistItem
     {
         public string Key = "";
+        // Title says what is done ("Collector service installed"); Todo says the same as a step while it is not done
+        // ("Install the collector service"), so a pending row does not read as if it were already done.
         public string Title = "";
+        public string Todo = "";
         public bool Done;
         // What to do next (shown when not done), and the button: its text and the action the viewer runs.
         public string Next = "";
@@ -159,35 +162,36 @@ namespace MetricLens
             bool installed = i.ServiceState != "not installed" && i.ServiceState != "unknown" && i.ServiceState.Length > 0;
             list.Add(new ChecklistItem
             {
-                Key = "service", Title = "Collector service installed", Done = installed,
+                Key = "service", Title = "Collector service installed", Todo = "Install the collector service", Done = installed,
                 Next = "The collector records from every start of Windows as a service.", ActionText = "Run setup", Action = ActSetup
             });
             list.Add(new ChecklistItem
             {
-                Key = "running", Title = "Collector running", Done = i.CollectorAlive,
-                Next = installed ? "The service is installed but not recording now." : "Install the service first.",
-                ActionText = installed ? "Start service" : "Run setup", Action = installed ? ActStartService : ActSetup
+                Key = "running", Title = "Collector running", Todo = "Start the collector", Done = i.CollectorAlive,
+                // Without the service the setup (the row above) installs and starts it: one Run setup button, not two.
+                Next = installed ? "The service is installed but not recording now." : "The setup above installs and starts it.",
+                ActionText = installed ? "Start service" : "", Action = installed ? ActStartService : ""
             });
             list.Add(new ChecklistItem
             {
-                Key = "pawnio", Title = "PawnIO driver installed", Done = i.PawnIoInstalled,
+                Key = "pawnio", Title = "PawnIO driver installed", Todo = "Install the PawnIO driver", Done = i.PawnIoInstalled,
                 Next = "Without it there are no CPU temperatures, core clocks or CPU power.", ActionText = "Install PawnIO", Action = ActPawnIo
             });
             list.Add(new ChecklistItem
             {
-                Key = "cputemp", Title = "CPU temperature available", Done = i.CpuTemperature == true,
+                Key = "cputemp", Title = "CPU temperature available", Todo = "Get a CPU temperature", Done = i.CpuTemperature == true,
                 Next = i.CpuTemperature == null ? "Shows once the collector has listed the sensors." : "No CPU temperature was found: PawnIO may be missing, or the CPU is not supported yet.",
                 ActionText = "Collector settings", Action = ActSensors
             });
             list.Add(new ChecklistItem
             {
-                Key = "folder", Title = "Recordings folder ready", Done = i.RecordingsFolderOk,
+                Key = "folder", Title = "Recordings folder ready", Todo = "Make the recordings folder", Done = i.RecordingsFolderOk,
                 Next = "The folder " + (i.RecordingsFolder.Length > 0 ? i.RecordingsFolder + " " : "") + "does not exist yet; the collector makes it, or choose another one.",
                 ActionText = "Storage settings", Action = ActStorage
             });
             list.Add(new ChecklistItem
             {
-                Key = "capture", Title = "First benchmark captured", Done = i.HasCapture,
+                Key = "capture", Title = "First benchmark captured", Todo = "Capture a first benchmark", Done = i.HasCapture,
                 Next = "Start a benchmark from the Benchmarks list, or use Capture (F9) for any test.", ActionText = "Benchmarks list", Action = ActBenchmarks
             });
             return list;
