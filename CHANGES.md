@@ -8,6 +8,25 @@ What changed in each version, newest first. The text of a version can be copied 
 - **Side by side** now puts the runs next to each other: run A in the left column, run B to its right (then C and D), each with its own lane of every graph, on the same time window and the same scales.
 - **Values at the cursor in every graph**: pointing at any graph shows, next to the cursor, the values at that moment in every graph on the page (each row its own sensors), not only in the graph under the mouse. Side by side, each column shows its own run's values; markers' texts still show only in the graph under the mouse.
 
+- **Graphs at full width**: the values table moved from the right side into a drawer under the graphs, opened with the new **Table** button (closed at first; drag its top edge to set the height, which is remembered). Its Visible range columns (Min, P1, Avg, P99, Max) no longer run off to the right.
+- Side by side, each lane's values box is compact (colour and value), see-through and kept inside the plot.
+- Replay: stopping clears the status line, the speed buttons follow the speed, and the button says Pause while playing.
+- Double-click on a graph no longer leaves the cursor pinned; Enter in an unchanged Shift box no longer rounds the shift.
+- Play, Report, Copy and Save image wait for a run; Marker waits for the collector; the mouse hints in the status bar show only on Compare.
+
+### Other pages
+- A score typed as "12.5" or "12,5" reads as 12.5 in every language; "1.234,5" is refused as unclear. The unit in "Score and unit" can be typed again.
+- Changing the theme or language keeps the page you were on instead of jumping to Compare.
+- Combine never leaves fewer than two runs ticked, and says so when stability needs two.
+- Getting started rows say what to do; Home shows one Run setup button; cut card titles and buttons on Recordings show in full or as a tooltip; History captions no longer cover the axis; disabled check boxes look disabled; icon buttons have names for screen readers.
+- Closed windows no longer keep reading live files, a running stress test is kept through a theme change, and deleting recordings checks the folder again at that moment.
+
+### Collector
+- The collector polls on a steady clock: a clock set back no longer stalls recording, and sleep or daylight saving no longer counts toward a benchmark's length, alert durations or the post-roll.
+- After an error the service exits with a failure, so Windows restarts it; sensors that cannot be opened at the start are tried again every minute instead of stopping the service.
+- Hardware errors (WHEA) are still recorded after the System event log was cleared.
+- "Collector running" is judged in UTC (no false "running" for an hour after daylight saving ends); a capture that fails to start leaves no frames file behind; PresentMon's checked files stay held while it runs.
+
 ### Frame times
 - **Input latency** (PresentMon 2.x's AllInputToPhotonLatency, or ClickToPhotonLatency): how long from a keyboard or mouse input until its frame is on the screen. A new **Input latency (average)** graph in the **Frames** group, an **Input latency** row next to **Latency** in Compare, and a fourth column in the frames side file (older side files still load). PresentMon 1.x has no such column.
 
