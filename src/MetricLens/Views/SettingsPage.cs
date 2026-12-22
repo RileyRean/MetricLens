@@ -424,8 +424,9 @@ namespace MetricLens.Viewer
         {
             _upState.Text = _up.Status;
             var u = _up.Latest;
-            _upInstall.IsEnabled = u != null && u.Newer && u.AssetUrl.Length > 0;
-            _upState.Foreground = _upInstall.IsEnabled ? Ui.Good : Ui.Muted;
+            bool ready = u != null && u.Newer && u.AssetUrl.Length > 0;
+            _upInstall.Visibility = ready ? Visibility.Visible : Visibility.Collapsed;
+            _upState.Foreground = ready ? Ui.Good : Ui.Muted;
         }
 
         // "About 40 MB a day for 120 sensors": a sample line is roughly the time plus ~6 characters per sensor.

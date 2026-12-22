@@ -264,8 +264,8 @@ namespace MetricLens.Viewer
 
         // Segoe MDL2 glyphs used in the toolbar.
         public const string GlyphOpen = "\uE8E5", GlyphLive = "\uE768", GlyphFit = "\uE9A6", GlyphZoomOut = "\uE71F",
-            GlyphMarker = "\uE7C1", GlyphRecord = "\uE7C8", GlyphStop = "\uE71A", GlyphImage = "\uE722", GlyphSettings = "\uE713",
-            GlyphUpdate = "\uE896", GlyphCopy = "\uE8C8";
+            GlyphMarker = "\uE7C1", GlyphRecord = "\uE7C8", GlyphStop = "\uE71A", GlyphSettings = "\uE713",
+            GlyphUpdate = "\uE896", GlyphSave = "\uE74E";
 
         // The one main action of a page or window: a light fill (App.xaml 'Primary').
         public static Button Primary(Button b) { return Styled(b, "Primary"); }
@@ -317,9 +317,7 @@ namespace MetricLens.Viewer
         // The longer explanation of a card, folded away under its short note.
         public static Expander More(string text)
         {
-            var e = Advanced(Note(text), Loc.T("How it works"));
-            e.Margin = new Thickness(0, 0, 0, 6);
-            return e;
+            return Advanced(Note(text), Loc.T("How it works"));
         }
 
         public static Expander Advanced(UIElement content, string header = null, bool open = false)

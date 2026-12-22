@@ -45,7 +45,7 @@ namespace MetricLens.Viewer
         public RunsBar(Workspace ws)
         {
             _ws = ws;
-            Margin = new Thickness(14, 12, 14, 0);
+            Margin = new Thickness(28, 12, 14, 0);
             ws.Rebuild += Fill;
             ws.Redraw += Refresh;
             // Notes saved here or on another page: the header shows them at once.

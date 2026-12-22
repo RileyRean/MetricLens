@@ -81,6 +81,7 @@ namespace MetricLens.Viewer
                     await Task.Delay(500);
                     Shot(w, outDir, "0-home-end");
                     homeScroll.ScrollToHome();
+                    await WideShot(w, outDir, "0-home-wide");
                 }
                 w.ShowPage("Recordings");
                 await Task.Delay(1500);
@@ -129,6 +130,7 @@ namespace MetricLens.Viewer
                 w.Workspace.Pin(300);
                 await Task.Delay(800);
                 Shot(w, outDir, "2-compare-side-by-side");
+                await WideShot(w, outDir, "2-compare-wide");
 
                 // Replay at 20x for a moment (the cursor moves on its own).
                 var extras = w.Extras;
@@ -435,6 +437,25 @@ namespace MetricLens.Viewer
             var enc = new PngBitmapEncoder();
             enc.Frames.Add(BitmapFrame.Create(rtb));
             using (var fs = File.Create(Path.Combine(dir, name + ".png"))) enc.Save(fs);
+        }
+
+        // The page as on a large window: the build's screen is small and Windows does not let the window get larger than it,
+        // so the content is laid out by hand and put back afterwards.
+        static async Task WideShot(Window w, string dir, string name)
+        {
+            var v = w.Content as FrameworkElement;
+            if (v == null) return;
+            v.Width = 1600;
+            v.Height = 960;
+            v.HorizontalAlignment = HorizontalAlignment.Left;
+            v.VerticalAlignment = VerticalAlignment.Top;
+            await Task.Delay(800);
+            Shot(w, dir, name);
+            v.ClearValue(FrameworkElement.WidthProperty);
+            v.ClearValue(FrameworkElement.HeightProperty);
+            v.ClearValue(FrameworkElement.HorizontalAlignmentProperty);
+            v.ClearValue(FrameworkElement.VerticalAlignmentProperty);
+            await Task.Delay(300);
         }
 
         // Two captures of the same benchmark (the second cooler, after a fan profile change), an older one of another

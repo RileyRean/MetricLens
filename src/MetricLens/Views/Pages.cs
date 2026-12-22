@@ -550,7 +550,7 @@ namespace MetricLens.Viewer
                 var acts = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(6, 0, 0, 0) };
                 if (previous != null)
                 {
-                    ComparePrevious = ActionButton(Loc.T("Compare with previous"), Loc.F("Open this run and the {0} run before it ({1}) side by side", it.Benchmark, previous.Started.ToString("d MMM, HH:mm", CultureInfo.CurrentCulture)));
+                    ComparePrevious = ActionButton(Loc.T("vs previous"), Loc.F("Open this run and the {0} run before it ({1}) side by side", it.Benchmark, previous.Started.ToString("d MMM, HH:mm", CultureInfo.CurrentCulture)));
                     acts.Children.Add(ComparePrevious);
                 }
                 Open.HorizontalAlignment = HorizontalAlignment.Right;

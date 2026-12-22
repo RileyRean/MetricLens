@@ -297,13 +297,23 @@ namespace MetricLens.Viewer
         {
             bool running = Running;
             _start.IsEnabled = !running && !_starting;
-            _stop.IsEnabled = running;
+            ShowButtons(running);
             _yc.IsEnabled = _cb.IsEnabled = !running;
             foreach (var l in _len) l.IsEnabled = !running;
             if (!running) { _run.Text = ""; _runNote.Text = Loc.T("Start records a manual capture while the test runs; the collector must be running."); return; }
             double ran = (DateTime.UtcNow - _started).TotalSeconds;
             _run.Text = Loc.F("Running {0}: {1} of {2}", _tool, Ui.Dur(ran), Ui.Dur(_minutes * 60));
             _runNote.Text = Loc.F("Recording the capture '{0}'.", StressTest.CaptureName(_tool, _minutes)) + (_restarts > 0 ? Loc.F(" Started again {0}×.", _restarts) : "");
+        }
+
+        // Only the button that can be used now; the keyboard focus moves with it.
+        void ShowButtons(bool running)
+        {
+            Button show = running ? _stop : _start, hide = running ? _start : _stop;
+            bool focus = hide.IsKeyboardFocused;
+            show.Visibility = Visibility.Visible;
+            if (focus) show.Focus();
+            hide.Visibility = Visibility.Collapsed;
         }
 
         void Say(string m)
@@ -318,8 +328,7 @@ namespace MetricLens.Viewer
             _ycState.Text = Loc.F("y-cruncher: ready (y-cruncher {0}, checked against its pinned SHA-256).", PinnedTool.YCruncher.Version);
             _ycState.Foreground = Ui.Good;
             _getYc.Visibility = Visibility.Collapsed;
-            _start.IsEnabled = false;
-            _stop.IsEnabled = true;
+            ShowButtons(true);
             _run.Text = Loc.T("Running y-cruncher: 3:12 of 10:00");
             _runNote.Text = Loc.F("Recording the capture '{0}'.", StressTest.CaptureName(StressTest.YCruncher, 10));
         }

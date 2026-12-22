@@ -37,7 +37,7 @@ namespace MetricLens.Viewer
             _sum = sum;
             _readOnly = readOnly != null;
             Title = Loc.T("Notes and score");
-            Width = 520;
+            Width = 580;
             SizeToContent = SizeToContent.Height;
             ResizeMode = ResizeMode.NoResize;
             WindowStartupLocation = WindowStartupLocation.CenterOwner;

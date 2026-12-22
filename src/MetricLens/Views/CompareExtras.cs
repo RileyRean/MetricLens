@@ -5,15 +5,14 @@ using System.Windows.Controls;
 namespace MetricLens.Viewer
 {
     // Compare's toolbar additions: Combine… (open group: average the open runs), play/pause and the replay speed (layout
-    // and zoom group), and Report… (export group).
+    // and zoom group), and the report (opened from the Export menu).
     public sealed class CompareExtras
     {
-        public const string GlyphCombine = "\uE71D", GlyphPlay = "\uE768", GlyphPause = "\uE769", GlyphReport = "\uE9F9";
+        public const string GlyphCombine = "\uE71D", GlyphPlay = "\uE768", GlyphPause = "\uE769";
 
         public readonly Button Combine;
         public readonly Button Play;
         public readonly Border Speed;
-        public readonly Button Report;
         public readonly Replay Replay;
 
         readonly MainWindow _w;
@@ -42,8 +41,6 @@ namespace MetricLens.Viewer
                 Play.ToolTip = Replay.Playing ? Loc.T("Pause the replay (Esc or a right click on a graph stops it too).") : PlayTip();
                 for (int i = 0; i < options.Length; i++) if (Replay.Speeds[i] == Replay.Speed && options[i].IsChecked != true) options[i].IsChecked = true;
             };
-            Report = Ui.Tool(GlyphReport, Loc.T("Report…"), Loc.T("A side-by-side summary of the open runs and chosen sensors, saved as a PNG picture or a self-contained HTML file."));
-            Report.Click += (s, a) => OpenReport();
         }
 
         static string PlayTip() { return Loc.T("Replay: the cursor moves through the runs at the chosen speed (Esc stops)."); }
@@ -60,7 +57,7 @@ namespace MetricLens.Viewer
             CombineWindow.ShowFor(_w, runs, null);
         }
 
-        void OpenReport()
+        public void OpenReport()
         {
             if (_w.Workspace.Runs.Count == 0) { _w.Workspace.Say(Loc.T("Open the runs for the report first.")); return; }
             new ReportWindow(_w).Show();

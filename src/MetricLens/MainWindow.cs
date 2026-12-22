@@ -101,14 +101,12 @@ namespace MetricLens.Viewer
             _table.ToolTip = Loc.T("Show or hide the values table under the graphs: every run's values at the cursor, or Min, P1, Avg, P99 and Max over the visible range.");
             var marker = _marker = Ui.Tool(Ui.GlyphMarker, Loc.T("Marker"), Loc.T("Write a note into the recording now, for example 'side panel off'."));
             _capture = Ui.Tool(Ui.GlyphRecord, Loc.T("Capture"), Loc.T("Save a capture now, until you stop it: for a test no benchmark rule catches."));
-            var image = Ui.Tool(Ui.GlyphImage, Loc.T("Save image"), Loc.T("Save the graphs as a PNG picture."));
             open.Click += (s, a) => OpenDialog();
             live.Click += (s, a) => Workspace.OpenLive();
             fit.Click += (s, a) => Workspace.Fit();
             zoomOut.Click += (s, a) => Workspace.Zoom((Workspace.XMin + Workspace.XMax) / 2, 2);
             marker.Click += (s, a) => AddMarker();
             _capture.Click += (s, a) => ToggleCapture();
-            image.Click += (s, a) => SaveImage();
             var extras = Extras = new CompareExtras(this);
             var tools = new WrapPanel { Orientation = Orientation.Horizontal };
             // On a narrow window the tools wrap to a second row group by group, so Play stays next to its speeds.
@@ -122,20 +120,19 @@ namespace MetricLens.Viewer
             tools.Children.Add(toolGroup(new UIElement[] { Ui.Segmented("layout", stacked, overlay), new Border { Width = 8 }, fit, zoomOut }));
             tools.Children.Add(toolGroup(new UIElement[] { extras.Play, extras.Speed, Ui.Divider() }));
             tools.Children.Add(toolGroup(new UIElement[] { marker, _capture }));
-            var toolbar = new DockPanel { Margin = new Thickness(12, 6, 12, 6) };
-            // Export group: Report, Copy (a menu: the graphs as a picture, the results and the range table as text, Markdown or
-            // CSV), then Save image.
-            var copy = Ui.Tool(Ui.GlyphCopy, Loc.T("Copy"), Loc.T("Copy the graphs as a picture, or the results and the range table as text, Markdown or CSV."));
-            var exportGroup = toolGroup(new UIElement[] { _table, Ui.Divider(), extras.Report, copy, image });
+            var toolbar = new DockPanel { Margin = new Thickness(19, 6, 12, 6) };
+            // One Export button with a menu (report, picture, results, range table): the toolbar stays short on a small window.
+            var export = Ui.Tool(Ui.GlyphSave, Loc.T("Export"), Loc.T("Make a report, or save or copy the graphs, the results and the range table."));
+            var exportGroup = toolGroup(new UIElement[] { _table, export });
             exportGroup.VerticalAlignment = VerticalAlignment.Top;
             DockPanel.SetDock(exportGroup, Dock.Right);
             toolbar.Children.Add(exportGroup);
             toolbar.Children.Add(tools);
-            // Without a run there is nothing to play, report, copy or save: those buttons wait for one.
+            // Without a run there is nothing to play or export: those buttons wait for one.
             Action needRuns = () =>
             {
                 bool any = Workspace.Runs.Count > 0;
-                foreach (var b in new UIElement[] { extras.Play, extras.Speed, extras.Report, copy, image }) b.IsEnabled = any;
+                foreach (var b in new UIElement[] { extras.Play, extras.Speed, export }) b.IsEnabled = any;
             };
             Workspace.Rebuild += needRuns;
             needRuns();
@@ -143,11 +140,14 @@ namespace MetricLens.Viewer
 
             // The runs' results on top, then the graphs; both scroll, so the graphs get the whole height once scrolled to.
             var runsBar = new RunsBar(Workspace);
-            copy.Click += (s, a) =>
+            export.Click += (s, a) =>
             {
                 if (Workspace.Runs.Count == 0) { Workspace.Say(Loc.T("Open a recording first.")); return; }
-                var m = new ContextMenu { PlacementTarget = copy, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+                var m = new ContextMenu { PlacementTarget = export, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
                 Action<string, Action> add = (text, act) => { var it = new MenuItem { Header = text }; it.Click += (o, e) => act(); m.Items.Add(it); };
+                add(Loc.T("Report…"), extras.OpenReport);
+                m.Items.Add(new Separator());
+                add(Loc.T("Save the graphs as a picture…"), SaveImage);
                 add(Loc.T("Copy the graphs as a picture"), () => { try { Workspace.Say(_charts.CopyImage()); } catch (Exception ex) { Workspace.Say(Loc.F("Not copied: {0}", ex.Message)); } });
                 m.Items.Add(new Separator());
                 add(Loc.T("Copy results as text"), () => Export.Copy(Workspace, runsBar.ResultsTable(), false));
@@ -241,10 +241,12 @@ namespace MetricLens.Viewer
             _hint.TextTrimming = TextTrimming.CharacterEllipsis;
             _hint.Margin = new Thickness(0, 0, 18, 0);
             var statusDock = new DockPanel();
-            DockPanel.SetDock(_hint, Dock.Right);
-            statusDock.Children.Add(_hint);
+            // The message comes first and takes the room it needs; the mouse hint gets what is left.
+            _hint.HorizontalAlignment = HorizontalAlignment.Right;
+            DockPanel.SetDock(_message, Dock.Left);
             statusDock.Children.Add(_message);
-            _statusLine = new Border { Background = Ui.Inset, Padding = new Thickness(0, 6, 0, 6), Child = statusDock, Visibility = Visibility.Collapsed };
+            statusDock.Children.Add(_hint);
+            _statusLine = new Border { Background = Ui.Inset, Padding = new Thickness(14, 6, 0, 6), Child = statusDock, Visibility = Visibility.Collapsed };
             System.Windows.Automation.AutomationProperties.SetLiveSetting(_message, System.Windows.Automation.AutomationLiveSetting.Polite);
             _pending = new PendingBar(this);
 

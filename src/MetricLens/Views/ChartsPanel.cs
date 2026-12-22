@@ -28,7 +28,7 @@ namespace MetricLens.Viewer
         {
             _ws = ws;
             _toRecordings = toRecordings;
-            Margin = new Thickness(14, 12, 14, 12);
+            Margin = new Thickness(28, 12, 14, 12);
             ws.Rebuild += Build;
             ws.LegendChanged += Build;
             ws.Redraw += () => { foreach (var c in _charts) c.Invalidate(true); SyncRange(); };
