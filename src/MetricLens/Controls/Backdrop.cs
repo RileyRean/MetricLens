@@ -42,10 +42,14 @@ namespace MetricLens.Viewer
             _wait.Tick += (s, a) => { _wait.Stop(); Render(); };
             SizeChanged += (s, a) => { _wait.Stop(); _wait.Start(); };
             DpiChanged += (s, a) => { _wait.Stop(); _wait.Start(); };
-            SystemParameters.StaticPropertyChanged += (s, a) =>
-            {
-                if (a.PropertyName == "HighContrast") Dispatcher.BeginInvoke(new Action(Render));
-            };
+            // Only while shown: a static event would keep a closed window (and its runs) in memory.
+            Loaded += (s, a) => { SystemParameters.StaticPropertyChanged -= OnSystem; SystemParameters.StaticPropertyChanged += OnSystem; };
+            Unloaded += (s, a) => SystemParameters.StaticPropertyChanged -= OnSystem;
+        }
+
+        void OnSystem(object sender, System.ComponentModel.PropertyChangedEventArgs a)
+        {
+            if (a.PropertyName == "HighContrast") Dispatcher.BeginInvoke(new Action(Render));
         }
 
         // The colour behind the dots, for the window's own background.

@@ -220,7 +220,7 @@ namespace MetricLens.Viewer
             {
                 double y = Top + ph - ph * k / 4;
                 dc.DrawLine(Grid, new Point(Left, y), new Point(ActualWidth - Right, y));
-                Text(dc, (max * k / 4).ToString(max >= 20 ? "0" : "0.#", CultureInfo.CurrentCulture) + (k == 4 ? " " + unit : ""), Left - 6, y - 7, dip, false, true);
+                Text(dc, (max * k / 4).ToString(max >= 20 ? "0.#" : "0.##", CultureInfo.CurrentCulture) + (k == 4 ? " " + unit : ""), Left - 6, y - 7, dip, false, true);
             }
         }
 

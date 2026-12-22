@@ -1,6 +1,5 @@
 using System;
 using System.IO;
-using System.Text;
 using System.Text.Json;
 
 namespace MetricLens
@@ -32,12 +31,18 @@ namespace MetricLens
         }
 
         // Writes to a temporary file first and then replaces the target, so a reader never sees half a file
-        // and a crash in the middle leaves the old file.
+        // and a crash in the middle leaves the old file. The text is on the disk before the rename: after a power cut the
+        // new name must not lead to an empty file (state.json tells the next start which recordings a crash left open).
         public static void Write<T>(string path, T value)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path));
             string tmp = path + ".tmp";
-            File.WriteAllText(tmp, JsonSerializer.Serialize(value, Options), new UTF8Encoding(false));
+            byte[] text = JsonSerializer.SerializeToUtf8Bytes(value, Options);
+            using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.Read))
+            {
+                fs.Write(text, 0, text.Length);
+                fs.Flush(true);
+            }
             File.Move(tmp, path, true);
         }
     }

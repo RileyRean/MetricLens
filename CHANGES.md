@@ -4,6 +4,42 @@ What changed in each version, newest first. The text of a version can be copied 
 
 ## Unreleased
 
+Fixes from a full review of the code. None of them has been tried on a real PC yet.
+
+### Results
+- **Combine runs works**: since it was added it always ended with "Not combined: The calling thread cannot access this object", so no average could be opened or saved. The outlier threshold also takes "2.5" where Windows writes "2,5", and saving a long average no longer waits for the disk at every row.
+- **The first run you choose is A**: runs opened together (Compare with previous, a last comparison, several files) took their places in the order they finished loading, so a smaller file could become A. They now keep the order you chose.
+- **Intel CPUs get their core clocks**: the average and the fastest core clock were only worked out for AMD's sensor names.
+- When two benchmarks overlap in one capture, each ends at its own end marker, not at the first one.
+- A custom sensor no longer takes the place of the real sensor in a run's results (fan speed, for example).
+- Temperatures logged in °F (HWiNFO) are compared with the limits in °F, instead of counting as too hot all the time.
+- **History** lists new runs each time you open it; before, a benchmark run while MetricLens was open only showed after a restart.
+- The scales of graphs with small changes (a voltage, for example) no longer show the same number on several lines. Copying or saving a picture of very many graphs works.
+
+### Stress test
+- **Quit during a stress test** asks whether to stop it, instead of waiting up to an hour for it to end.
+- When Cinebench could not be started again, the test never ended: its capture ran on and MetricLens could not be closed. It now ends properly, and a test that fails to start takes its capture with it.
+
+### Collector
+- **A hardware error that crashes the PC is recorded even when it is the first one ever**; before, only PCs with an earlier recorded error looked back after a crash.
+- state.json and settings.json are on the disk before they replace the old file, so a power cut cannot leave an empty one.
+- A mistake in a hand-edited settings.json no longer switches a running collector to the default settings: it keeps the ones in use, says so, and tries again every minute.
+- When a drive or another device stops answering, its sensors show a gap instead of repeating their last values.
+- The message about a session file that could not be created goes away once one can.
+- With "Save a capture whenever one of these programs runs" off, a benchmark that stays open no longer keeps a game's capture running.
+- PresentMon's frame start times are understood in seconds and in milliseconds. A capture that starts right after the collector no longer risks losing its frame times to the clean-up of the last run.
+
+### Window and settings
+- A theme or language chosen while MetricLens is busy is used once the work has finished, as the message says.
+- Searching on Recordings unticks the runs it hides, so Delete and Compare only act on runs you can see.
+- Quit waits for the setup to finish moving recordings. **Install PawnIO** can be pressed again after a failure. The tray icon no longer says "recording paused" after recording was resumed in Settings.
+- Downloads (updates, PresentMon, y-cruncher) end with an error when the server sends nothing for a minute, instead of hanging. An update installed while the collector was still starting starts it again.
+- A closed window's runs no longer stay in memory after a change of theme or language.
+
+## 0.3.0
+
+Released 20 Dec 2026.
+
 ### Compare
 - **Side by side** now puts the runs next to each other: run A in the left column, run B to its right (then C and D), each with its own lane of every graph, on the same time window and the same scales.
 - **Values at the cursor in every graph**: pointing at any graph shows, next to the cursor, the values at that moment in every graph on the page (each row its own sensors), not only in the graph under the mouse. Side by side, each column shows its own run's values; markers' texts still show only in the graph under the mouse.

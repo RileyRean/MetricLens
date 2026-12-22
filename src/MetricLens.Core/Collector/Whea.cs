@@ -19,8 +19,8 @@ namespace MetricLens.Collector
     }
 
     // Where WHEA events come from: the System event log on Windows (MetricLens.Collector's EventLogWheaSource), a fake in
-    // the tests. Start calls found on any thread, for new events and for those in the log after `after` (RecordId 0: only
-    // new events; WheaMark.InBacklog), until it is disposed, possibly twice for one event (WheaInbox drops repeats). It
+    // the tests. Start calls found on any thread, for new events and for those in the log after `after` (WheaMark.HasBacklog;
+    // else only new events), until it is disposed, possibly twice for one event (WheaInbox drops repeats). It
     // must return at once: the backlog is read on a worker.
     public interface IWheaSource : IDisposable
     {
@@ -33,6 +33,8 @@ namespace MetricLens.Collector
     {
         public long RecordId;
         // TimeCreated of that event in UTC (DateTime.MinValue when unknown: state files of older collectors do not have it).
+        // With RecordId 0 (no event written yet): when the last run was last alive, so the first hardware error of a PC is
+        // found too when it crashed the PC.
         public DateTime TimeUtc;
 
         public WheaMark() { }
@@ -52,6 +54,9 @@ namespace MetricLens.Collector
             return true;
         }
 
+        // Whether the events already in the log are worth reading (not at the very first start).
+        public bool HasBacklog { get { return RecordId > 0 || TimeUtc != DateTime.MinValue; } }
+
         // Whether the log started again since the mark: its newest record id is below it.
         public bool LogRestarted(long newestRecordId) { return RecordId > 0 && newestRecordId > 0 && newestRecordId < RecordId; }
 
@@ -61,6 +66,7 @@ namespace MetricLens.Collector
         public bool InBacklog(WheaEvent e, bool restarted)
         {
             if (e == null || e.RecordId <= 0) return false;
+            if (RecordId <= 0) return TimeUtc != DateTime.MinValue && Utc(e.Time) > TimeUtc;
             if (!restarted) return e.RecordId > RecordId;
             return TimeUtc == DateTime.MinValue || Utc(e.Time) > TimeUtc;
         }

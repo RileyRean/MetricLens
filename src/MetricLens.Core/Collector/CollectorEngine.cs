@@ -116,7 +116,8 @@ namespace MetricLens.Collector
         TimeSpan _clockShift;
         DateTime _started, _lastScan, _lastState, _lastCatalog, _lastPawnCheck, _lastCommands, _lastRetention, _lastRotate, _lastError;
         DateTime _sessionOpened, _sessionOpenedWall, _sensorRetry = DateTime.MinValue;
-        string _message = "";
+        // What the sensors lack, why the session file is missing, and settings that cannot be read, for state.json.
+        string _message = "", _fileMessage = "", _settingsMessage = "";
         bool _sessionBroken, _stopped;
 
         public CollectorEngine(Func<CollectorSettings, ISensorSource> open, Func<IEnumerable<string>> processes)
@@ -205,7 +206,8 @@ namespace MetricLens.Collector
             var old = CollectorState.Load();
             if (old == null) return;
             _wheaMark.RecordId = old.WheaRecordId;
-            _wheaMark.TimeUtc = old.WheaTimeUtc;
+            // No hardware error written so far: those since the last run was alive count (the one that ended it, above all).
+            _wheaMark.TimeUtc = old.WheaRecordId > 0 ? old.WheaTimeUtc : old.UpdatedUtc;
             if (old.Alerts != null) _notices.AddRange(old.Alerts.Where(n => n != null).Take(CollectorNotice.Keep));
             const string note = "unexpected: the PC or the collector stopped without closing this file (found at the next start)";
             foreach (var p in new[] { old.SessionPath, old.CapturePath })
@@ -445,7 +447,8 @@ namespace MetricLens.Collector
             return list;
         }
 
-        int Running() { return _bench.Running.Count + (_games.Running != null ? 1 : 0); }
+        // What keeps an automatic capture open: benchmarks (only when they are captured at all) and the game.
+        int Running() { return (_s.AutoCapture ? _bench.Running.Count : 0) + (_games.Running != null ? 1 : 0); }
 
         // The recordings folder for new files: the chosen one when it passes the check and PrepareFolder accepts it,
         // otherwise the data folder, with a message for the viewer (state.json) and the log.
@@ -560,13 +563,14 @@ namespace MetricLens.Collector
                 if (reason.Length > 0) meta.Add(new KeyValuePair<string, string>("reason", reason));
                 _session = new RecordingWriter(path, "session", _cols.Select(c => c.ToSeries()).ToList(), meta, _s.FlushToDiskSeconds);
                 _sessionBroken = false;
+                _fileMessage = "";
             }
             catch (Exception ex)
             {
                 _session = null;
                 _sessionBroken = true;
-                _message = "The session file could not be created: " + ex.Message;
-                Log.Error(_message);
+                _fileMessage = "The session file could not be created: " + ex.Message + " Tried again every 30 s.";
+                Log.Error(_fileMessage);
             }
         }
 
@@ -690,7 +694,16 @@ namespace MetricLens.Collector
             var t = SettingsTime();
             if (t == _settingsWrite || _now < _sensorRetry) return;
             _settingsWrite = t;
-            var s = CollectorSettings.Load();
+            CollectorSettings s;
+            if (!CollectorSettings.TryLoad(out s))
+            {
+                // Not the defaults instead: they would change what is recorded and where. Tried again in a minute.
+                _settingsMessage = "settings.json could not be read; the earlier settings stay in use (see collector.log).";
+                _settingsWrite = DateTime.MinValue;
+                _sensorRetry = _now.AddSeconds(SensorRetrySeconds);
+                return;
+            }
+            _settingsMessage = "";
             var before = _s;
             bool hw = s.HardwareKey() != _hwKey;
             bool cols = s.ColumnsKey() != _colKey;
@@ -1004,7 +1017,7 @@ namespace MetricLens.Collector
                     WheaRecordId = _wheaMark.RecordId,
                     WheaTimeUtc = _wheaMark.TimeUtc,
                     Game = _games.Running ?? "",
-                    Message = string.Join(" ", new[] { _message, _folderMessage }.Where(m => m.Length > 0))
+                    Message = string.Join(" ", new[] { _message, _fileMessage, _settingsMessage, _folderMessage }.Where(m => m.Length > 0))
                 });
             }
             catch (Exception ex) { Log.Warn("State not written: " + ex.Message); }

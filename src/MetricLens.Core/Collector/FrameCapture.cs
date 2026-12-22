@@ -110,6 +110,12 @@ namespace MetricLens.Collector
             return true;
         }
 
+        // A session this collector process started (NewSessionName).
+        public static bool IsThisProcess(string name)
+        {
+            return name != null && name.StartsWith(SessionPrefix + Environment.ProcessId.ToString(CultureInfo.InvariantCulture) + "_", StringComparison.Ordinal);
+        }
+
         // The MetricLens sessions in the output of "logman query -ets" (the session name is the first word of a line).
         public static List<string> OurSessions(string logmanOutput)
         {
@@ -153,8 +159,10 @@ namespace MetricLens.Collector
                 if (fc._proc == null) { why = "PresentMon did not start."; fc.Dispose(); return null; }
                 if (fc._job != null) fc._job.Add(fc._proc);
                 var proc = fc._proc;
-                fc._outThread = new Thread(() => fc.PumpSafe(proc.StandardOutput.BaseStream)) { IsBackground = true, Name = "PresentMon output" };
-                fc._errThread = new Thread(() => ReadErrors(proc.StandardError.BaseStream)) { IsBackground = true, Name = "PresentMon errors" };
+                // Taken here, not on the threads: Stop may dispose the process before a thread gets to run.
+                Stream output = proc.StandardOutput.BaseStream, errors = proc.StandardError.BaseStream;
+                fc._outThread = new Thread(() => fc.PumpSafe(output)) { IsBackground = true, Name = "PresentMon output" };
+                fc._errThread = new Thread(() => ReadErrors(errors)) { IsBackground = true, Name = "PresentMon errors" };
                 fc._outThread.Start();
                 fc._errThread.Start();
                 Log.Info("PresentMon " + pin.Version + " records frame times of " + processName + " to " + framesPath);
@@ -186,7 +194,8 @@ namespace MetricLens.Collector
         }
 
         // At the collector's start: ends every MetricLens trace session the last run left (a crash of the collector or of
-        // Windows' service host). logman by its full System32 path.
+        // Windows' service host). It runs on a worker, so a capture of this run may have started: its session stays (its name
+        // has this process's id). logman by its full System32 path.
         public static void EndLeftovers()
         {
             if (!OperatingSystem.IsWindows() || !Directory.Exists(PinnedTool.PresentMon.Dir)) return;
@@ -208,6 +217,7 @@ namespace MetricLens.Collector
                 }
                 foreach (var name in OurSessions(text))
                 {
+                    if (IsThisProcess(name)) continue;
                     Log.Info("Ending the frame time trace session " + name + " the last run left.");
                     CleanUp(name);
                 }

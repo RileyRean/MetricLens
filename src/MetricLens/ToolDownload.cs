@@ -46,7 +46,7 @@ namespace MetricLens.Viewer
                         var buf = new byte[81920];
                         long total = 0;
                         int r;
-                        while ((r = await src.ReadAsync(buf, 0, buf.Length)) > 0)
+                        while ((r = await StallGuard.ReadAsync(src, buf, StallGuard.Limit)) > 0)
                         {
                             total += r;
                             // Never more than the pinned size on the disk.

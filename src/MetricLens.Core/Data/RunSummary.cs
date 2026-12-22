@@ -140,16 +140,33 @@ namespace MetricLens.Data
             if (start == null) return;
             bench = true;
             from = start.T;
-            var end = rec.Markers.FirstOrDefault(m => m.Kind == MarkerKind.End && m.T > start.T);
+            var end = EndOf(rec, start);
             if (end != null) to = end.T;
-            if (name.Length == 0)
-            {
-                // "start: Cinebench R23 (Cinebench)" -> "Cinebench R23"
-                string t = start.Text.Substring(start.Text.IndexOf(':') + 1).Trim();
-                int p = t.LastIndexOf(" (", StringComparison.Ordinal);
-                name = p > 0 ? t.Substring(0, p) : t;
-            }
+            // "start: Cinebench R23 (Cinebench)" -> "Cinebench R23"
+            if (name.Length == 0) name = Bare(NameOf(start));
         }
+
+        // The end marker of a benchmark's start marker. Two benchmarks can overlap in one capture ("start: A", "start: B",
+        // "end: B", "end: A"), so the first end with the same name counts. Files whose ends are named otherwise: the first
+        // end that belongs to no other start. Null when there is none (the benchmark ran until the file ended).
+        public static Marker EndOf(Recording rec, Marker start)
+        {
+            var ends = rec.Markers.Where(m => m.Kind == MarkerKind.End && m.T > start.T).ToList();
+            return ends.FirstOrDefault(m => SameName(start, m))
+                ?? ends.FirstOrDefault(m => !rec.Markers.Any(o => o.Kind == MarkerKind.Start && !ReferenceEquals(o, start) && SameName(o, m)));
+        }
+
+        // The text after "start:" or "end:", and the same without a "(process)" or "(collector stopped)" at its end.
+        static string NameOf(Marker m) { string t = m.Text ?? ""; return t.Substring(t.IndexOf(':') + 1).Trim(); }
+        static string Bare(string name) { int p = name.LastIndexOf(" (", StringComparison.Ordinal); return p > 0 ? name.Substring(0, p) : name; }
+
+        static bool SameName(Marker start, Marker end)
+        {
+            string s = NameOf(start), e = NameOf(end);
+            return Eq(s, e) || Eq(Bare(s), e) || Eq(s, Bare(e)) || Eq(Bare(s), Bare(e));
+        }
+
+        static bool Eq(string a, string b) { return string.Equals(a, b, StringComparison.OrdinalIgnoreCase); }
 
         // The GPU that worked hardest during the window (a laptop has an integrated one too), by its load sensors.
         static string BusiestGpu(Recording rec, double from, double to)
@@ -170,6 +187,9 @@ namespace MetricLens.Data
                 && (category.Length == 0 || Units.Category(s.Info) == category)
                 && (hardware == null || string.Equals(s.Info.Hardware ?? "", hardware, StringComparison.Ordinal))).ToList();
             if (list.Count == 0) return null;
+            // A custom sensor is one only when the run has nothing else: it can be any sum or ratio of others.
+            var own = list.Where(s => !(s.Info.Id ?? "").StartsWith(CustomSensorDef.IdPrefix, StringComparison.OrdinalIgnoreCase)).ToList();
+            if (own.Count > 0) list = own;
             // Values the collector computes (/derived/: the average and the fastest core clock) come first; among the
             // candidates, the first name with a preferred word (in the order the words are listed), then the first one.
             var derived = list.Where(s => (s.Info.Id ?? "").StartsWith("/derived/", StringComparison.OrdinalIgnoreCase)).ToList();

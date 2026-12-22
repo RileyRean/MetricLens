@@ -289,6 +289,7 @@ namespace MetricLens.Viewer
         }
 
         bool _closed;
+        public bool Closed { get { return _closed; } }
 
         // The window of this workspace is gone (closed, or made again for a new look): the live timer stops for good. A
         // running DispatcherTimer is kept by the dispatcher, and through its Tick by this workspace and every page that
@@ -303,8 +304,12 @@ namespace MetricLens.Viewer
 
         // ---------- runs ----------
 
-        // Files still being read: they count against the four runs and cannot be opened twice.
-        readonly HashSet<string> _opening = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        // Files still being read, with the place (A to D) kept for each: they count against the four runs and cannot be
+        // opened twice, and the runs stand in the order they were asked for, not in the order their files were read.
+        readonly Dictionary<string, int> _opening = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+
+        // The first place no run has and no opening file keeps (only while Room is above 0).
+        int FreeSlot() { return Enumerable.Range(0, MaxRuns).First(i => Runs.All(r => r.Slot != i) && !_opening.ContainsValue(i)); }
 
         // Room for more runs, counting the files that are still being read.
         public int Room { get { return MaxRuns - Runs.Count - _opening.Count; } }
@@ -318,7 +323,7 @@ namespace MetricLens.Viewer
         public bool IsOpen(string path)
         {
             string full = Path.GetFullPath(path);
-            return _opening.Contains(full) || RunOf(path) != null;
+            return _opening.ContainsKey(full) || RunOf(path) != null;
         }
 
         static bool SamePath(string a, string b)
@@ -369,7 +374,8 @@ namespace MetricLens.Viewer
             if (IsOpen(path)) { Say(Loc.F("{0} is already open.", Path.GetFileName(path))); return; }
             if (!CanAdd(out why)) { Say(why); return; }
             string full = Path.GetFullPath(path);
-            _opening.Add(full);
+            int slot = FreeSlot();
+            _opening[full] = slot;
             Say(Loc.F("Opening {0}…", Path.GetFileName(path)));
             try
             {
@@ -386,10 +392,10 @@ namespace MetricLens.Viewer
                     custom = CustomSensors.Apply(reader.Rec, defs);
                 });
                 read.Stop();
-                if (reader.Rec.Count == 0 && !live) throw new InvalidDataException("No samples with a time this program understands.");
+                if (reader.Rec.Count == 0 && !live) throw new InvalidDataException(Loc.T("No samples with a time this program understands."));
                 _opening.Remove(full);
                 var shown = System.Diagnostics.Stopwatch.StartNew();
-                bool added = AddRun(reader, live, custom, meta);
+                bool added = AddRun(reader.Rec, live ? reader : null, live, custom, false, meta, slot);
                 long built = shown.ElapsedMilliseconds;
                 string what = Loc.F("{0} ({1} samples x {2} series)", Path.GetFileName(path), reader.Rec.Count, reader.Rec.Series.Count);
                 // Loaded runs after the layout and drawing of the graphs.
@@ -415,22 +421,16 @@ namespace MetricLens.Viewer
                 + (r.HasEnd && r.EndNote.StartsWith("unexpected", StringComparison.OrdinalIgnoreCase) ? Loc.T(" It ended unexpectedly (crash or power loss).") : "");
         }
 
-        bool AddRun(RecordingReader reader, bool live, CustomSeriesSet custom = null, RunMeta meta = null)
-        {
-            return AddRun(reader.Rec, live ? reader : null, live, custom, false, meta);
-        }
-
         // A recording made in memory (an aggregate of runs) as a run of its own. False when four runs are open.
         public bool AddRecording(Recording rec)
         {
             if (rec == null || Room <= 0) return false;
-            return AddRun(rec, null, false, CustomSensors.Apply(rec, S.CustomSensors), true, null);
+            return AddRun(rec, null, false, CustomSensors.Apply(rec, S.CustomSensors), true, null, FreeSlot());
         }
 
-        bool AddRun(Recording rec, RecordingReader reader, bool live, CustomSeriesSet custom, bool synthetic, RunMeta meta)
+        bool AddRun(Recording rec, RecordingReader reader, bool live, CustomSeriesSet custom, bool synthetic, RunMeta meta, int slot)
         {
             if (Runs.Count >= MaxRuns) return false;
-            int slot = Enumerable.Range(0, MaxRuns).First(i => Runs.All(r => r.Slot != i));
             var run = new Run { Rec = rec, Reader = reader, Live = live, Slot = slot, MarkersSeen = rec.Markers.Count, Custom = custom, Synthetic = synthetic, Meta = meta ?? new RunMeta() };
             run.DefaultAnchor();
             Runs.Add(run);

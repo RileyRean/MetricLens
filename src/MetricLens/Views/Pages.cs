@@ -93,7 +93,7 @@ namespace MetricLens.Viewer
             // Search by name, benchmark, label, note and tags (every word must be found; #word only in tags). Ctrl+F.
             _search.Margin = new Thickness(12, 0, 0, 0);
             _search.Box.ToolTip = Loc.T("Find runs by name, benchmark, label, note or tag (#tag). Every word must match. Ctrl+F; Esc clears.");
-            _search.Search += q => { _words = RunSearch.Words(q); _limit = Batch; _anchor = null; Show(); };
+            _search.Search += q => { _words = RunSearch.Words(q); _limit = Batch; _anchor = null; KeepVisibleChosen(); Show(); };
             // Notes saved anywhere (this page, Compare, Home) show on the cards at once.
             RunMetaCache.Changed += path =>
             {
@@ -224,6 +224,14 @@ namespace MetricLens.Viewer
         {
             RunMeta m;
             return _metas.TryGetValue(it.Path, out m) ? m : null;
+        }
+
+        // Runs the search hides are no longer chosen, as with the filters: Delete and Compare must not act on runs nobody sees.
+        void KeepVisibleChosen()
+        {
+            if (_selected.Count == 0) return;
+            var seen = new HashSet<string>(Filtered().Select(i => i.Path), StringComparer.OrdinalIgnoreCase);
+            _selected.RemoveWhere(p => !seen.Contains(p));
         }
 
         List<LibraryItem> Filtered()
@@ -439,7 +447,7 @@ namespace MetricLens.Viewer
         {
             public readonly LibraryItem Item;
             public readonly bool Live;
-            public readonly Button Open = ActionButton("Open", Loc.T("Open this recording on the Compare page (or double-click it)"));
+            public readonly Button Open = ActionButton(Loc.T("Open"), Loc.T("Open this recording on the Compare page (or double-click it)"));
             protected readonly CheckBox Box = new CheckBox { IsHitTestVisible = false, Focusable = false, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) };
             bool _sel;
 
@@ -653,7 +661,7 @@ namespace MetricLens.Viewer
                 grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                 grid.Children.Add(Box);
                 string from = it.Started.ToString(withDate ? "d MMM yyyy, HH:mm" : "HH:mm", CultureInfo.CurrentCulture);
-                string to = live ? "now" : it.Modified.Date == it.Started.Date ? it.Modified.ToString("HH:mm", CultureInfo.CurrentCulture) : it.Modified.ToString("ddd HH:mm", CultureInfo.CurrentCulture);
+                string to = live ? Loc.T("now") : it.Modified.Date == it.Started.Date ? it.Modified.ToString("HH:mm", CultureInfo.CurrentCulture) : it.Modified.ToString("ddd HH:mm", CultureInfo.CurrentCulture);
                 var row = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
                 row.Children.Add(new TextBlock { Text = it.Title, FontWeight = FontWeights.SemiBold, Width = 170, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center });
                 row.Children.Add(Fmt.Tabular(new TextBlock { Text = from + " – " + to, Width = withDate ? 210 : 130, VerticalAlignment = VerticalAlignment.Center }));

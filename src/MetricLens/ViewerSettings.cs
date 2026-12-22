@@ -5,7 +5,7 @@ using System.Linq;
 
 namespace MetricLens.Viewer
 {
-    // The viewer's choices, per Windows user: %APPDATA%\MetricLens\viewer.json.
+    // The viewer's choices, per Windows user: %ProgramData%\MetricLens\users\<SID>\viewer.json.
     public sealed class ViewerSettings
     {
         // Series shown, by id (the same id in every recording of the same sensor).

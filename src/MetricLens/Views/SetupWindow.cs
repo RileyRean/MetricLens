@@ -132,6 +132,8 @@ namespace MetricLens.Viewer
             _go.IsEnabled = false;
             _later.IsEnabled = false;
             _running = true;
+            // Quit from the tray and a new look wait: closing now would cut a move of recordings short.
+            _main.Workspace.BeginBusy(Loc.T("the setup"));
             _status.ClearValue(TextBlock.ForegroundProperty);
             try
             {
@@ -241,7 +243,7 @@ namespace MetricLens.Viewer
                 _status.Text = Loc.F("Setup failed: {0}", ex.Message);
                 _go.IsEnabled = _later.IsEnabled = true;
             }
-            finally { _running = false; }
+            finally { _running = false; _main.Workspace.EndBusy(); }
         }
     }
 }

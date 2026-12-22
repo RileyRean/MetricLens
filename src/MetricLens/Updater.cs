@@ -149,7 +149,8 @@ namespace MetricLens.Viewer
             using (var resp = await Http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead))
             {
                 if (!resp.IsSuccessStatusCode) throw new IOException("download failed: HTTP " + (int)resp.StatusCode + " " + resp.ReasonPhrase);
-                using (var fs = File.Create(path)) await resp.Content.CopyToAsync(fs);
+                using (var src = await resp.Content.ReadAsStreamAsync())
+                using (var fs = File.Create(path)) await StallGuard.CopyAsync(src, fs, StallGuard.Limit);
             }
         }
 
@@ -236,7 +237,8 @@ namespace MetricLens.Viewer
                     Set(Loc.F("Update not installed: {0} is not a folder of its own ({1}). The update replaces everything in that folder, so move MetricLens into a folder that holds only MetricLens (C:\\Program Files\\MetricLens) and try again.", dst, problem));
                     return false;
                 }
-                bool restart = await Task.Run(() => ServiceControl.State()) == "running";
+                string service = await Task.Run(() => ServiceControl.State());
+                bool restart = service == "running" || service == "starting";
                 if (File.Exists(FailNote)) File.Delete(FailNote);
                 string cmd = Path.Combine(work, "update.cmd");
                 File.WriteAllLines(cmd, UpdateRelease.Script(src, dst, Path.Combine(dst, "MetricLens.exe"), Environment.ProcessId, ServiceControl.Name, restart, Backup, FailNote), new UTF8Encoding(false));

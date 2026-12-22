@@ -9,7 +9,8 @@ namespace MetricLens.Collector
     // One frame from PresentMon's CSV output.
     public struct PresentMonFrame
     {
-        // Seconds since PresentMon started recording (its CPUStartTime / TimeInSeconds); NaN when the column is missing.
+        // Seconds since PresentMon started recording (its CPUStartTime / TimeInSeconds); NaN when the column is missing
+        // or its unit is not known yet (the first frame of 2.x, see PresentMonCsv.TimeUnit).
         public double Time;
         // Milliseconds from the previous frame to this one (FrameTime in 2.x, MsBetweenPresents in 1.x and as fallback).
         public double FrameTimeMs;
@@ -32,17 +33,21 @@ namespace MetricLens.Collector
         public const int MaxColumns = 256;
 
         int _time = -1, _frameTime = -1, _between = -1, _latency = -1, _input = -1, _columns;
+        // The time column's unit in seconds, or NaN while it is not known (TimeUnit).
         double _timeScale = 1;
+        int _pid = -1;
+        double _lastPid = double.NaN, _lastTime = double.NaN, _lastFrame = double.NaN;
         public bool HasHeader { get; private set; }
         public bool IsV2 { get; private set; }
         public bool HasLatency { get { return _latency >= 0; } }
         public bool HasInputLatency { get { return _input >= 0; } }
         public long BadLines;
 
-        // Time columns in the order they are preferred, and their unit (1: seconds, 0.001: milliseconds). Names are
+        // Time columns in the order they are preferred, and their unit (1: seconds, 0.001: milliseconds, NaN: not in the
+        // name; TimeUnit finds it from the first frames). Names are
         // compared without case: PresentMon writes "msBetweenPresents" in some versions and "MsBetweenPresents" in others.
         static readonly string[] TimeNames = { "CPUStartTime", "CPUStartTimeInSeconds", "TimeInSeconds", "CPUStartTimeInMs", "TimeInMs" };
-        static readonly double[] TimeScales = { 1, 1, 1, 0.001, 0.001 };
+        static readonly double[] TimeScales = { double.NaN, 1, 1, 0.001, 0.001 };
         static readonly string[] LatencyNames = { "DisplayLatency", "MsUntilDisplayed" };
         // Input latency columns of PresentMon 2.x (the console README lists them with "Ms" in front, the CSV writes them
         // without): any input first, mouse clicks only as fallback. PresentMon tracks input unless --no_track_input is given.
@@ -66,14 +71,15 @@ namespace MetricLens.Collector
                 if (!HasHeader) return false;
             }
             int col = 0, start = 0;
-            double ft = double.NaN, between = double.NaN;
+            double ft = double.NaN, between = double.NaN, time = double.NaN, pid = double.NaN;
             for (int i = 0; i <= line.Length; i++)
             {
                 if (i < line.Length && line[i] != ',') continue;
                 var cell = line.Slice(start, i - start);
-                if (col == _time) frame.Time = Num(cell) * _timeScale;
+                if (col == _time) time = Num(cell);
                 else if (col == _frameTime) ft = Num(cell);
                 else if (col == _between) between = Num(cell);
+                else if (col == _pid) pid = Num(cell);
                 if (col == _latency) frame.LatencyMs = Num(cell);
                 if (col == _input) frame.InputLatencyMs = Num(cell);
                 col++;
@@ -82,9 +88,24 @@ namespace MetricLens.Collector
             }
             frame.FrameTimeMs = ft > 0 ? ft : between;
             if (!(frame.FrameTimeMs > 0) || double.IsInfinity(frame.FrameTimeMs) || frame.FrameTimeMs > 60000) { BadLines++; return false; }
+            if (double.IsNaN(_timeScale)) TimeUnit(pid, time, frame.FrameTimeMs);
+            frame.Time = time * _timeScale;
             if (!(frame.LatencyMs >= 0) || frame.LatencyMs > 60000) frame.LatencyMs = double.NaN;
             if (!(frame.InputLatencyMs >= 0) || frame.InputLatencyMs > 60000) frame.InputLatencyMs = double.NaN;
             return true;
+        }
+
+        // CPUStartTime does not say its unit: between two frames of a process it grows by about the frame time, which is in
+        // milliseconds, so the ratio is near 1 for milliseconds and near 0.001 for seconds. Anything else (frames of two
+        // swap chains in turn, a pause) decides nothing and the next pair is looked at.
+        void TimeUnit(double pid, double time, double frameMs)
+        {
+            double ratio = pid.Equals(_lastPid) ? (time - _lastTime) / _lastFrame : double.NaN;
+            if (ratio > 0.2 && ratio < 5) _timeScale = 0.001;
+            else if (ratio > 0.0002 && ratio < 0.005) _timeScale = 1;
+            _lastPid = pid;
+            _lastTime = time;
+            _lastFrame = frameMs;
         }
 
         static bool LooksLikeHeader(ReadOnlySpan<byte> line)
@@ -97,7 +118,7 @@ namespace MetricLens.Collector
             if (line.Length > MaxLine) return false;
             var names = Encoding.ASCII.GetString(line).Split(',');
             if (names.Length > MaxColumns) return false;
-            int time = -1, frameTime = -1, between = -1, latency = -1, input = -1, timeRank = int.MaxValue, latRank = int.MaxValue, inRank = int.MaxValue;
+            int time = -1, pid = -1, frameTime = -1, between = -1, latency = -1, input = -1, timeRank = int.MaxValue, latRank = int.MaxValue, inRank = int.MaxValue;
             for (int i = 0; i < names.Length; i++)
             {
                 string n = names[i].Trim();
@@ -109,9 +130,12 @@ namespace MetricLens.Collector
                 if (k >= 0 && k < inRank) { inRank = k; input = i; }
                 if (string.Equals(n, "FrameTime", StringComparison.OrdinalIgnoreCase)) frameTime = i;
                 else if (string.Equals(n, "MsBetweenPresents", StringComparison.OrdinalIgnoreCase)) between = i;
+                else if (string.Equals(n, "ProcessID", StringComparison.OrdinalIgnoreCase)) pid = i;
             }
             if (frameTime < 0 && between < 0) return false;
             _time = time;
+            _pid = pid;
+            _lastPid = _lastTime = _lastFrame = double.NaN;
             _frameTime = frameTime;
             _between = between;
             _latency = latency;

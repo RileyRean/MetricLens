@@ -162,8 +162,21 @@ namespace MetricLens.Data
             return LimitReason.Other;
         }
 
-        // The temperature threshold of a series, or NaN when it is not a CPU or GPU temperature the fallback watches.
+        // The temperature threshold of a series in its own unit (the settings are in °C; HWiNFO can log °F), or NaN when it
+        // is not a CPU or GPU temperature the fallback watches.
         public static double TempThreshold(SeriesInfo s, LimitSettings set)
+        {
+            double c = Threshold(s, set);
+            return IsFahrenheit(s) ? c * 9 / 5 + 32 : c;
+        }
+
+        static bool IsFahrenheit(SeriesInfo s)
+        {
+            string u = s != null ? (s.Unit ?? "").Trim() : "";
+            return u.Equals("°F", StringComparison.OrdinalIgnoreCase) || u.Equals("F", StringComparison.OrdinalIgnoreCase);
+        }
+
+        static double Threshold(SeriesInfo s, LimitSettings set)
         {
             if (s == null || s.Type != "Temperature") return double.NaN;
             string n = (s.Name ?? "").ToLowerInvariant();
@@ -193,7 +206,7 @@ namespace MetricLens.Data
                 }
                 double t = set.UseTemperatures ? TempThreshold(s.Info, set) : double.NaN;
                 if (double.IsNaN(t)) continue;
-                string label = s.Info.Name + " ≥ " + t.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + " °C";
+                string label = s.Info.Name + " ≥ " + t.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + (IsFahrenheit(s.Info) ? " °F" : " °C");
                 sources.Add(new Source { Data = s, Reason = LimitReason.Thermal, At = t, Label = label });
                 report.Sources.Add(label);
             }

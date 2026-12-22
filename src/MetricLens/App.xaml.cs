@@ -25,6 +25,12 @@ namespace MetricLens.Viewer
         // window then ends the program instead of hiding it to the tray.
         public static bool Quitting { get; private set; }
 
+        // Quitting without a chance to ask anything (Windows signs out or shuts down, an update).
+        public static bool EndsNow { get; private set; }
+
+        // The user chose to stay (a stress test runs): closing the window hides it to the tray again, if that is set.
+        public static void StayOpen() { Quitting = false; }
+
         // Whether the tray icon is there: without it the window never hides (it could not be brought back).
         public static bool HasTray { get { return _tray != null; } }
 
@@ -41,7 +47,7 @@ namespace MetricLens.Viewer
         // For an update, which has already checked that nothing is busy: ends at once.
         public static void QuitNow()
         {
-            Quitting = true;
+            Quitting = EndsNow = true;
             Current.Shutdown();
         }
 
@@ -137,7 +143,7 @@ namespace MetricLens.Viewer
             DispatcherUnhandledException += OnUiError;
             AppDomain.CurrentDomain.UnhandledException += (s, a) => Log.Error("Unhandled: " + a.ExceptionObject);
             // Signing out or shutting down Windows must not be held up by a window that hides to the tray on close.
-            SessionEnding += (s, a) => Quitting = true;
+            SessionEnding += (s, a) => Quitting = EndsNow = true;
             var w = _main = NewMain();
             // Follow Windows: not while a dialog of the window is open (it would close with the window); the next change or
             // start picks the colours up then.
@@ -257,14 +263,33 @@ namespace MetricLens.Viewer
         // After a change in Settings, Appearance (or of Windows' app mode with "Follow Windows"): the new colours and
         // texts at once. Everything is made in code with its colours and texts, so the main window is made again: the
         // open runs are opened again (the last comparison, with their alignment), the live run follows again, and the page
-        // shown stays. Waits while recordings are being moved (closing would cut that short).
+        // shown stays. Waits while recordings are being moved (closing would cut that short) or a stress test runs, and is
+        // done when that has ended.
         public static void Restyle(string page)
         {
             var old = _main;
             if (old == null || Rebuilding) return;
-            if (old.Workspace.Busy != null) { old.Workspace.Say(Loc.F("The new look is used once MetricLens has finished {0}.", old.Workspace.Busy)); return; }
+            if (old.Workspace.Busy != null) { old.Workspace.Say(Loc.F("The new look is used once MetricLens has finished {0}.", old.Workspace.Busy)); RestyleWhenIdle(old); return; }
             if (!ApplyLook(old.Workspace.S)) return;
             Rebuild(page);
+        }
+
+        static MainWindow _waitsForIdle;
+
+        static void RestyleWhenIdle(MainWindow w)
+        {
+            if (_waitsForIdle == w) return;
+            _waitsForIdle = w;
+            Action idle = null;
+            idle = () =>
+            {
+                w.Workspace.Idle -= idle;
+                _waitsForIdle = null;
+                // After the window's own answer to Idle: it closes then when that was asked for meanwhile.
+                // Not while a window of its own is open (Combine, the setup): it would close with it.
+                Current.Dispatcher.BeginInvoke(new Action(() => { if (_main == w && !w.Workspace.Closed && !Quitting && w.OwnedWindows.Count == 0) Restyle(w.CurrentPage); }), DispatcherPriority.Background);
+            };
+            w.Workspace.Idle += idle;
         }
 
         static void Rebuild(string page)
@@ -376,7 +401,7 @@ namespace MetricLens.Viewer
         }
 
         // Runs winget off the UI thread and reports in the status line (and to done, for the Settings window).
-        public static async void InstallPawnIo(MainWindow w, Action<string> done)
+        public static async System.Threading.Tasks.Task InstallPawnIo(MainWindow w, Action<string> done)
         {
             w.Workspace.Say(Loc.T("Installing PawnIO with winget…"));
             if (done != null) done(Loc.T("Installing PawnIO with winget…"));

@@ -164,7 +164,7 @@ namespace MetricLens.Data
             {
                 var st = i.Rec.Markers.FirstOrDefault(m => m.Kind == MarkerKind.Start);
                 if (st == null) continue;
-                var en = i.Rec.Markers.FirstOrDefault(m => m.Kind == MarkerKind.End && m.T > st.T);
+                var en = RunSummary.EndOf(i.Rec, st);
                 if (en != null) endTimes.Add(en.T - st.T);
                 startTimes.Add(0);
             }
@@ -395,7 +395,7 @@ namespace MetricLens.Data
             meta.Add(new KeyValuePair<string, string>("sources", agg.Meta.TryGetValue("sources", out v) ? v : ""));
             meta.Add(new KeyValuePair<string, string>("interval_ms", Math.Round(agg.TypicalStep() * 1000).ToString(CultureInfo.InvariantCulture)));
             var start = agg.Start == DateTime.MinValue ? DateTime.Now : agg.Start;
-            using (var w = new RecordingWriter(path, Kind, cols, meta, 0))
+            using (var w = new RecordingWriter(path, Kind, cols, meta, 300))
             {
                 var row = new float[cols.Count];
                 int m = 0;

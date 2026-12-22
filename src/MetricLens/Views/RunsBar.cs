@@ -119,7 +119,7 @@ namespace MetricLens.Viewer
             if (_ws.Runs.Any(r => ScoreOf(r) != null))
             {
                 int y = next();
-                Put(g, RowLabel("Score", Loc.F("The benchmark's own result (typed in Notes and score, or imported from 3DMark's result file or PresentMon). The small line: score per watt (over the average CPU + GPU power during the benchmark), or the difference to run {0}.", _ws.Runs[0].Letter)), y, 0);
+                Put(g, RowLabel(Loc.T("Score"), Loc.F("The benchmark's own result (typed in Notes and score, or imported from 3DMark's result file or PresentMon). The small line: score per watt (over the average CPU + GPU power during the benchmark), or the difference to run {0}.", _ws.Runs[0].Letter)), y, 0);
                 for (int i = 0; i < _ws.Runs.Count; i++) Put(g, ScoreCell(_ws.Runs[i]), y, i + 1).Margin = Pad(1, 3);
             }
             AddExtras(g, next);

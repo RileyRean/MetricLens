@@ -312,6 +312,27 @@ namespace MetricLens.Viewer
                 if (IsVisible) _timer.Start(); else _timer.Stop();
                 Workspace.SetWindowHidden(!IsVisible);
             };
+            bool asking = false;
+            // A stress test runs for up to an hour, so quitting offers to stop it. Asked after Closing: a message box inside
+            // it would leave the window half closed.
+            Action askStress = () =>
+            {
+                try
+                {
+                    if (_stress.Running)
+                    {
+                        if (!IsVisible) ShowFromTray();
+                        if (MessageBox.Show(this, Loc.T("A stress test is running. Stop it and close MetricLens?\n\nIts capture so far is kept. With No, the test goes on and MetricLens stays open."), Loc.T("Stress test"), MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+                        {
+                            App.StayOpen();
+                            return;
+                        }
+                        _stress.StopForQuit();
+                    }
+                }
+                finally { asking = false; }
+                Close();
+            };
             Closing += (s, a) =>
             {
                 if (!App.Quitting && !App.Rebuilding && Workspace.S.CloseToTray && App.HasTray)
@@ -319,6 +340,17 @@ namespace MetricLens.Viewer
                     a.Cancel = true;
                     HideToTray();
                     return;
+                }
+                if (_stress.Running)
+                {
+                    // Windows signs out or an update closes MetricLens: no time for a question.
+                    if (App.EndsNow) _stress.StopForQuit();
+                    else
+                    {
+                        a.Cancel = true;
+                        if (!asking) { asking = true; Dispatcher.BeginInvoke(askStress); }
+                        return;
+                    }
                 }
                 // Moving or keeping recordings runs on a worker: closing now would cut a copy to another drive short.
                 if (Workspace.Busy != null)
@@ -353,6 +385,7 @@ namespace MetricLens.Viewer
         {
             _timer.Stop();
             Updater.Stop();
+            _stress.Retire();
             if (Extras != null && Extras.Replay.Playing) Extras.Replay.Stop();
         }
 

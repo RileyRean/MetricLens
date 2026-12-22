@@ -137,7 +137,7 @@ namespace MetricLens.Viewer
                     break;
                 case Checklist.ActPawnIo:
                     b.IsEnabled = false;
-                    App.InstallPawnIo(_main, m => { _status.Text = m; Refresh(); });
+                    await App.InstallPawnIo(_main, m => { _status.Text = m; Refresh(); });
                     break;
                 case Checklist.ActSensors: _main.ShowPage("Collector"); break;
                 case Checklist.ActStorage: _main.ShowPage("Storage"); break;

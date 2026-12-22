@@ -88,7 +88,7 @@ namespace MetricLens.Viewer
             string limit = total > MaxRuns ? Loc.F("Up to {0} runs can be combined; the first {1} are used. ", MaxRuns, MaxRuns) : "";
             _status.Text = Loc.F("{0}Reading {1} runs…", limit, Math.Min(total, MaxRuns));
             var defs = _main.Workspace.S.CustomSensors.ToList();
-            List<AggregateInput> inputs;
+            List<AggregateRun> inputs;
             try
             {
                 inputs = await Task.Run(() =>
@@ -107,12 +107,12 @@ namespace MetricLens.Viewer
                         }
                         catch (Exception ex) { Log.Warn("Combine: " + p + ": " + ex.Message); }
                     }
-                    return list;
+                    return list.Select(i => new AggregateRun { Input = i, Summary = RunSummary.Of(i.Rec) }).ToList();
                 });
             }
             catch (Exception ex) { _status.Text = Loc.F("The runs could not be read: {0}", ex.Message); return; }
             if (inputs.Count < 2) { _status.Text = Loc.T("Two or more runs with samples are needed to combine."); return; }
-            foreach (var i in inputs) _all.Add(new AggregateRun { Input = i, Summary = RunSummary.Of(i.Rec) });
+            _all.AddRange(inputs);
             var benches = _all.Select(r => r.Summary.Benchmark ?? "").Where(b => b.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             string note = (limit + (benches.Count > 1 ? Loc.F("These runs are of different benchmarks ({0}): the average may not mean much.", string.Join(", ", benches)) : "")).Trim();
             Remark(note.Length > 0 ? note : null);
@@ -128,10 +128,16 @@ namespace MetricLens.Viewer
             };
         }
 
+        // The threshold as a share, typed as "2.5" or "2,5"; anything else shows and uses the default. UI thread only.
         double Threshold()
         {
             double t;
-            if (!double.TryParse(_threshold.Text, NumberStyles.Float, CultureInfo.CurrentCulture, out t) || !(t > 0) || t > 100) t = Aggregate.DefaultThreshold * 100;
+            string s = _threshold.Text.Trim();
+            if ((!double.TryParse(s, NumberStyles.Float, CultureInfo.CurrentCulture, out t) && !double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out t)) || !(t > 0) || t > 100)
+            {
+                t = Aggregate.DefaultThreshold * 100;
+                _threshold.Text = t.ToString("0.#", CultureInfo.CurrentCulture);
+            }
             return t / 100;
         }
 
@@ -207,7 +213,9 @@ namespace MetricLens.Viewer
             }
             _status.Text = Loc.F("Averaging {0} runs…", chosen.Count);
             AggregateResult res;
-            try { res = await Task.Run(() => Aggregate.Build(chosen, Threshold())); }
+            // Read here: the worker may not touch the text box (WPF throws, and nothing would ever be combined).
+            double threshold = Threshold();
+            try { res = await Task.Run(() => Aggregate.Build(chosen, threshold)); }
             catch (Exception ex) { if (gen == _gen) _status.Text = Loc.F("Not combined: {0}", ex.Message); return; }
             if (gen != _gen) return;
             _result = res;

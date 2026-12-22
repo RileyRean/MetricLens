@@ -50,7 +50,7 @@ namespace MetricLens.Viewer
         {
             if (!File.Exists(CollectorExe)) return Loc.T("MetricLens.Collector.exe is missing next to MetricLens.exe.");
             string problem = FolderProblem();
-            if (problem != null) { Log.Warn("Service not installed: " + problem); return "Not installed: " + FolderAdvice(problem); }
+            if (problem != null) { Log.Warn("Service not installed: " + problem); return Loc.F("Not installed: {0}", FolderAdvice(problem)); }
             string o;
             // The first test builds were called BenchLens: remove their service so two collectors do not run at once.
             if (Run("query " + LegacyName, out o) != 1060)
