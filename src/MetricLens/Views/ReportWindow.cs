@@ -110,6 +110,7 @@ namespace MetricLens.Viewer
 
         // The runs with their notes (label, score), read once when the window opens.
         List<ReportRunInput> _inputs;
+        SegmentComparison _tests;
 
         List<ReportRunInput> Inputs()
         {
@@ -135,6 +136,7 @@ namespace MetricLens.Viewer
             {
                 _model = Report.Build(Inputs(), Chosen(), _ws.XMin, _ws.XMax, ColorOf);
                 _model.Title = _title.Text.Trim().Length > 0 ? _title.Text.Trim() : Loc.T("MetricLens report");
+                _model.Tests = _tests ?? (_tests = SegmentsPanel.Compare(_ws));
                 Render(_model);
                 _status.Text = Loc.F("{0} runs, {1} sensors.", _model.Runs.Count, _model.Metrics.Count);
             }
@@ -172,6 +174,25 @@ namespace MetricLens.Viewer
                 row++;
             }
             _doc.Children.Add(Ui.Card(Ui.Stack(Ui.Title(Loc.T("Runs")), runs)));
+
+            // The benchmark's tests, run by run
+            if (m.Tests != null && m.Tests.Any)
+            {
+                var data = m.Tests.Table();
+                bool words = m.Tests.Runs.Count > 1;
+                var t = Table(data.Columns.ToArray());
+                row = 1;
+                foreach (var line in data.Rows)
+                {
+                    t.RowDefinitions.Add(new RowDefinition());
+                    for (int i = 0; i < line.Length; i++) Cell(t, row, i, line[i], Ui.Text, i > 1 && !(words && i == line.Length - 1), words && i == line.Length - 1);
+                    row++;
+                }
+                var box = Ui.Stack(Ui.Title(Loc.T("Test by test")));
+                foreach (var line in m.Tests.Headlines) box.Children.Add(new TextBlock { Text = line, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) });
+                box.Children.Add(t);
+                _doc.Children.Add(Ui.Card(box));
+            }
 
             // Sensors: average and peak per run
             if (m.Metrics.Count > 0)
@@ -225,9 +246,10 @@ namespace MetricLens.Viewer
             return g;
         }
 
-        static void Cell(Grid g, int row, int col, string text, Brush fg, bool right = false)
+        static void Cell(Grid g, int row, int col, string text, Brush fg, bool right = false, bool wrap = false)
         {
             var t = new TextBlock { Text = text ?? "", Foreground = fg, Margin = new Thickness(0, 3, 16, 3), MaxWidth = 340, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
+            if (wrap) { t.TextWrapping = TextWrapping.Wrap; t.TextTrimming = TextTrimming.None; }
             if (right) t.TextAlignment = TextAlignment.Right;
             Fmt.Tabular(t);
             Grid.SetRow(t, row);

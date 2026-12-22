@@ -74,6 +74,8 @@ namespace MetricLens.Viewer
             public string AnchorText { get; set; } = "";
             public double AnchorT { get; set; }
             public double Offset { get; set; }
+            // Whether the user lined the run up; null in settings saved before runs were lined up by themselves.
+            public bool? ByHand { get; set; }
         }
         // Custom sensors (Compare, Custom sensors): sums, differences, ratios and products of other sensors, computed when a
         // run is opened and shown as /derived/custom/<slug> series (MetricLens.Data.CustomSensors).

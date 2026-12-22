@@ -60,9 +60,15 @@ namespace MetricLens.Data
         // the most load over the last `recent` seconds. Stats stays empty; Last gives the newest value of each.
         public static List<Headline> Series(Recording rec, bool loads = false, double recent = 120)
         {
+            if (rec == null || rec.Count == 0) return new List<Headline>();
+            double to = rec.Duration;
+            return SeriesOver(rec, loads, Math.Max(0, to - recent), to);
+        }
+
+        // The same with the GPU that had the most load between two times of the recording.
+        internal static List<Headline> SeriesOver(Recording rec, bool loads, double from, double to)
+        {
             var list = new List<Headline>();
-            if (rec == null || rec.Count == 0) return list;
-            double to = rec.Duration, from = Math.Max(0, to - recent);
             string gpuHw = BusiestGpu(rec, from, to);
             foreach (var slot in loads ? Slots.Concat(LoadSlots) : Slots)
             {
@@ -159,6 +165,9 @@ namespace MetricLens.Data
         // The text after "start:" or "end:", and the same without a "(process)" or "(collector stopped)" at its end.
         static string NameOf(Marker m) { string t = m.Text ?? ""; return t.Substring(t.IndexOf(':') + 1).Trim(); }
         static string Bare(string name) { int p = name.LastIndexOf(" (", StringComparison.Ordinal); return p > 0 ? name.Substring(0, p) : name; }
+
+        // "start: 3DMark (3DMarkTimeSpy)" -> "3DMark".
+        internal static string BareName(Marker m) { return Bare(NameOf(m)); }
 
         static bool SameName(Marker start, Marker end)
         {

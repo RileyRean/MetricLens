@@ -24,6 +24,8 @@ namespace MetricLens.Viewer
         // Lined up at the start of the recording (no event): compare this, never AnchorText (shown text, rule 15).
         public bool AnchorAtStart = true;
         public double Offset;
+        // The user (or a comparison opened again) chose the anchor or the shift: runs are not lined up automatically then.
+        public bool AlignedByHand;
         // Live runs: the markers shown in the runs bar and the graphs' top bar, and failed reads in a row.
         public int MarkersSeen;
         public int ReadErrors;
@@ -96,6 +98,13 @@ namespace MetricLens.Viewer
                 _analysisAt = DateTime.UtcNow;
             }
             return _analysis;
+        }
+
+        // The tests inside the benchmark (Segments), found once; a live run has none until it is opened again.
+        List<Segment> _parts;
+        public List<Segment> Parts
+        {
+            get { return Live ? new List<Segment>() : _parts ?? (_parts = Segments.Find(Rec)); }
         }
 
         public void SetAnchor(Marker m)
@@ -368,13 +377,44 @@ namespace MetricLens.Viewer
         // The busy work ended (the window closes then if that was asked for meanwhile).
         public event Action Idle;
 
-        public async void OpenFile(string path, bool live = false)
+        // The file each side was last asked to show (Choose): when two are picked for one side in a row, the last one stays.
+        readonly Dictionary<int, string> _chosen = new Dictionary<int, string>();
+
+        // The picker on top of a side of Compare: shows this recording on that side (0 = A) in place of the one there. A run
+        // that is open on another side changes places with it.
+        public void Choose(int slot, string path, bool live)
+        {
+            var here = Runs.FirstOrDefault(r => r.Slot == slot);
+            var open = RunOf(path);
+            if (open != null)
+            {
+                _chosen.Remove(slot);
+                if (open == here) return;
+                if (here != null) here.Slot = open.Slot;
+                open.Slot = slot;
+                Runs.Sort((a, b) => a.Slot.CompareTo(b.Slot));
+                AlignParts();
+                FireRebuild();
+                return;
+            }
+            if (IsOpen(path)) { Say(Loc.F("{0} is already open.", Path.GetFileName(path))); return; }
+            Open(path, live, slot);
+        }
+
+        public void OpenFile(string path, bool live = false)
         {
             string why;
             if (IsOpen(path)) { Say(Loc.F("{0} is already open.", Path.GetFileName(path))); return; }
             if (!CanAdd(out why)) { Say(why); return; }
+            Open(path, live, null);
+        }
+
+        // side: the side to put it on, in place of the run there; null for the first free one.
+        async void Open(string path, bool live, int? side)
+        {
             string full = Path.GetFullPath(path);
-            int slot = FreeSlot();
+            int slot = side ?? FreeSlot();
+            if (side.HasValue) _chosen[slot] = full;
             _opening[full] = slot;
             Say(Loc.F("Opening {0}…", Path.GetFileName(path)));
             try
@@ -394,6 +434,14 @@ namespace MetricLens.Viewer
                 read.Stop();
                 if (reader.Rec.Count == 0 && !live) throw new InvalidDataException(Loc.T("No samples with a time this program understands."));
                 _opening.Remove(full);
+                if (side.HasValue)
+                {
+                    string last;
+                    // Another recording was picked for this side meanwhile.
+                    if (!_chosen.TryGetValue(slot, out last) || last != full) return;
+                    _chosen.Remove(slot);
+                    Runs.RemoveAll(r => r.Slot == slot);
+                }
                 var shown = System.Diagnostics.Stopwatch.StartNew();
                 bool added = AddRun(reader.Rec, live ? reader : null, live, custom, false, meta, slot);
                 long built = shown.ElapsedMilliseconds;
@@ -435,6 +483,7 @@ namespace MetricLens.Viewer
             run.DefaultAnchor();
             Runs.Add(run);
             Runs.Sort((a, b) => a.Slot.CompareTo(b.Slot));
+            AlignParts();
             // A recording none of whose series are shown starts with the essentials.
             if (!run.Rec.Series.Any(x => Selected.Contains(x.Info.Id))) SelectEssentials(run.Rec, false);
             BuildGroups();
@@ -449,6 +498,7 @@ namespace MetricLens.Viewer
         public void RemoveRun(Run r)
         {
             Runs.Remove(r);
+            AlignParts();
             BuildGroups();
             // Nothing left to point at: a pinned cursor would keep the next run's charts from following the mouse.
             if (Runs.Count == 0) { Cursor = null; Pinned = false; SelA = SelB = null; Highlight = null; }
@@ -459,6 +509,9 @@ namespace MetricLens.Viewer
         {
             double keep = Cursor.HasValue ? r.ToRec(Cursor.Value) : double.NaN;
             r.SetAnchor(m);
+            // A shift worked out for the anchor before makes no sense for this one.
+            if (!r.AlignedByHand) r.Offset = 0;
+            r.AlignedByHand = true;
             if (Runs.Count == 1 && !double.IsNaN(keep)) Cursor = r.ToView(keep);
             FitWindow();
             FireRebuild();
@@ -471,8 +524,58 @@ namespace MetricLens.Viewer
         {
             if (double.IsNaN(offset) || double.IsInfinity(offset) || Math.Abs(offset) > MaxOffset) return false;
             r.Offset = offset;
+            r.AlignedByHand = true;
             FireRedraw();
             return true;
+        }
+
+        // Runs of the same benchmark start their first test at the same moment: a benchmark needs a different time to load
+        // it on every run, so lining up at its start alone leaves the graphs a few seconds apart. Runs the user lined up
+        // stay as they are.
+        void AlignParts()
+        {
+            if (Runs.Count == 0) return;
+            var first = Runs[0];
+            if (!first.AlignedByHand) first.Offset = 0;
+            foreach (var r in Runs.Skip(1).Where(r => !r.AlignedByHand))
+            {
+                r.Offset = 0;
+                if (first.Parts.Count == 0 || r.Parts.Count == 0 || !Segments.SameTest(first.Rec, r.Rec)) continue;
+                var map = Segments.Match(first.Parts, r.Parts);
+                int i = Array.FindIndex(map, x => x >= 0);
+                if (i >= 0) r.Offset = PartOffset(first, first.Parts[i], r, r.Parts[map[i]]);
+            }
+        }
+
+        // The shift of r with which its part starts when the first run's part does.
+        static double PartOffset(Run first, Segment a, Run r, Segment b)
+        {
+            return Math.Round(first.ToView(a.From) - (b.From - r.Anchor), 1);
+        }
+
+        // Every run lined up at the start of one test (one part per run of Runs, null for a run without it), and the graphs
+        // zoomed to it. parts null: back to the first test, and the whole benchmark.
+        public void ShowPart(IList<Segment> parts)
+        {
+            if (Runs.Count == 0) return;
+            if (parts == null || parts.Count != Runs.Count || parts[0] == null)
+            {
+                foreach (var r in Runs) r.AlignedByHand = false;
+                AlignParts();
+                FireRebuild();
+                ShowBenchmark();
+                return;
+            }
+            double a = Runs[0].ToView(parts[0].From), b = a + parts[0].Seconds;
+            for (int i = 1; i < Runs.Count; i++)
+            {
+                if (parts[i] == null) continue;
+                Runs[i].Offset = PartOffset(Runs[0], parts[0], Runs[i], parts[i]);
+                b = Math.Max(b, a + parts[i].Seconds);
+            }
+            double pad = Math.Max(2, (b - a) * 0.05);
+            SetWindow(a - pad, b + pad);
+            FireRebuild();
         }
 
         // ---------- run notes and analysis ----------

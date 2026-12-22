@@ -140,6 +140,7 @@ namespace MetricLens.Viewer
 
             // The runs' results on top, then the graphs; both scroll, so the graphs get the whole height once scrolled to.
             var runsBar = new RunsBar(Workspace);
+            var tests = new SegmentsPanel(Workspace);
             export.Click += (s, a) =>
             {
                 if (Workspace.Runs.Count == 0) { Workspace.Say(Loc.T("Open a recording first.")); return; }
@@ -153,13 +154,20 @@ namespace MetricLens.Viewer
                 add(Loc.T("Copy results as text"), () => Export.Copy(Workspace, runsBar.ResultsTable(), false));
                 add(Loc.T("Copy results as Markdown"), () => Export.Copy(Workspace, runsBar.ResultsTable(), true));
                 add(Loc.T("Save results as CSV…"), () => Export.SaveCsv(Workspace, runsBar.ResultsTable(), "MetricLens results"));
+                if (tests.Table() != null)
+                {
+                    m.Items.Add(new Separator());
+                    add(Loc.T("Copy the test by test summary as text"), () => Export.Copy(Workspace, tests.Table(), false));
+                    add(Loc.T("Copy the test by test summary as Markdown"), () => Export.Copy(Workspace, tests.Table(), true));
+                    add(Loc.T("Save the test by test summary as CSV…"), () => Export.SaveCsv(Workspace, tests.Table(), "MetricLens test by test"));
+                }
                 m.Items.Add(new Separator());
                 add(Loc.T("Copy the range table as text"), () => Export.Copy(Workspace, _readout.RangeTable(), false));
                 add(Loc.T("Copy the range table as Markdown"), () => Export.Copy(Workspace, _readout.RangeTable(), true));
                 add(Loc.T("Save the range table as CSV…"), () => Export.SaveCsv(Workspace, _readout.RangeTable(), "MetricLens range"));
                 m.IsOpen = true;
             };
-            var chartsCol = new ScrollViewer { Content = Ui.Stack(runsBar, new FramesPanel(Workspace), _charts), VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+            var chartsCol = new ScrollViewer { Content = Ui.Stack(runsBar, tests, new FramesPanel(Workspace), _charts), VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
             // The graphs get the whole width (their time axis is horizontal). The values table ("At the cursor" or "Visible
             // range") is a drawer under them, across the whole width, closed by default and opened with the Table button;
             // its height is dragged with the splitter above it. Both are remembered in the viewer settings.
