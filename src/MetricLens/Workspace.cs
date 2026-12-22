@@ -442,6 +442,8 @@ namespace MetricLens.Viewer
                     _chosen.Remove(slot);
                     Runs.RemoveAll(r => r.Slot == slot);
                 }
+                // A run was picked for this side while the file was read: the next free one.
+                else if (Runs.Any(r => r.Slot == slot) && Room > 0) slot = FreeSlot();
                 var shown = System.Diagnostics.Stopwatch.StartNew();
                 bool added = AddRun(reader.Rec, live ? reader : null, live, custom, false, meta, slot);
                 long built = shown.ElapsedMilliseconds;
