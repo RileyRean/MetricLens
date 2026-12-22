@@ -557,6 +557,8 @@ namespace MetricLens.Viewer
             if (S.CompareSummary == summary) return;
             S.CompareSummary = summary;
             S.Save();
+            // "The runs are lined up at its start" (ShowPart) is no longer true.
+            Say("");
             var before = Runs.Select(r => r.Offset).ToList();
             AlignParts();
             // The zoom stays unless the runs moved.
