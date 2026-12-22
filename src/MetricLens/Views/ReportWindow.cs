@@ -179,18 +179,22 @@ namespace MetricLens.Viewer
             if (m.Tests != null && m.Tests.Any)
             {
                 var data = m.Tests.Table();
-                bool words = m.Tests.Runs.Count > 1;
-                var t = Table(data.Columns.ToArray());
+                // What changed goes under the table, a line per test: as a column it would make the page too wide.
+                int columns = data.Columns.Count - (m.Tests.Runs.Count > 1 ? 1 : 0);
+                var t = Table(data.Columns.Take(columns).ToArray());
                 row = 1;
                 foreach (var line in data.Rows)
                 {
                     t.RowDefinitions.Add(new RowDefinition());
-                    for (int i = 0; i < line.Length; i++) Cell(t, row, i, line[i], Ui.Text, i > 1 && !(words && i == line.Length - 1), words && i == line.Length - 1);
+                    for (int i = 0; i < columns; i++) Cell(t, row, i, line[i], Ui.Text, i > 1);
                     row++;
                 }
                 var box = Ui.Stack(Ui.Title(Loc.T("Test by test")));
                 foreach (var line in m.Tests.Headlines) box.Children.Add(new TextBlock { Text = line, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) });
                 box.Children.Add(t);
+                foreach (var r in m.Tests.Rows)
+                    for (int i = 1; i < m.Tests.Runs.Count; i++)
+                        if (r.Findings[i].Length > 0) box.Children.Add(new TextBlock { Text = r.Name + ", " + m.Tests.Runs[i].Letter + ": " + r.Findings[i], Foreground = Ui.Muted, TextWrapping = TextWrapping.Wrap, MaxWidth = 900, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 6, 0, 0) });
                 _doc.Children.Add(Ui.Card(box));
             }
 
@@ -246,10 +250,9 @@ namespace MetricLens.Viewer
             return g;
         }
 
-        static void Cell(Grid g, int row, int col, string text, Brush fg, bool right = false, bool wrap = false)
+        static void Cell(Grid g, int row, int col, string text, Brush fg, bool right = false)
         {
             var t = new TextBlock { Text = text ?? "", Foreground = fg, Margin = new Thickness(0, 3, 16, 3), MaxWidth = 340, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
-            if (wrap) { t.TextWrapping = TextWrapping.Wrap; t.TextTrimming = TextTrimming.None; }
             if (right) t.TextAlignment = TextAlignment.Right;
             Fmt.Tabular(t);
             Grid.SetRow(t, row);

@@ -116,11 +116,12 @@ namespace MetricLens.Viewer
             var with = others.FirstOrDefault() ?? here;
             string bench = with != null ? with.Summary.Benchmark : "";
 
-            var open = others.Where(r => Matches(words, r.Label + " " + r.Rec.Title + " " + r.Summary.Benchmark, r.Meta)).ToList();
+            // A free side has nothing to swap: moving the only run there would just empty its own side.
+            var open = (here == null ? new List<Run>() : others).Where(r => Matches(words, r.Label + " " + r.Rec.Title + " " + r.Summary.Benchmark, r.Meta)).ToList();
             if (open.Count > 0) Head(Loc.T("Open now"));
             foreach (var r in open)
                 Row(r.Heading + (r.Label.Length > 0 ? "" : "  ·  " + (r.Summary.Benchmark.Length > 0 ? r.Summary.Benchmark : r.Rec.Title)),
-                    here != null ? Loc.F("Swap: {0} goes to side {1}, this run to side {2}", r.Letter, Letter(_slot), r.Letter) : Loc.F("Move run {0} to side {1}", r.Letter, Letter(_slot)), () => _ws.Choose(_slot, r.Rec.Path, r.Live), !r.Synthetic);
+                    Loc.F("Swap: {0} goes to side {1}, this run to side {2}", r.Letter, Letter(_slot), r.Letter), () => _ws.Choose(_slot, r.Rec.Path, r.Live), !r.Synthetic);
 
             var list = _all.Where(e => _ws.RunOf(e.Item.Path) == null && Matches(words, e.Item.Title + " " + e.Item.Benchmark + " " + e.Item.Name, e.Meta)).ToList();
             var same = bench.Length > 0 ? list.Where(e => string.Equals(e.Item.Benchmark, bench, StringComparison.OrdinalIgnoreCase)).ToList() : new List<Entry>();

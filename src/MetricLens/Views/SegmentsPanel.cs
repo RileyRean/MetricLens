@@ -65,7 +65,7 @@ namespace MetricLens.Viewer
             box.Children.Add(Ui.Title(Loc.T("Test by test"), whole));
             foreach (var line in c.Headlines)
                 box.Children.Add(new TextBlock { Text = line, FontSize = 16, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) });
-            box.Children.Add(Ui.Note(c.Runs.Count > 1 ? Loc.T("The runs are lined up at their first test. Click a test to line them up there and see it on the graphs.")
+            box.Children.Add(Ui.Note(c.Runs.Count > 1 ? Loc.T("Click a test to line the runs up at its start and see it on the graphs.")
                 : _ws.Runs.Count > 1 ? Loc.T("Click a test to see it on the graphs.")
                 : Loc.T("Click a test to see it on the graphs. Choose a second run of the same benchmark above to compare them test by test.")));
             foreach (var x in c.Skipped)
