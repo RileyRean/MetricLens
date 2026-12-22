@@ -86,7 +86,7 @@ namespace MetricLens.Viewer
             lo -= pad; hi += pad;
         }
 
-        static double NiceStep(double span)
+        internal static double NiceStep(double span)
         {
             double raw = span / 4, mag = Math.Pow(10, Math.Floor(Math.Log10(Math.Max(raw, 1e-9))));
             foreach (var m in new[] { 1, 2, 2.5, 5, 10 }) if (raw <= m * mag) return m * mag;

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 
 namespace MetricLens.Data
@@ -29,6 +30,8 @@ namespace MetricLens.Data
         // Hardware errors (WHEA markers) and alerts in the whole recording, and RogControl's settings when the capture
         // started (its rog.* meta lines, labelled: RogControlState.Describe).
         public int HardwareErrors, Alerts;
+        // From the summary lines of a capture with frame times ("# frames.avg_fps,..."); NaN without.
+        public double AvgFps = double.NaN, Low1Fps = double.NaN;
         public List<KeyValuePair<string, string>> RogControl = new List<KeyValuePair<string, string>>();
 
         public double Seconds { get { return Math.Max(0, To - From); } }
@@ -96,6 +99,8 @@ namespace MetricLens.Data
             r.HardwareErrors = Count(rec, MarkerKind.Whea);
             r.Alerts = Count(rec, MarkerKind.Alert);
             r.RogControl = RogControlState.Describe(rec.Meta);
+            r.AvgFps = Number(rec, "frames.avg_fps");
+            r.Low1Fps = Number(rec, "frames.low1");
             if (rec.Count == 0) return r;
             Window(rec, out r.From, out r.To, out r.HasBenchmark, out r.Benchmark);
             // No sample between the markers (a start marker at the very end, or start and end with nothing between):
@@ -112,6 +117,13 @@ namespace MetricLens.Data
                 r.Items.Add(new Headline { Key = slot[0], Label = slot[3], Short = slot[4], Unit = s.Info.Unit ?? "", Type = slot[2], SeriesId = s.Info.Id, Stats = st });
             }
             return r;
+        }
+
+        static double Number(Recording rec, string key)
+        {
+            string v;
+            double d;
+            return rec.Meta.TryGetValue(key, out v) && double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out d) && !double.IsInfinity(d) ? d : double.NaN;
         }
 
         // How many markers of this kind a recording has ("whea: 5 more hardware errors ..." counts as 5).

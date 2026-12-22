@@ -28,7 +28,7 @@ namespace MetricLens.Viewer
     // The window's map, laid out like RogControl's: six places, some with tabs. What belongs together is in one place:
     //   Home
     //   Results:     the recordings, a benchmark over time
-    //   Compare:     the graphs, and everything that decides what they show (sensors, custom sensors, limits)
+    //   Compare:     the graphs (up to four runs), many runs in a table, and everything that decides what they show (sensors, custom sensors, limits)
     //   Stress test
     //   Collector:   everything the recording service does (its state, sensors, captures, alerts, storage)
     //   Settings:    the MetricLens window itself (look and startup, in-game overlay, updates, help with problems)
@@ -41,7 +41,7 @@ namespace MetricLens.Viewer
             new PlaceDef(Loc.K("Results"), "M4,3 H16 V17 H4 Z M7,7 H13 M7,10 H13 M7,13 H10", null,
                 new TabDef("Recordings", Loc.K("Recordings")), new TabDef("History", Loc.K("History"))),
             new PlaceDef(Loc.K("Compare"), "M3,3 V17 H17 M6,13 L9,8 L12,11 L16,5", null,
-                new TabDef("Compare", Loc.K("Graphs")), new TabDef("Shown sensors", Loc.K("Shown sensors")),
+                new TabDef("Compare", Loc.K("Graphs")), new TabDef("Many runs", Loc.K("Many runs")), new TabDef("Shown sensors", Loc.K("Shown sensors")),
                 new TabDef("Custom sensors", Loc.K("Custom sensors"), true), new TabDef("Limits", Loc.K("Limits"), true)),
             new PlaceDef(Loc.K("Stress test"), "M11,2 L4,11 H9 L8,18 L16,8 H11 Z", Loc.K("Load the PC for a fixed time and record it, to check temperatures, clocks and stability."), new TabDef("Stress test", "")),
             new PlaceDef(Loc.K("Collector"), "M10,3 A7,7 0 1 0 10,17 A7,7 0 1 0 10,3 M10,8 A2,2 0 1 0 10,12 A2,2 0 1 0 10,8", null,

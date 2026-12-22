@@ -30,6 +30,7 @@ namespace MetricLens.Viewer
         readonly SensorsPage _sensors;
         readonly StressPage _stress;
         readonly HistoryPage _history;
+        readonly ManyRunsPage _many;
         SettingsPage _settings;
         // Settings not saved yet, from the window before this one was made again for a new look.
         readonly CollectorSettings _draft;
@@ -76,7 +77,8 @@ namespace MetricLens.Viewer
             _charts = new ChartsPanel(Workspace, () => ShowPage("Recordings"));
             _readout = new ReadoutPanel(Workspace);
             _home = new HomePage(this);
-            _recordings = new RecordingsPage(Workspace, () => ShowPage("Compare"));
+            _many = new ManyRunsPage(this);
+            _recordings = new RecordingsPage(Workspace, () => ShowPage("Compare"), paths => { _many.Choose(paths); ShowPage("Many runs"); });
             _sensors = new SensorsPage(Workspace);
             _stress = new StressPage(Workspace);
             // The RTSS overlay (Settings, In-game overlay) runs while MetricLens runs; it releases its slot when MetricLens closes.
@@ -265,7 +267,7 @@ namespace MetricLens.Viewer
             }
             var made = new Dictionary<string, FrameworkElement>
             {
-                { "Home", _home }, { "Recordings", _recordings }, { "History", _history }, { "Compare", _compare }, { "Shown sensors", _sensors }, { "Stress test", _stress }
+                { "Home", _home }, { "Recordings", _recordings }, { "History", _history }, { "Compare", _compare }, { "Many runs", _many }, { "Shown sensors", _sensors }, { "Stress test", _stress }
             };
             foreach (var tab in _places.SelectMany(p => p.Tabs))
             {

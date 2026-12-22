@@ -293,6 +293,39 @@ namespace MetricLens.Viewer
                 }
                 if (graphsScroll != null) graphsScroll.ScrollToHome();
 
+                // Many runs: 24 runs of one benchmark, sorted by the frame rate, three of them opened with their graphs. Then a
+                // choice of runs of different benchmarks. The two runs open before come back after.
+                var many = await Task.Run(() => MakeMany());
+                w.ShowPage("Many runs");
+                await Task.Delay(500);
+                var manyPage = FindVisual<ManyRunsPage>(w);
+                for (int i = 0; i < 150 && (manyPage.Data == null || manyPage.Data.Runs.Count != many.Count); i++) await Task.Delay(100);
+                if (manyPage.Data == null || manyPage.Data.Runs.Count != many.Count || manyPage.Data.Mixed) WriteError(outDir, "Many runs does not show the 24 runs of the benchmark with most runs.");
+                else
+                {
+                    await Task.Delay(500);
+                    Shot(w, outDir, "13-compare-many-runs");
+                    manyPage.ForShot(ManyRuns.Fps, true, 3);
+                    await WideShot(w, outDir, "13b-compare-many-runs-wide");
+                    manyPage.OpenForShot();
+                    for (int i = 0; i < 100 && w.Workspace.Runs.Count < 3; i++) await Task.Delay(100);
+                    await Task.Delay(1000);
+                    if (w.Workspace.Runs.Count != 3 || w.CurrentPage != "Compare") WriteError(outDir, "The three ticked runs did not open on Compare.");
+                    Shot(w, outDir, "13c-compare-many-runs-opened");
+                }
+                manyPage.Choose(files.Take(5).ToList());
+                w.ShowPage("Many runs");
+                for (int i = 0; i < 100 && (manyPage.Data == null || manyPage.Data.Runs.Count != 5); i++) await Task.Delay(100);
+                await Task.Delay(500);
+                Shot(w, outDir, "13d-compare-many-runs-chosen");
+                if (manyPage.Data == null || !manyPage.Data.Mixed) WriteError(outDir, "Many runs does not show the five chosen runs.");
+                w.ShowPage("Compare");
+                foreach (var r in w.Workspace.Runs.ToList()) w.Workspace.RemoveRun(r);
+                foreach (var f in new[] { files[4], files[3] }) w.Workspace.OpenFile(f);
+                for (int i = 0; i < 100 && w.Workspace.Runs.Count < 2; i++) await Task.Delay(100);
+                await Task.Delay(800);
+                foreach (var f in many) foreach (var part in new[] { f, FrameLog.PathFor(f), RunMeta.PathFor(f) }) File.Delete(part);
+
                 // The empty Compare page offers the comparison just closed.
                 foreach (var r in w.Workspace.Runs.ToList()) w.Workspace.RemoveRun(r);
                 await Task.Delay(800);
@@ -549,6 +582,22 @@ namespace MetricLens.Viewer
                 IntervalMs = 1000, Columns = Sensors.Length, SessionPath = session, RecordingsBase = Paths.Root
             });
             return new List<string> { a, b, c, spyOld, spyNew };
+        }
+
+        // 24 short runs of one benchmark with different settings, for Many runs. Deleted again after its pictures.
+        static List<string> MakeMany()
+        {
+            var cols = Sensors.Select(x => x.ToSeries()).ToList();
+            var names = new[] { "Stock", "CO -10", "CO -20", "CO -30", "GPU -50 mV", "GPU -75 mV", "GPU -100 mV", "Fans turbo" };
+            var list = new List<string>();
+            for (int i = 0; i < 24; i++)
+            {
+                double gain = i % 8 * 0.6 + i / 8 * 1.5 + i * 7 % 5 * 0.3;
+                string f = Capture(Paths.CapturesIn(Paths.Root), DateTime.Today.AddDays(-40 + i).AddHours(19), "3DMark Speed Way", "3DMarkSpeedWay", cols, -gain, gain * 12, 80 + gain, new[] { 'L', 8, 'G', 40, 'L', 4 });
+                RunMeta.Save(f, new RunMeta { Label = names[i % 8] + (i < 8 ? "" : i < 16 ? ", new paste" : ", new driver"), Score = Math.Round(5900 + gain * 45), ScoreUnit = "points", ScoreSource = "3dmark" });
+                list.Add(f);
+            }
+            return list;
         }
 
         static float Idle(SensorInfo s, Random r)

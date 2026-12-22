@@ -11,6 +11,12 @@ What changed in each version, newest first. The text of a version can be copied 
 - **Manual or Summary**: a choice on Compare's toolbar, remembered. **Manual** (at first) shows the graphs and lines nothing up for you; **Summary** shows the results and the test by test summary without the graphs.
 - With **Summary** chosen, the test by test numbers are in the report too, and can be copied or saved from the Export menu.
 
+### Compare many runs
+- **Compare, Many runs**: any number of runs in one table, 20 or 200. Each run is a row with its score, frame rate, temperatures, power and clocks, and the difference to one run you pick as the **baseline** (the oldest at first).
+- Click a heading to sort by it and see that number of every run on the chart above the table.
+- Tick up to four runs and press **Open graphs** to see them on Compare. Graphs stay at four runs, because more do not fit on a screen.
+- On Recordings, **Compare** now works with more than four chosen runs too: they open in this table. Copy it as text or Markdown, or save it as CSV, from its Export menu.
+
 ### The new window
 The window is rebuilt after RogControl's new look: fewer places, plainer words, and every setting where it belongs. Checked with the pictures the build takes of each page, not on a real PC yet.
 
