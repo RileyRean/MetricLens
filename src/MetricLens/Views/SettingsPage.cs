@@ -176,10 +176,12 @@ namespace MetricLens.Viewer
             };
             _start.Click += (s, a) => { _status.Text = ServiceControl.Start(); ShowState(); };
             _stop.Click += (s, a) => { _status.Text = ServiceControl.Stop(); ShowState(); };
-            _pawnInstall.Click += (s, a) =>
+            _pawnInstall.Click += async (s, a) =>
             {
                 _pawnInstall.IsEnabled = false;
-                App.InstallPawnIo(owner, m => { _status.Text = m; ShowState(); });
+                try { await App.InstallPawnIo(owner, m => { _status.Text = m; ShowState(); }); }
+                // Not installed (no network, winget missing): it can be tried again.
+                finally { _pawnInstall.IsEnabled = true; }
             };
             folder.Click += (s, a) => Shell(Paths.Root);
             log.Click += (s, a) => Shell(Paths.CollectorLog);
@@ -448,7 +450,7 @@ namespace MetricLens.Viewer
                 Ui.Row(Loc.T("GPU hot spot or memory junction at or above"), hot, unit("°C")),
                 state,
                 Ui.Section(Loc.T("Visible range table")),
-                Ui.Note(Loc.T("The table beside the graphs shows Min, the 1st percentile (P1), Avg, the 99th percentile (P99) and Max over the time shown, and the time above a value you set under each graph's title in the table (95 °C for temperatures at first; any unit can have one). Right-click the table or the results, or use Copy in the toolbar, to copy them as text or Markdown or save them as CSV.")))));
+                Ui.Note(Loc.T("The table under the graphs (Table button) shows Min, the 1st percentile (P1), Avg, the 99th percentile (P99) and Max over the time shown, and the time above a value you set under each graph's title in the table (95 °C for temperatures at first; any unit can have one). Right-click the table or the results, or use Copy in the toolbar, to copy them as text or Markdown or save them as CSV.")))));
         }
 
         void ShowUpdate()
@@ -811,7 +813,7 @@ namespace MetricLens.Viewer
             if (!Int(_flush, 0, 300, out flush)) { _status.Text = Loc.T("'Force to disk' must be 0 to 300 s."); return; }
             if (!Int(_pre, 0, 1800, out pre) || !Int(_post, 0, 1800, out post)) { _status.Text = Loc.T("Time before and after must be 0 to 1800 s."); return; }
             if (!Int(_min, 0, 3600, out min)) { _status.Text = Loc.T("The shortest run must be 0 to 3600 s."); return; }
-            if (!Int(_keepDays, 1, 3650, out days) || !Int(_maxMb, 50, 1048576, out mb) || !Int(_keepCaps, 0, 3650, out caps) || !Int(_maxCapMb, 0, 1048576, out capMb)) { _status.Text = Loc.T("Check the numbers under 'Keeping recordings'."); return; }
+            if (!Int(_keepDays, 1, 3650, out days) || !Int(_maxMb, 50, 1048576, out mb) || !Int(_keepCaps, 0, 3650, out caps) || !Int(_maxCapMb, 0, 1048576, out capMb)) { _status.Text = Loc.T("Check the numbers under 'Automatic clean-up'."); return; }
             string err;
             var rules = ParseRules(_rules.Text, out err);
             if (err.Length > 0) { _status.Text = err; return; }

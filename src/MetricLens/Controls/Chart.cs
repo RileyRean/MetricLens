@@ -310,12 +310,13 @@ namespace MetricLens.Viewer
             }
 
             int lines = (int)Math.Min(50, Math.Round((_ymax - _ymin) / _ystep));
+            string format = StepFormat(_ystep);
             for (int k = 0; k <= lines; k++)
             {
                 double g = _ymin + k * _ystep;
                 double y = Math.Round(Y(g)) + 0.5;
                 dc.DrawLine(GridPen, new Point(Left, y), new Point(Left + pw, y));
-                var t = Text(g.ToString(_ystep < 1 ? "0.##" : "0", CultureInfo.CurrentCulture), Ui.Muted);
+                var t = Text(g.ToString(format, CultureInfo.CurrentCulture), Ui.Muted);
                 dc.DrawText(t, new Point(Left - 6 - t.Width, y - t.Height / 2));
             }
 
@@ -713,6 +714,14 @@ namespace MetricLens.Viewer
                 }
             geo.Freeze();
             return geo;
+        }
+
+        // As many decimals as the axis step needs, so two lines never show the same number (a voltage moving by 0.002 V).
+        static string StepFormat(double step)
+        {
+            if (!(step < 1)) return "0";
+            int decimals = (int)Math.Min(6, Math.Max(2, Math.Ceiling(-Math.Log10(step) - 1e-9)));
+            return "0." + new string('#', decimals);
         }
 
         static double Nice(double raw)

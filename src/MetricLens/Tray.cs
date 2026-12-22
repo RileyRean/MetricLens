@@ -19,6 +19,8 @@ namespace MetricLens.Viewer
         bool _pauseStops = true;
         readonly MainWindow _win;
         bool _busy;
+        // The tooltip says that recording is paused.
+        bool _paused;
         // Alerts and hardware errors: state.json is read on a worker every few seconds, also while the window is hidden
         // (that is when a notification matters). Notices from before this viewer started are not shown again.
         readonly System.Windows.Threading.DispatcherTimer _notices = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
@@ -52,6 +54,8 @@ namespace MetricLens.Viewer
             try
             {
                 var st = await Task.Run(() => CollectorState.Load());
+                // Resumed elsewhere (Settings, Collector) or by Windows.
+                if (_paused && !_busy && st != null && st.IsAlive()) ShowPaused(false);
                 if (st == null || st.Alerts == null) return;
                 var fresh = CollectorNotice.Newer(st.Alerts, _seen);
                 if (fresh.Count == 0) return;
@@ -66,6 +70,12 @@ namespace MetricLens.Viewer
             }
             catch (Exception ex) { Log.Warn("Tray: notices not read: " + ex.Message); }
             finally { _reading = false; }
+        }
+
+        void ShowPaused(bool paused)
+        {
+            _paused = paused;
+            _icon.Text = paused ? Loc.T("MetricLens (recording paused)") : Loc.T("MetricLens");
         }
 
         void ShowPauseItem()
@@ -102,7 +112,7 @@ namespace MetricLens.Viewer
                 UI(() => _win.Workspace.Say(msg));
                 // Hidden in the tray, the status bar is not seen: a note from the icon instead.
                 if (!_win.IsVisible) _icon.ShowBalloonTip(8000, Loc.T("MetricLens"), msg.Length > 250 ? msg.Substring(0, 247) + "..." : msg, WinForms.ToolTipIcon.Info);
-                _icon.Text = paused ? Loc.T("MetricLens (recording paused)") : Loc.T("MetricLens");
+                ShowPaused(paused);
             }
             catch (Exception ex) { Log.Warn("Tray: " + ex.Message); }
             finally { _busy = false; }

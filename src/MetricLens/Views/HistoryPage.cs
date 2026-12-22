@@ -24,7 +24,7 @@ namespace MetricLens.Viewer
         readonly TextBlock _status = Ui.Status();
         List<LibraryItem> _items = new List<LibraryItem>();
         int _gen;
-        bool _filling, _stale = true;
+        bool _filling;
 
         public HistoryPage(MainWindow main)
             : base("History", Loc.T("Every run of a benchmark over time: did the repaste, the undervolt or the new driver change anything? Labels and notes show next to the points; click a point to open that run."))
@@ -38,15 +38,15 @@ namespace MetricLens.Viewer
             SetDock(_status, Dock.Bottom);
             Children.Add(_status);
             Children.Add(new ScrollViewer { Content = _content, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false });
-            IsVisibleChanged += (s, a) => { if (IsVisible && _stale) Load(); };
-            // New notes or scores: read again next time the page is shown (or now, when it is shown).
-            RunMetaCache.Changed += p => { _stale = true; if (IsVisible) ShowBenchmark(); };
+            // Listed again each time the page is shown: a benchmark may have run since (known summaries come from the cache).
+            IsVisibleChanged += (s, a) => { if (IsVisible) Load(); };
+            // New notes or scores while the page is shown.
+            RunMetaCache.Changed += p => { if (IsVisible) ShowBenchmark(); };
         }
 
         // The recordings list (each file's first 8 KB) on a worker, then the benchmark chosen before (or the one with most runs).
         async void Load()
         {
-            _stale = false;
             int gen = ++_gen;
             _status.Text = Loc.T("Reading the recordings…");
             var settings = CollectorSettings.Load();
@@ -111,7 +111,7 @@ namespace MetricLens.Viewer
             string unit = History.ScoreUnit(pts);
             if (scores)
             {
-                _content.Children.Add(ChartCard("Score", Loc.T("The benchmark's own result of each run (typed in Notes and score, or imported)."),
+                _content.Children.Add(ChartCard(Loc.T("Score"), Loc.T("The benchmark's own result of each run (typed in Notes and score, or imported)."),
                     new List<HistoryChart.Line> { new HistoryChart.Line { Name = Loc.T("Score"), Color = Ui.Slots[0], Value = p => p.Score } }, unit, Scores.Format, pts));
                 if (pts.Any(p => !double.IsNaN(p.PerWatt)))
                     _content.Children.Add(ChartCard(Loc.T("Score per watt"), Loc.T("The score over the average CPU + GPU power during the benchmark."),

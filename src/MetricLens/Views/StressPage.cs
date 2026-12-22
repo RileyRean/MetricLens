@@ -99,10 +99,20 @@ namespace MetricLens.Viewer
             ShowRun();
             IsVisibleChanged += async (a, b) => { if (IsVisible) await CheckTools(); };
             // Quitting MetricLens ends the test (the job object would end it anyway) and the capture.
-            if (Application.Current != null) Application.Current.Exit += (a, b) => { if (_proc != null) Stop(Loc.K("MetricLens closed")); };
+            if (Application.Current != null) Application.Current.Exit += OnExit;
         }
 
-        bool Running { get { return _proc != null; } }
+        void OnExit(object sender, ExitEventArgs e) { StopForQuit(); }
+
+        // Before the window is made again for a new look (never while a test runs): the application must not keep this page,
+        // and with it the old window and its runs, in memory.
+        internal void Retire() { if (Application.Current != null) Application.Current.Exit -= OnExit; }
+
+        // From the program's start until its end is handled (Stop), also in the moment between two Cinebench starts.
+        internal bool Running { get { return _busy; } }
+
+        // MetricLens quits: ends the test and its capture.
+        internal void StopForQuit() { Stop(Loc.K("MetricLens closed")); }
 
         void ShowTool()
         {
@@ -161,6 +171,7 @@ namespace MetricLens.Viewer
             if (!StressTest.ValidMinutes(minutes)) minutes = 10;
             _starting = true;
             _start.IsEnabled = false;
+            bool capture = false;
             try
             {
                 string cbPath = _ws.S.CinebenchPath ?? "";
@@ -180,6 +191,7 @@ namespace MetricLens.Viewer
                 _restarts = 0;
                 string name = StressTest.CaptureName(_tool, minutes);
                 CollectorCommand.Send(CollectorCommand.CaptureStart, name);
+                capture = true;
                 _started = DateTime.UtcNow;
                 _job = ProcessJob.Create();
                 why = Launch();
@@ -200,6 +212,8 @@ namespace MetricLens.Viewer
             }
             catch (Exception ex)
             {
+                // The capture was asked for already: without a test it would run until somebody stops it.
+                if (capture) { try { CollectorCommand.Send(CollectorCommand.CaptureStop, ""); } catch (Exception stop) { Log.Warn("Capture stop not sent: " + stop.Message); } }
                 Cleanup();
                 Say(Loc.F("The stress test could not be started: {0}", ex.Message));
             }
@@ -228,10 +242,10 @@ namespace MetricLens.Viewer
 
         void Tick()
         {
-            if (_proc == null) { _timer.Stop(); return; }
+            if (!_busy) { _timer.Stop(); return; }
             double left = _minutes * 60 - (DateTime.UtcNow - _started).TotalSeconds;
             bool exited;
-            try { exited = _proc.HasExited; } catch { exited = true; }
+            try { exited = _proc == null || _proc.HasExited; } catch { exited = true; }
             if (left <= 0) { Stop(Loc.K("finished")); return; }
             if (exited)
             {
@@ -239,7 +253,7 @@ namespace MetricLens.Viewer
                 // Cinebench is started again while time is left (at most a few times: a closed window means stop).
                 if (_tool == StressTest.Cinebench && _restarts < 3 && left > 30)
                 {
-                    try { _proc.Dispose(); } catch { }
+                    if (_proc != null) { try { _proc.Dispose(); } catch { } }
                     _proc = null;
                     _restarts++;
                     string why = Launch();
@@ -252,12 +266,13 @@ namespace MetricLens.Viewer
             ShowRun();
         }
 
-        // Ends the program's whole process tree and the capture.
+        // Ends the program's whole process tree and the capture. Also without a program (Cinebench did not start again):
+        // the capture and "busy" must end all the same.
         void Stop(string why)
         {
-            if (_proc == null) return;
+            if (!_busy) return;
             _timer.Stop();
-            try { if (!_proc.HasExited) _proc.Kill(true); } catch (Exception ex) { Log.Warn("Stress test not ended: " + ex.Message); }
+            try { if (_proc != null && !_proc.HasExited) _proc.Kill(true); } catch (Exception ex) { Log.Warn("Stress test not ended: " + ex.Message); }
             try { CollectorCommand.Send(CollectorCommand.CaptureStop, ""); } catch (Exception ex) { Log.Warn("Capture stop not sent: " + ex.Message); }
             double ran = (DateTime.UtcNow - _started).TotalSeconds;
             Log.Info("Stress test ended (" + why + ") after " + Ui.Dur(ran));

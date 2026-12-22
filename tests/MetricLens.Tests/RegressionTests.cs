@@ -135,6 +135,29 @@ namespace MetricLens.Tests
             Assert.Equal(1.5332, two[3].Time, 6);
         }
 
+        // A connection that sends a few bytes and then nothing.
+        sealed class SilentStream : MemoryStream
+        {
+            public SilentStream(byte[] first) : base(first) { }
+            public override async System.Threading.Tasks.ValueTask<int> ReadAsync(Memory<byte> buffer, System.Threading.CancellationToken stop = default)
+            {
+                int n = Read(buffer.Span);
+                if (n == 0) await System.Threading.Tasks.Task.Delay(-1, stop);
+                return n;
+            }
+        }
+
+        [Fact]
+        public async System.Threading.Tasks.Task ADownloadThatGoesSilentEndsWithAnError()
+        {
+            var got = new MemoryStream();
+            await StallGuard.CopyAsync(new MemoryStream(new byte[200000]), got, StallGuard.Limit);
+            Assert.Equal(200000, got.Length);
+            got = new MemoryStream();
+            await Assert.ThrowsAsync<IOException>(() => StallGuard.CopyAsync(new SilentStream(new byte[10]), got, TimeSpan.FromMilliseconds(50)));
+            Assert.Equal(10, got.Length);
+        }
+
         [Fact]
         public void SessionsOfThisProcessAreNotLeftovers()
         {

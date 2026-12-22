@@ -147,6 +147,7 @@ namespace MetricLens.Viewer
                 for (int i = 0; i < 100 && !combine.Ready; i++) await Task.Delay(100);
                 await Task.Delay(500);
                 Shot(combine, outDir, "8-combine-runs");
+                if (!combine.Ready) WriteError(outDir, "Combine runs: no average was made (see 8-combine-runs.png).");
                 combine.OpenForShot();
                 combine.Close();
                 await Task.Delay(1500);

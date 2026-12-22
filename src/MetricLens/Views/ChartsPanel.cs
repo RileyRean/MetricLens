@@ -310,12 +310,13 @@ namespace MetricLens.Viewer
 
         BitmapSource RenderNow(double w, double h)
         {
-            const double scale = 2;
             var head = new FormattedText(RunsCaption(), System.Globalization.CultureInfo.CurrentCulture, FlowDirection.LeftToRight, new Typeface("Segoe UI"), 12, Ui.Text, 1.0)
             {
                 MaxTextWidth = Math.Max(10, w - 28), MaxLineCount = 4, Trimming = TextTrimming.CharacterEllipsis
             };
             double top = Math.Ceiling(head.Height + 12);
+            // Twice the size for sharp text, less for many graphs: a picture may be 16384 px high at most on many machines.
+            double scale = Math.Min(2, 16000 / (h + top));
             var rtb = new RenderTargetBitmap((int)(w * scale), (int)((h + top) * scale), 96 * scale, 96 * scale, PixelFormats.Pbgra32);
             var dv = new DrawingVisual();
             using (var dc = dv.RenderOpen())
