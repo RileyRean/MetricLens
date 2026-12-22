@@ -8,7 +8,7 @@ using MetricLens.Data;
 
 namespace MetricLens.Viewer
 {
-    // Settings, Custom sensors: sums, differences, ratios and products of other sensors ("CPU + GPU power", "clock per
+    // Compare, Custom sensors: sums, differences, ratios and products of other sensors ("CPU + GPU power", "clock per
     // watt"). Kept in ViewerSettings.CustomSensors and saved at once (a viewer choice, like Startup); computed for every
     // run when it is opened, as series "/derived/custom/<slug>", so they show in the graphs, the values table and
     // comparisons like any sensor. The open runs compute them again when the list changes.
@@ -36,7 +36,7 @@ namespace MetricLens.Viewer
             var picker = new ComboBox { Width = 420, Margin = new Thickness(0, 2, 8, 2), MaxDropDownHeight = 420 };
             var insert = Ui.Button(Loc.T("Insert"));
             var state = Ui.Status();
-            var add = Ui.Button(Loc.T("Add"), Loc.T("Add this custom sensor, or replace the one with the same name."));
+            var add = Ui.Primary(Ui.Button(Loc.T("Add"), Loc.T("Add this custom sensor, or replace the one with the same name.")));
             var clear = Ui.Button(Loc.T("Clear"));
 
             // Every sensor the collector knows (the catalog) and every sensor of the open runs, once, sorted like a list.
@@ -110,7 +110,7 @@ namespace MetricLens.Viewer
             show = () =>
             {
                 list.Children.Clear();
-                if (defs.Count == 0) list.Children.Add(Ui.Note(Loc.T("No custom sensors yet. Example: CPU + GPU power, unit W, {CPU package power} + {GPU power} picked from the list below.")));
+                if (defs.Count == 0) list.Children.Add(Ui.Note(Loc.T("No custom sensors yet. Example: CPU + GPU power, unit W, {CPU package power} + {GPU power} picked from the list of sensors.")));
                 foreach (var d in defs.ToList())
                 {
                     var def = d;
@@ -126,8 +126,8 @@ namespace MetricLens.Viewer
                     var bad = CustomSensors.Check(def, defs);
                     var text = new StackPanel();
                     text.Children.Add(new TextBlock { Text = def.Name + (def.Unit.Length > 0 ? "  [" + def.Unit + "]" : ""), FontWeight = FontWeights.SemiBold });
-                    text.Children.Add(new TextBlock { Text = def.Expression, FontFamily = new FontFamily("Consolas"), Foreground = Ui.Muted, TextWrapping = TextWrapping.Wrap, FontSize = 11.5 });
-                    text.Children.Add(new TextBlock { Text = bad ?? def.Id, Foreground = bad != null ? Ui.Warn : Ui.Muted, FontSize = 11 });
+                    text.Children.Add(new TextBlock { Text = def.Expression, FontFamily = new FontFamily("Consolas"), Foreground = Ui.Muted, TextWrapping = TextWrapping.Wrap, FontSize = 13 });
+                    text.Children.Add(new TextBlock { Text = bad ?? def.Id, Foreground = bad != null ? Ui.Warn : Ui.Muted, FontSize = 13 });
                     var buttons = Ui.Buttons(edit, remove);
                     buttons.Margin = new Thickness(8, 0, 0, 0);
                     buttons.VerticalAlignment = VerticalAlignment.Center;
@@ -135,7 +135,7 @@ namespace MetricLens.Viewer
                     DockPanel.SetDock(buttons, Dock.Right);
                     row.Children.Add(buttons);
                     row.Children.Add(text);
-                    list.Children.Add(new Border { Child = row, BorderBrush = Ui.Br("#34353C"), BorderThickness = new Thickness(0, 0, 0, 1), Padding = new Thickness(0, 2, 0, 4) });
+                    list.Children.Add(new Border { Child = row, BorderBrush = Ui.Br("#434953"), BorderThickness = new Thickness(0, 0, 0, 1), Padding = new Thickness(0, 2, 0, 4) });
                 }
             };
             add.Click += (s, a) =>
@@ -151,7 +151,7 @@ namespace MetricLens.Viewer
                     defs.Add(d);
                 }
                 changed();
-                // Shown at once in the open runs (ticked on the Sensors page).
+                // Shown at once in the open runs (ticked in Shown sensors).
                 ws.RefreshCustom(new[] { d.Id });
                 state.Text = i >= 0 ? Loc.F("Updated {0} ({1}). Open runs show it now; it is computed for every run you open.", d.Name, d.Id) : Loc.F("Added {0} ({1}). Open runs show it now; it is computed for every run you open.", d.Name, d.Id);
                 state.Foreground = Ui.Good;
@@ -159,18 +159,20 @@ namespace MetricLens.Viewer
             clear.Click += (s, a) => { name.Text = ""; unit.Text = ""; expr.Text = ""; state.Text = ""; };
             show();
 
-            return Ui.Card(Ui.Stack(
-                Ui.Title(Loc.T("Custom sensors")),
-                Ui.Note(Loc.T("Sums, differences, ratios and products of sensors, such as CPU + GPU power or clock per watt. They are computed when a run is opened (no reading where an input has none or on a division by zero) and show in the graphs, the values table and comparisons like any sensor, with the same id in every run. Saved at once; recordings are not changed.")),
+            return Ui.Stack(Ui.Card(Ui.Stack(
+                Ui.Title(Loc.T("Your sensors")),
+                Ui.Note(Loc.T("Computed from other sensors, such as CPU + GPU power or clock per watt. They show in the graphs and tables like any sensor.")),
                 list,
-                Ui.Section(Loc.T("New custom sensor")),
+                Ui.More(Loc.T("They are computed when a run is opened (no reading where an input has none or on a division by zero), with the same id in every run. Recordings are not changed.")))),
+                Ui.Card(Ui.Stack(
+                Ui.Title(Loc.T("New custom sensor")),
                 Ui.Row(Loc.T("Name"), name, new TextBlock { Text = Loc.T("Unit"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) }, unit,
                     new TextBlock { Text = Loc.T("(W, MHz/W, °C …)"), Foreground = Ui.Muted, VerticalAlignment = VerticalAlignment.Center }),
                 Ui.Row(Loc.T("Sensor"), search, picker, insert),
                 Ui.Row(Loc.T("Operators"), ops),
                 expr,
                 state,
-                Ui.Buttons(add, clear)));
+                Ui.Buttons(add, clear))));
         }
     }
 }

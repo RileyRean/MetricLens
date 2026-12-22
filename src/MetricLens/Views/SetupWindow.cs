@@ -71,7 +71,7 @@ namespace MetricLens.Viewer
             page.Children.Add(Ui.Card(Ui.Stack(Ui.Title(Loc.T("1. What MetricLens needs")), _pawn, _pawnState, _service, _serviceState)));
             page.Children.Add(Ui.Card(Ui.Stack(
                 Ui.Title(Loc.T("2. Where to keep the recordings")),
-                Ui.Note(Loc.T("The standard folder, or a MetricLens folder at the top of another drive, which MetricLens creates locked so only administrators can change it. Each day of recording takes tens of megabytes (Measuring shows an estimate for your sensors).")),
+                Ui.Note(Loc.T("The standard folder, or a MetricLens folder at the top of another drive, which MetricLens creates locked so only administrators can change it. Each day of recording takes tens of megabytes (Recorded sensors shows an estimate for your sensors).")),
                 Ui.Row(null, _drive),
                 _folderState,
                 _moveOld)));

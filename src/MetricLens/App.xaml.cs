@@ -6,6 +6,7 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows;
 using System.Windows.Threading;
+using MetricLens.Collector;
 
 namespace MetricLens.Viewer
 {
@@ -76,7 +77,7 @@ namespace MetricLens.Viewer
             Log.Init(Paths.ViewerLog);
             if (_dataNote != null) Log.Warn(_dataNote);
             if (shots < 0) WarnRuntimeVariables();
-            // Colours and language before the first window is made (Settings, Appearance). The picture mode never
+            // Colours and language before the first window is made (Settings, App). The picture mode never
             // reads or writes the user's own settings.
             if (shots >= 0 && shots + 1 < e.Args.Length) ViewerSettings.ReadOnly = true;
             try { ApplyLook(ViewerSettings.Load()); }
@@ -260,7 +261,7 @@ namespace MetricLens.Viewer
             return lang || theme;
         }
 
-        // After a change in Settings, Appearance (or of Windows' app mode with "Follow Windows"): the new colours and
+        // After a change in Settings, App (or of Windows' app mode with "Follow Windows"): the new colours and
         // texts at once. Everything is made in code with its colours and texts, so the main window is made again: the
         // open runs are opened again (the last comparison, with their alignment), the live run follows again, and the page
         // shown stays. Waits while recordings are being moved (closing would cut that short) or a stress test runs, and is
@@ -299,6 +300,8 @@ namespace MetricLens.Viewer
             bool visible = old.IsVisible;
             var state = old.WindowState == WindowState.Minimized ? WindowState.Normal : old.WindowState;
             double left = old.Left, top = old.Top;
+            // Collector settings changed but not saved yet go along.
+            var draft = old.UnsavedSettings();
             var mode = Current.ShutdownMode;
             Current.ShutdownMode = ShutdownMode.OnExplicitShutdown;
             Rebuilding = true;
@@ -310,7 +313,7 @@ namespace MetricLens.Viewer
                 old.Workspace.Close();
                 // Pages of the old window listen to these; they must not keep it (and its runs) in memory.
                 RunMetaCache.DropListeners();
-                var w = _main = NewMain();
+                var w = _main = NewMain(draft);
                 w.WindowStartupLocation = WindowStartupLocation.Manual;
                 if (state == WindowState.Normal && !double.IsNaN(left)) { w.Left = left; w.Top = top; }
                 w.WindowState = state;
@@ -339,9 +342,9 @@ namespace MetricLens.Viewer
 
         // A main window whose workspace stops its live timer when the window really closes (not when it hides to the
         // tray), so a closed window is not kept in memory by the timer.
-        static MainWindow NewMain()
+        static MainWindow NewMain(CollectorSettings draft = null)
         {
-            var w = new MainWindow();
+            var w = new MainWindow(draft);
             w.Closed += (s, a) => w.Workspace.Close();
             return w;
         }

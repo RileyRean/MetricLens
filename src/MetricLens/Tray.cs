@@ -7,8 +7,8 @@ using WinForms = System.Windows.Forms;
 
 namespace MetricLens.Viewer
 {
-    // The icon in the notification area, as in RogControl: a click or Open shows the window; the menu also pauses or
-    // resumes recording (stops or starts the collector service, which closes its files properly) and quits MetricLens.
+    // The icon in the notification area, as in RogControl: a click shows the small panel (TrayPanel); the menu opens the window,
+    // pauses or resumes recording (RecordingControl) and quits MetricLens.
     // Shown while the viewer runs, so a window hidden to the tray can always be brought back.
     public sealed class Tray : IDisposable
     {
@@ -18,9 +18,6 @@ namespace MetricLens.Viewer
         // What the pause item does now (its text is translated).
         bool _pauseStops = true;
         readonly MainWindow _win;
-        bool _busy;
-        // The tooltip says that recording is paused.
-        bool _paused;
         // Alerts and hardware errors: state.json is read on a worker every few seconds, also while the window is hidden
         // (that is when a notification matters). Notices from before this viewer started are not shown again.
         readonly System.Windows.Threading.DispatcherTimer _notices = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
@@ -41,7 +38,7 @@ namespace MetricLens.Viewer
             // The collector's state when the menu opens (state.json, no service query: opening must stay instant).
             menu.Opening += (s, e) => ShowPauseItem();
             _icon = new WinForms.NotifyIcon { Icon = AppIcon(), Text = Loc.T("MetricLens"), Visible = true, ContextMenuStrip = menu };
-            _icon.MouseClick += (s, e) => { if (e.Button == WinForms.MouseButtons.Left) UI(() => _win.ShowFromTray()); };
+            _icon.MouseClick += (s, e) => { if (e.Button == WinForms.MouseButtons.Left) UI(() => TrayPanel.Toggle(_win)); };
             _icon.BalloonTipClicked += (s, e) => UI(() => _win.ShowFromTray());
             _notices.Tick += (s, e) => CheckNotices();
             _notices.Start();
@@ -54,8 +51,9 @@ namespace MetricLens.Viewer
             try
             {
                 var st = await Task.Run(() => CollectorState.Load());
-                // Resumed elsewhere (Settings, Collector) or by Windows.
-                if (_paused && !_busy && st != null && st.IsAlive()) ShowPaused(false);
+                // Paused or resumed anywhere (IsOn notices when the collector runs again).
+                RecordingControl.IsOn(st);
+                _icon.Text = RecordingControl.Paused ? Loc.T("MetricLens (recording paused)") : Loc.T("MetricLens");
                 if (st == null || st.Alerts == null) return;
                 var fresh = CollectorNotice.Newer(st.Alerts, _seen);
                 if (fresh.Count == 0) return;
@@ -72,18 +70,12 @@ namespace MetricLens.Viewer
             finally { _reading = false; }
         }
 
-        void ShowPaused(bool paused)
-        {
-            _paused = paused;
-            _icon.Text = paused ? Loc.T("MetricLens (recording paused)") : Loc.T("MetricLens");
-        }
-
         void ShowPauseItem()
         {
-            if (_busy) { _pause.Enabled = false; return; }
+            if (RecordingControl.Busy) { _pause.Enabled = false; return; }
             CollectorState st = null;
             try { st = CollectorState.Load(); } catch { }
-            bool running = st != null && st.IsAlive();
+            bool running = RecordingControl.IsOn(st);
             _pauseStops = running;
             _pause.Text = running ? Loc.T("Pause recording") : Loc.T("Resume recording");
             _pause.ToolTipText = running
@@ -92,30 +84,12 @@ namespace MetricLens.Viewer
             _pause.Enabled = true;
         }
 
-        // sc.exe takes a few seconds to stop a service, so it runs on a worker; the result shows in the status bar.
         async void TogglePause()
         {
-            if (_busy) return;
-            _busy = true;
-            try
-            {
-                bool running = _pauseStops;
-                bool stopped = false;
-                string msg = await Task.Run(() =>
-                {
-                    if (!running) return ServiceControl.State() == "not installed" ? Loc.T("The collector service is not installed: run the setup (Collector in the menu).") : ServiceControl.Start();
-                    return ServiceControl.Stop(out stopped);
-                });
-                bool paused = running && stopped;
-                if (paused) msg = Loc.F("Recording paused: {0} Resume it from the tray icon or the Collector settings.", msg);
-                Log.Info("Tray: " + msg);
-                UI(() => _win.Workspace.Say(msg));
-                // Hidden in the tray, the status bar is not seen: a note from the icon instead.
-                if (!_win.IsVisible) _icon.ShowBalloonTip(8000, Loc.T("MetricLens"), msg.Length > 250 ? msg.Substring(0, 247) + "..." : msg, WinForms.ToolTipIcon.Info);
-                ShowPaused(paused);
-            }
-            catch (Exception ex) { Log.Warn("Tray: " + ex.Message); }
-            finally { _busy = false; }
+            bool hidden = !_win.IsVisible;
+            string msg = await RecordingControl.Set(_win, !_pauseStops);
+            // Hidden in the tray, the status line is not seen: a note from the icon instead.
+            if (msg != null && hidden) _icon.ShowBalloonTip(8000, Loc.T("MetricLens"), msg.Length > 250 ? msg.Substring(0, 247) + "..." : msg, WinForms.ToolTipIcon.Info);
         }
 
         // The logo in the small tray size, from the icon built into the app; Windows' default icon if that fails.
@@ -139,6 +113,7 @@ namespace MetricLens.Viewer
         public void Dispose()
         {
             _notices.Stop();
+            TrayPanel.CloseOpen();
             _icon.Visible = false;
             _icon.Dispose();
             _menu.Dispose();

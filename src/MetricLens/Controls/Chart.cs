@@ -37,7 +37,7 @@ namespace MetricLens.Viewer
         static Pen AlertPen;
         static Pen RingPen;
         static Brush SelBrush;
-        static readonly Typeface Face = new Typeface("Segoe UI");
+        static readonly Typeface Face = new Typeface(Ui.Font, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
         const double Left = 56, Right = 12, Top = 8, Bottom = 20;
         static readonly double[] TimeSteps = { 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400 };
 
@@ -160,16 +160,16 @@ namespace MetricLens.Viewer
         {
             Theme.Use(() =>
             {
-                Grid = Ui.Br("#34353C");
+                Grid = Ui.Br("#434953");
                 GridPen = Frozen(new Pen(Grid, 1));
-                CursorPen = Frozen(new Pen(Ui.Br("#9C9C9C"), 1));
-                PinPen = Frozen(new Pen(Ui.Br("#E6E6E6"), 1.5));
-                MarkerPen = Frozen(new Pen(Ui.Br("#7A7A7A"), 1) { DashStyle = new DashStyle(new double[] { 3, 3 }, 0) });
+                CursorPen = Frozen(new Pen(Ui.Br("#98A2B0"), 1));
+                PinPen = Frozen(new Pen(Ui.Br("#F0F1F3"), 1.5));
+                MarkerPen = Frozen(new Pen(Ui.Br("#8A93A1"), 1) { DashStyle = new DashStyle(new double[] { 3, 3 }, 0) });
                 WheaPen = Frozen(new Pen(Ui.Bad, 1.5));
                 AlertPen = Frozen(new Pen(Ui.Warn, 1.5) { DashStyle = new DashStyle(new double[] { 6, 3 }, 0) });
                 RingPen = Frozen(new Pen(Ui.Surface, 2));
-                SelBrush = Ui.Br("#303A5FCD");
-                TipBack = Ui.Br("#F02B2B2F");
+                SelBrush = Ui.Br("#30F0F1F3");
+                TipBack = Ui.Br("#F01B1E22");
                 // A lane's compact box lets the lines show through a little (the same colour, see-through).
                 var lane = TipBack.Clone();
                 lane.Opacity = 0.92;
@@ -179,14 +179,14 @@ namespace MetricLens.Viewer
                 plate.Opacity = 0.8;
                 plate.Freeze();
                 LabelBack = plate;
-                TipEdge = Frozen(new Pen(Ui.Br("#4A4B55"), 1));
+                TipEdge = Frozen(new Pen(Ui.Br("#6B7380"), 1));
                 ThermalBand = Ui.Br("#26FF6E6E");
                 OtherBand = Ui.Br("#22FFB74D");
             });
         }
 
 
-        FormattedText Text(string s, Brush b, double size = 11)
+        FormattedText Text(string s, Brush b, double size = 12.5)
         {
             return new FormattedText(s, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, Face, size, b, VisualTreeHelper.GetDpi(this).PixelsPerDip);
         }
@@ -403,11 +403,11 @@ namespace MetricLens.Viewer
             // Columns: name | A..D | B−A..D−A
             int cols = 1 + n + Math.Max(0, n - 1);
             var header = new FormattedText[cols];
-            header[0] = Text(Ui.Dur(t, true) + (_ws.Pinned ? Loc.T("  pinned") : ""), Ui.Muted, 11);
+            header[0] = Text(Ui.Dur(t, true) + (_ws.Pinned ? Loc.T("  pinned") : ""), Ui.Muted, 12.5);
             if (n > 1)
             {
-                for (int i = 0; i < n; i++) header[1 + i] = Text(runs[i].ShortHeading, Ui.Muted, 11);
-                for (int i = 1; i < n; i++) header[n + i] = Text(runs[i].Letter + "−" + runs[0].Letter, Ui.Muted, 11);
+                for (int i = 0; i < n; i++) header[1 + i] = Text(runs[i].ShortHeading, Ui.Muted, 12.5);
+                for (int i = 1; i < n; i++) header[n + i] = Text(runs[i].Letter + "−" + runs[0].Letter, Ui.Muted, 12.5);
             }
             int fit = Math.Max(1, (int)((h - 4 - pad * 2) / lineH) - 1);
             var shown = list.Take(list.Count > fit ? fit - 1 : fit).ToList();
@@ -418,7 +418,7 @@ namespace MetricLens.Viewer
                 var cells = new FormattedText[cols];
                 if (!compact)
                 {
-                    var name = Text(_g.Label(s), Ui.Text, 11);
+                    var name = Text(_g.Label(s), Ui.Text, 12.5);
                     name.MaxTextWidth = 150;
                     name.MaxLineCount = 1;
                     name.Trimming = TextTrimming.CharacterEllipsis;
@@ -430,8 +430,8 @@ namespace MetricLens.Viewer
                     int idx;
                     double v = Workspace.ValueAt(runs[i], s, t, out idx);
                     if (i == 0) a = v;
-                    cells[1 + i] = Text(Fmt.Value(v, _g.Type), Ui.Text, 11);
-                    if (i > 0) cells[n + i] = Text(Fmt.Delta(v - a, _g.Type), Ui.Muted, 11);
+                    cells[1 + i] = Text(Fmt.Value(v, _g.Type), Ui.Text, 12.5);
+                    if (i > 0) cells[n + i] = Text(Fmt.Delta(v - a, _g.Type), Ui.Muted, 12.5);
                 }
                 rows.Add(cells);
             }
@@ -442,7 +442,7 @@ namespace MetricLens.Viewer
                 foreach (var r in rows) if (r[c] != null) widths[c] = Math.Max(widths[c], c == 0 ? r[c].Width + sw + 5 : r[c].Width);
             }
             if (compact) widths[0] = sw;
-            var moreText = more > 0 ? Text(Loc.F("+{0} more in the table", more), Ui.Muted, 11) : null;
+            var moreText = more > 0 ? Text(Loc.F("+{0} more in the table", more), Ui.Muted, 12.5) : null;
             // The full text of markers at the cursor (WHEA errors, alerts, notes), in their colour, under the time.
             var marks = _hovered ? MarkerTexts(t, _only == null && n > 1) : new List<FormattedText>();
             double w = widths.Sum() + gap * (cols - 1);
@@ -513,7 +513,7 @@ namespace MetricLens.Viewer
                 {
                     if (Math.Abs(r.ToView(m.T) - t) > near || list.Count >= 3) continue;
                     string text = m.Text.Length > 300 ? m.Text.Substring(0, 299) + "…" : m.Text;
-                    var ft = Text((letters ? r.Letter + ": " : "") + text, MarkerBrush(m.Kind), 11);
+                    var ft = Text((letters ? r.Letter + ": " : "") + text, MarkerBrush(m.Kind), 12.5);
                     ft.MaxTextWidth = 340;
                     ft.MaxLineCount = 3;
                     ft.Trimming = TextTrimming.CharacterEllipsis;
@@ -677,7 +677,7 @@ namespace MetricLens.Viewer
                     if (t < _ws.XMin || t > _ws.XMax) continue;
                     double x = Math.Round(X(t)) + 0.5;
                     dc.DrawLine(MarkerPenOf(m.Kind), new Point(x, Top), new Point(x, Top + ph));
-                    var ft = Text((letters ? r.Letter + ": " : "") + (m.Kind == MarkerKind.Whea ? Loc.T("Hardware error") : Short(m.Text)), MarkerBrush(m.Kind), 10);
+                    var ft = Text((letters ? r.Letter + ": " : "") + (m.Kind == MarkerKind.Whea ? Loc.T("Hardware error") : Short(m.Text)), MarkerBrush(m.Kind), 12);
                     double lx = x + 3 + ft.Width <= Left + pw ? x + 3 : Math.Max(Left + 2, x - 3 - ft.Width);
                     for (int row = 0; row < rows.Length; row++)
                     {

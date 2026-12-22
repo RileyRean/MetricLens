@@ -12,7 +12,7 @@ using MetricLens.Rtss;
 
 namespace MetricLens.Viewer
 {
-    // Shows a few live values in games through RivaTuner Statistics Server's overlay (Settings, Overlay). The viewer
+    // Shows a few live values in games through RivaTuner Statistics Server's overlay (Settings, In-game overlay). The viewer
     // does it, not the collector: the service runs in session 0 and cannot reach RTSS, which runs in the user's session.
     // About once a second, on a worker: read the collector's state and the end of its session file (and of the capture,
     // for the frame rate), format the chosen values and write them into MetricLens's OSD slot of RTSS's shared memory

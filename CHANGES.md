@@ -4,11 +4,25 @@ What changed in each version, newest first. The text of a version can be copied 
 
 ## Unreleased
 
-A review of every page's look. Checked with the pictures the build takes of each page, not on a real PC yet.
+The window is rebuilt after RogControl's new look: fewer places, plainer words, and every setting where it belongs. Checked with the pictures the build takes of each page, not on a real PC yet.
 
-- **The menu's groups stand out**: Analyze, Collector and App are now bold headings with a red mark and a line, as in RogControl, and their pages are indented under them in a softer text.
+### New look
+- **Six places instead of nineteen menu items**: Home, Results, Compare, Stress test, Collector and Settings, with tabs inside. Everything the recording service does is under Collector, everything about the graphs under Compare, and only the window's own choices under Settings.
+- **What moved**: Recordings and History are in Results. Sensors is Compare, Shown sensors; Custom sensors and Analysis (now **Limits**) are in Compare too. Measuring is part of Collector, Recorded sensors. Benchmarks is Collector, Captures. Hardware errors moved to Collector, Alerts. Appearance and Startup are together in Settings, App. The log, the data folder and Copy diagnostics are in Settings, When something is wrong.
+- **RogControl's colours, font and controls**: calm greys on which only states have colour, larger text (Barlow, shipped with MetricLens), switches for on and off, and icons in the menu. The light theme has matching colours.
+- **Home** says in large letters and one colour what the collector does (green, orange or grey), with the buttons that make sense then: capture, marker, start recording, setup.
+- **Find a setting** (Ctrl+F, on top of every page) finds every page and setting, opens it and marks it.
+- **Changes bar**: collector settings you changed are listed at the bottom, old value and new, with Save and Discard. It says what is wrong when a value cannot be used. Before, one Save button was always on and nothing showed what it would save. Changes not saved yet now also survive a change of theme or language, and Run setup asks before it drops them.
+- **Tray panel**: a click on the tray icon opens a small panel with the state, the live CPU and GPU values, capture, marker, pause and Open MetricLens. The menu on a right-click stays.
+- **Record switch** at the end of the menu pauses and resumes recording from the window.
+- **Shorter texts**: each card has one short line; the details are under "How it works". The lists of programs and folders are folded until you need them. The service card shows only the buttons that can be used.
+- **Compare's toolbar is shorter**: Report, Copy and Save image are one **Export** menu. Buttons that cannot be used now are hidden instead of grey (Start or Stop of the stress test, Install update).
+- Shortcuts: Ctrl+1 to Ctrl+6 open the six places.
+
+### From the review before
+
 - **Light theme**: the text on blue buttons and chosen options is white again; it was dark on blue and hard to read.
-- **Recordings**: on a narrow window the Open button was cut off the result cards. It is now under Compare with previous. The search box no longer cuts its hint and keeps its width.
+- **Recordings**: on a narrow window the Open button was cut off the result cards. It is now under the button that compares with the previous run (**vs previous**). The search box no longer cuts its hint and keeps its width.
 - **Graphs**: marker texts are drawn over the lines on a small plate, so a busy line no longer hides them, and a hardware error is labelled "Hardware error" (point at it for the details). The values boxes let less of the lines through.
 - **Compare**: on a narrow window the toolbar wraps group by group, so Play stays next to its speeds. The Frame times card no longer touches the results above it.
 - **Reopen last comparison** opens all its runs again after you closed them one by one; before, only the last one was left.

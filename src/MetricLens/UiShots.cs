@@ -81,6 +81,7 @@ namespace MetricLens.Viewer
                     await Task.Delay(500);
                     Shot(w, outDir, "0-home-end");
                     homeScroll.ScrollToHome();
+                    await WideShot(w, outDir, "0-home-wide");
                 }
                 w.ShowPage("Recordings");
                 await Task.Delay(1500);
@@ -119,7 +120,7 @@ namespace MetricLens.Viewer
                 if (histPage != null) { histPage.Choose("Cinebench R23"); await Task.Delay(1500); }
                 Shot(w, outDir, "1g-history");
 
-                // A custom sensor (Settings, Custom sensors), computed for the runs opened below.
+                // A custom sensor (Compare, Custom sensors), computed for the runs opened below.
                 w.Workspace.S.CustomSensors.Add(new CustomSensorDef { Name = "CPU + GPU power", Unit = "W", Expression = "{/intelcpu/0/power/0} + {/gpu-nvidia/0/power/0}" });
                 foreach (var f in files.Take(2)) w.Workspace.OpenFile(f);
                 for (int i = 0; i < 100 && w.Workspace.Runs.Count < 2; i++) await Task.Delay(100);
@@ -129,6 +130,7 @@ namespace MetricLens.Viewer
                 w.Workspace.Pin(300);
                 await Task.Delay(800);
                 Shot(w, outDir, "2-compare-side-by-side");
+                await WideShot(w, outDir, "2-compare-wide");
 
                 // Replay at 20x for a moment (the cursor moves on its own).
                 var extras = w.Extras;
@@ -178,6 +180,17 @@ namespace MetricLens.Viewer
                 }
                 await Task.Delay(1200);
                 Shot(w, outDir, "2c-compare-cursor-every-graph");
+                // The smallest window: nothing may be cut off.
+                w.Width = w.MinWidth;
+                w.Height = w.MinHeight;
+                await Task.Delay(700);
+                Shot(w, outDir, "11-small-compare");
+                foreach (var small in new[] { "Home", "Recordings", "Limits", "Recorded sensors", "Alerts", "Storage" })
+                    await Page(w, outDir, small, "11-small-" + small.ToLowerInvariant().Replace(' ', '-'), 500);
+                w.Width = 1440;
+                w.Height = 900;
+                w.ShowPage("Compare");
+                await Task.Delay(700);
                 // The Table button opens the drawer under the graphs; its Visible range table across the window's width.
                 w.ShowTable(true);
                 await Task.Delay(800);
@@ -228,69 +241,74 @@ namespace MetricLens.Viewer
                 for (int i = 0; i < 100 && w.Workspace.Runs.Count < 2; i++) await Task.Delay(100);
                 await Task.Delay(800);
 
-                w.ShowPage("Sensors");
-                await Task.Delay(1200);
-                Shot(w, outDir, "4-sensors");
+                w.ShowPage("Shown sensors");
+                await Task.Delay(1000);
+                Shot(w, outDir, "4-compare-shown-sensors");
+                await Page(w, outDir, "Custom sensors", "4b-compare-custom-sensors");
+                await Page(w, outDir, "Limits", "4c-compare-limits");
 
-                w.ShowPage("Collector");
-                await Task.Delay(2000);
-                Shot(w, outDir, "5-settings");
-                w.ShowPage("Benchmarks");
-                await Task.Delay(1200);
-                ScrollToHeading(w, "Game captures");
-                await Task.Delay(400);
-                Shot(w, outDir, "5c-settings-benchmarks-games");
-                w.ShowPage("Alerts");
-                await Task.Delay(1200);
-                Shot(w, outDir, "5d-settings-alerts");
-                w.ShowPage("Startup");
-                await Task.Delay(1200);
-                Shot(w, outDir, "5b-settings-startup");
-                w.ShowPage("Analysis");
-                await Task.Delay(1200);
-                Shot(w, outDir, "5c-settings-analysis");
-                w.ShowPage("Benchmarks");
-                await Task.Delay(1200);
+                await Page(w, outDir, "Collector", "5-collector-status", 1500);
+                await Page(w, outDir, "Recorded sensors", "5b-collector-sensors");
+                await Page(w, outDir, "Captures", "5c-collector-captures");
                 ScrollToHeading(w, "Frame times");
-                await Task.Delay(400);
-                Shot(w, outDir, "5c-settings-benchmarks-frames");
-                w.ShowPage("Overlay");
-                await Task.Delay(1200);
-                Shot(w, outDir, "5d-settings-overlay");
+                await Task.Delay(300);
+                Shot(w, outDir, "5c-collector-captures-end");
+                await Page(w, outDir, "Alerts", "5d-collector-alerts");
+                await Page(w, outDir, "Storage", "5e-collector-storage");
+                await Page(w, outDir, "App", "5f-settings-app");
+                await Page(w, outDir, "Overlay", "5g-settings-overlay");
+                await Page(w, outDir, "Updates", "5h-settings-updates");
+                await Page(w, outDir, "Problems", "5i-settings-problems");
+
+                // The bar of changes not saved yet: another interval and no game captures, given up again after the picture.
+                w.ShowPage("Recorded sensors");
+                var detailed = Layout(w, "Detailed · every 0.5 s");
+                if (detailed != null) detailed.IsChecked = true;
+                await Task.Delay(1000);
+                Shot(w, outDir, "5j-changes-bar");
+                if (w.UnsavedSettings() == null) WriteError(outDir, "The changes bar saw no change.");
+                w.DiscardSettings();
+                await Task.Delay(300);
+                if (w.UnsavedSettings() != null) WriteError(outDir, "Discard left changes: " + string.Join("; ", w.SettingsPages.Changes()));
+
+                // The search's results (a pop-up is a window of its own, so its content is put into one that can be drawn).
+                var found = w.SearchForShot("temperature");
+                if (found != null)
+                {
+                    var host = new Window { Owner = w, Content = found, SizeToContent = SizeToContent.WidthAndHeight, WindowStyle = WindowStyle.None, ShowActivated = false, Background = Ui.Page, Width = 460 };
+                    Ui.SetFont(host);
+                    host.Show();
+                    await Task.Delay(400);
+                    Shot(host, outDir, "5k-search");
+                    host.Close();
+                }
+                w.ResetSearchForShot();
+
+                var tray = TrayPanel.ForShot(w);
+                tray.Show();
+                await Task.Delay(1500);
+                Shot(tray, outDir, "5l-tray-panel");
+                tray.Close();
 
                 w.ShowPage("Stress test");
-                await Task.Delay(1200);
+                await Task.Delay(1000);
                 var stress = Find<StressPage>(w);
                 if (stress != null) stress.ShowForShot();
                 await Task.Delay(300);
                 Shot(w, outDir, "8-stress-test");
-                var settingsPage = Find<SettingsPage>(w);
-                if (settingsPage != null)
-                {
-                    // The search is on the settings page: show it first (the stress test page is in front now).
-                    w.ShowPage("Collector");
-                    await Task.Delay(800);
-                    settingsPage.SearchForShot("pawnio");
-                    await Task.Delay(500);
-                    Shot(w, outDir, "5c-settings-search");
-                }
 
                 var keys = Shortcuts.ForShot(w);
                 keys.Show();
                 await Task.Delay(800);
                 Shot(keys, outDir, "5d-shortcuts");
                 keys.Close();
-                w.ShowPage("Custom sensors");
-                await Task.Delay(1200);
-                Shot(w, outDir, "5c-settings-custom-sensors");
-
                 var setup = new SetupWindow(w) { ShowActivated = false };
                 setup.Show();
                 await Task.Delay(1500);
                 Shot(setup, outDir, "6-setup");
                 setup.Close();
 
-                // The light theme (Settings, Appearance): the window is made again in the light colours with the same runs,
+                // The light theme (Settings, App): the window is made again in the light colours with the same runs,
                 // then made again in the dark ones for the rest.
                 w.Workspace.S.Theme = Theme.Light;
                 w.Workspace.S.Save();
@@ -304,9 +322,8 @@ namespace MetricLens.Viewer
                 w.ShowPage("Recordings");
                 await Task.Delay(1500);
                 Shot(w, outDir, "10c-light-recordings");
-                w.ShowPage("Appearance");
-                await Task.Delay(1200);
-                Shot(w, outDir, "10d-light-settings-appearance");
+                await Page(w, outDir, "App", "10d-light-settings-app");
+                await Page(w, outDir, "Captures", "10e-light-collector-captures");
                 w.Workspace.S.Theme = Theme.Dark;
                 w.Workspace.S.Save();
                 App.Restyle("Home");
@@ -326,6 +343,13 @@ namespace MetricLens.Viewer
                 try { File.WriteAllText(Path.Combine(outDir, "error.txt"), ex.ToString()); } catch { }
             }
             finally { Application.Current.Shutdown(); }
+        }
+
+        static async Task Page(MainWindow w, string dir, string page, string name, int wait = 700)
+        {
+            w.ShowPage(page);
+            await Task.Delay(wait);
+            Shot(w, dir, name);
         }
 
         // The toolbar's layout choice with this text.
@@ -413,6 +437,21 @@ namespace MetricLens.Viewer
             var enc = new PngBitmapEncoder();
             enc.Frames.Add(BitmapFrame.Create(rtb));
             using (var fs = File.Create(Path.Combine(dir, name + ".png"))) enc.Save(fs);
+        }
+
+        // The page as on a large window: the build's screen is small and Windows does not let the window get larger than it,
+        // so the content is laid out by hand and put back afterwards.
+        static async Task WideShot(Window w, string dir, string name)
+        {
+            var v = w.Content as FrameworkElement;
+            if (v == null) return;
+            // A negative margin, not a width: content wider than its place would be clipped to it.
+            var margin = v.Margin;
+            v.Margin = new Thickness(margin.Left, margin.Top, margin.Right - Math.Max(0, 1600 - v.ActualWidth), margin.Bottom - Math.Max(0, 960 - v.ActualHeight));
+            await Task.Delay(800);
+            Shot(w, dir, name);
+            v.Margin = margin;
+            await Task.Delay(300);
         }
 
         // Two captures of the same benchmark (the second cooler, after a fan profile change), an older one of another

@@ -36,8 +36,25 @@ namespace MetricLens.Viewer
         public static Brush Accent { get; private set; }
         public static Brush Surface { get; private set; }
         public static Brush Page { get; private set; }
+        // The left rail, tool bars and boxes inside a card.
+        public static Brush Inset { get; private set; }
 
-        // Categorical series colours in fixed order: the dataviz reference palette's dark steps, validated on the #242424
+        static FontFamily _font;
+        // The app's font (App.xaml AppFont), also for text drawn in graphs.
+        public static FontFamily Font
+        {
+            get { return _font ?? (_font = (Application.Current == null ? null : Application.Current.TryFindResource("AppFont") as FontFamily) ?? new FontFamily("Segoe UI")); }
+        }
+
+        // The font of a window: every window calls this (Chrome does), so dialogs match the main window.
+        public static void SetFont(Window w)
+        {
+            w.FontFamily = Font;
+            w.FontSize = 15;
+            w.UseLayoutRounding = true;
+        }
+
+        // Categorical series colours in fixed order: the dataviz reference palette's dark steps, at least 3:1 on the #2D3137
         // card (lightness band, chroma, colour-blind separation of neighbours, contrast); in the light theme the same hues
         // in darker steps, each at least 3:1 on the white card (ThemeColors.LightSlots, checked by ThemeTests). A ninth
         // series in one chart is grey.
@@ -48,30 +65,30 @@ namespace MetricLens.Viewer
 
         internal static void Refresh()
         {
-            Text = Br("#E6E6E6");
-            Muted = Br("#A8A8A8");
-            Good = Br("#7BD88F");
-            Warn = Br("#FFB74D");
-            Bad = Br("#FF6E6E");
-            Accent = Br("#3A5FCD");
-            Surface = Br("#242424");
-            Page = Br("#1B1B1F");
+            Text = Br("#F0F1F3");
+            Muted = Br("#B2B9C3");
+            Good = Br("#5CC49C");
+            Warn = Br("#F0C064");
+            Bad = Br("#F6A599");
+            Accent = Br("#F0F1F3");
+            Surface = Br("#2D3137");
+            Page = Br("#24272C");
+            Inset = Br("#1D2024");
             var slots = new Brush[ThemeColors.DarkSlots.Length];
             for (int i = 0; i < slots.Length; i++) slots[i] = Br(ThemeColors.DarkSlots[i]);
             Slots = slots;
-            Extra = Br("#8A8A8A");
+            Extra = Br("#98A2B0");
         }
 
-        public static Border Card(UIElement child, double bottom = 12)
+        // A panel a little lighter than the page, with round corners and a gap below.
+        public static Border Card(UIElement child, double bottom = 14)
         {
             return new Border
             {
                 Child = child,
                 Background = Surface,
-                BorderBrush = Br("#373737"),
-                BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(6),
-                Padding = new Thickness(14, 10, 14, 12),
+                CornerRadius = new CornerRadius(10),
+                Padding = new Thickness(20, 16, 20, 18),
                 Margin = new Thickness(0, 0, 0, bottom)
             };
         }
@@ -84,20 +101,20 @@ namespace MetricLens.Viewer
         {
             var top = new DockPanel();
             if (badge != null) { DockPanel.SetDock(badge, Dock.Right); top.Children.Add(badge); }
-            top.Children.Add(new TextBlock { Text = label, Foreground = Muted, FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis });
+            top.Children.Add(new TextBlock { Text = label, Foreground = Muted, FontSize = 14, TextTrimming = TextTrimming.CharacterEllipsis });
             var num = new TextBlock { Foreground = Text, VerticalAlignment = VerticalAlignment.Bottom };
             var valueRun = new System.Windows.Documents.Run(value) { FontSize = 26, FontWeight = FontWeights.SemiBold };
             num.Inlines.Add(valueRun);
-            if (!string.IsNullOrEmpty(unit)) num.Inlines.Add(new System.Windows.Documents.Run(" " + unit) { FontSize = 13, Foreground = Muted });
+            if (!string.IsNullOrEmpty(unit)) num.Inlines.Add(new System.Windows.Documents.Run(" " + unit) { FontSize = 14, Foreground = Muted });
             Fmt.Tabular(num);
             var stack = new StackPanel();
             stack.Children.Add(top);
             stack.Children.Add(num);
-            if (!string.IsNullOrEmpty(sub)) stack.Children.Add(Fmt.Tabular(new TextBlock { Text = sub, Foreground = Muted, FontSize = 11.5, TextTrimming = TextTrimming.CharacterEllipsis }));
+            if (!string.IsNullOrEmpty(sub)) stack.Children.Add(Fmt.Tabular(new TextBlock { Text = sub, Foreground = Muted, FontSize = 13, TextTrimming = TextTrimming.CharacterEllipsis }));
             return new Border
             {
-                Child = stack, Background = Br("#1E1F24"), BorderBrush = Br("#34353C"), BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(6), Padding = new Thickness(12, 8, 12, 9), Margin = new Thickness(0, 0, 8, 8), MinWidth = 120,
+                Child = stack, Background = Inset,
+                CornerRadius = new CornerRadius(8), Padding = new Thickness(14, 10, 14, 11), Margin = new Thickness(0, 0, 8, 8), MinWidth = 120,
                 // The large number, for StatTileValue (not found by position, so the layout can change).
                 Tag = valueRun
             };
@@ -158,15 +175,15 @@ namespace MetricLens.Viewer
         {
             return new Border
             {
-                Child = new TextBlock { Text = letter, FontWeight = FontWeights.Bold, FontSize = 12, Foreground = Text, HorizontalAlignment = HorizontalAlignment.Center },
-                Background = Br("#2C2E36"), BorderBrush = Br("#4A4C57"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(4),
+                Child = new TextBlock { Text = letter, FontWeight = FontWeights.Bold, FontSize = 14, Foreground = Text, HorizontalAlignment = HorizontalAlignment.Center },
+                Background = Br("#3A4049"), BorderBrush = Br("#6B7380"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(4),
                 Width = 22, Height = 20, Padding = new Thickness(0, 1, 0, 0), VerticalAlignment = VerticalAlignment.Center
             };
         }
 
         public static UIElement Title(string text, params UIElement[] right)
         {
-            var t = new TextBlock { Text = text, FontSize = 15, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+            var t = new TextBlock { Text = text, FontSize = 17, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap };
             if (right == null || right.Length == 0) return t;
             var dock = new DockPanel { LastChildFill = true };
             var bar = new StackPanel { Orientation = Orientation.Horizontal };
@@ -179,7 +196,7 @@ namespace MetricLens.Viewer
 
         public static TextBlock Section(string text)
         {
-            return new TextBlock { Text = text, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 12, 0, 2) };
+            return new TextBlock { Text = text, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 14, 0, 4) };
         }
 
         public static TextBlock Note(string text)
@@ -205,9 +222,16 @@ namespace MetricLens.Viewer
             public object ConvertBack(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture) { return System.Windows.Data.Binding.DoNothing; }
         }
 
+        // An on/off setting: a switch.
         public static CheckBox Check(string text, double indent = 0)
         {
-            return new CheckBox { Content = text, Margin = new Thickness(indent, 4, 0, 4) };
+            return new CheckBox { Content = text, Margin = new Thickness(indent, 6, 0, 6), Style = Application.Current.TryFindResource("Switch") as Style };
+        }
+
+        // One of several items that are chosen or not (kinds of hardware, sensor types, values): a tick box.
+        public static CheckBox Tick(string text)
+        {
+            return new CheckBox { Content = text, Margin = new Thickness(0, 5, 20, 5) };
         }
 
         public static TextBox Number(double width = 64)
@@ -215,9 +239,10 @@ namespace MetricLens.Viewer
             return new TextBox { Width = width, Margin = new Thickness(0, 2, 8, 2), TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center };
         }
 
-        public static StackPanel Row(string label, params UIElement[] items)
+        // A label followed by controls on one line; it wraps on a narrow window.
+        public static Panel Row(string label, params UIElement[] items)
         {
-            var r = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 3, 0, 3) };
+            var r = new WrapPanel { Margin = new Thickness(0, 3, 0, 3) };
             if (!string.IsNullOrEmpty(label)) r.Children.Add(new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) });
             foreach (var i in items) r.Children.Add(i);
             return r;
@@ -239,18 +264,23 @@ namespace MetricLens.Viewer
 
         // Segoe MDL2 glyphs used in the toolbar.
         public const string GlyphOpen = "\uE8E5", GlyphLive = "\uE768", GlyphFit = "\uE9A6", GlyphZoomOut = "\uE71F",
-            GlyphMarker = "\uE7C1", GlyphRecord = "\uE7C8", GlyphStop = "\uE71A", GlyphImage = "\uE722", GlyphSettings = "\uE713",
-            GlyphUpdate = "\uE896", GlyphCopy = "\uE8C8";
+            GlyphMarker = "\uE7C1", GlyphRecord = "\uE7C8", GlyphStop = "\uE71A", GlyphSettings = "\uE713",
+            GlyphUpdate = "\uE896", GlyphSave = "\uE74E";
 
-        // A flat toolbar button with an icon and an optional text.
-        // The one main action of a page or window, filled with the accent (App.xaml 'Primary').
-        public static Button Primary(Button b)
+        // The one main action of a page or window: a light fill (App.xaml 'Primary').
+        public static Button Primary(Button b) { return Styled(b, "Primary"); }
+
+        // A button that deletes, removes or gives something up: a red outline (App.xaml 'Danger').
+        public static Button Danger(Button b) { return Styled(b, "Danger"); }
+
+        public static Button Styled(Button b, string style)
         {
-            var st = Application.Current.TryFindResource("Primary") as Style;
+            var st = Application.Current.TryFindResource(style) as Style;
             if (st != null) b.Style = st;
             return b;
         }
 
+        // A flat toolbar button with an icon and an optional text.
         public static Button Tool(string glyph, string text, string tip)
         {
             var b = new Button { Style = (Style)Application.Current.FindResource("Tool"), ToolTip = tip };
@@ -272,7 +302,7 @@ namespace MetricLens.Viewer
         // A thin vertical line between groups of toolbar buttons.
         public static UIElement Divider()
         {
-            return new Border { Width = 1, Height = 22, Background = Br("#34353C"), Margin = new Thickness(10, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center };
+            return new Border { Width = 1, Height = 22, Background = Br("#434953"), Margin = new Thickness(10, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center };
         }
 
         // Options of which exactly one is chosen, side by side in one rounded box (layouts, modes, tabs).
@@ -281,18 +311,27 @@ namespace MetricLens.Viewer
             var row = new StackPanel { Orientation = Orientation.Horizontal };
             var style = (Style)Application.Current.FindResource("Segment");
             foreach (var o in options) { o.GroupName = group; o.Style = style; row.Children.Add(o); }
-            return new Border { Child = row, Background = Br("#1E1F24"), BorderBrush = Br("#34353C"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6), Padding = new Thickness(2), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center };
+            return new Border { Child = row, Background = Inset, CornerRadius = new CornerRadius(8), Padding = new Thickness(3), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center };
+        }
+
+        // The longer explanation of a card, folded away under its short note.
+        public static Expander More(string text)
+        {
+            return Advanced(Note(text), Loc.T("How it works"));
         }
 
         public static Expander Advanced(UIElement content, string header = null, bool open = false)
         {
-            return new Expander
+            var e = new Expander
             {
                 Header = new TextBlock { Text = header ?? Loc.T("Advanced settings"), FontWeight = FontWeights.SemiBold, Foreground = Muted },
                 Content = content,
                 IsExpanded = open,
                 Margin = new Thickness(0, 10, 0, 0)
             };
+            // The header is a text block: screen readers get its text as the fold-out's name.
+            System.Windows.Automation.AutomationProperties.SetName(e, header ?? Loc.T("Advanced settings"));
+            return e;
         }
 
         public static StackPanel Stack(params UIElement[] items)

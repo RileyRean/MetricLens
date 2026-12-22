@@ -18,6 +18,9 @@
   <ItemGroup>
     <Resource Include="..\..\assets\MetricLens.ico" Link="Assets\MetricLens.ico" />
     <Resource Include="..\..\assets\logo-256.png" Link="Assets\logo-256.png" />
+    <!-- Barlow, the app's font (OFL, assets/fonts/OFL.txt), as in RogControl. -->
+    <Resource Include="..\..\assets\fonts\*.ttf" Link="Assets\Fonts\%(Filename)%(Extension)" />
+    <Resource Include="..\..\assets\fonts\OFL.txt" Link="Assets\Fonts\OFL.txt" />
   </ItemGroup>
   <ItemGroup>
     <!-- App.xaml again as text: the light theme parses its styles with the colours swapped (Theme.cs). -->

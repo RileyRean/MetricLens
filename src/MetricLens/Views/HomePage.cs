@@ -15,7 +15,8 @@ using MetricLens.Data;
 namespace MetricLens.Viewer
 {
     // Home: the start page, answering "what is my PC doing, and how did my last benchmark go?" like a benchmark program's
-    // result screen. Now (the collector's state and live tiles from its session file), This PC (hardware from the sensor
+    // result screen. On top what the collector does, large and in its colour, with what can be done about it; then Right now
+    // (live tiles from its session file), This PC (hardware from the sensor
     // catalog), Latest benchmark (the newest capture's headline numbers against the run before it, with Compare and Open)
     // and Recent results (the last five captures; a click opens one). Files are read on worker threads; the live tiles
     // update every 2 s while the page is shown.
@@ -27,13 +28,19 @@ namespace MetricLens.Viewer
         readonly Workspace _ws;
         readonly DispatcherTimer _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
 
-        // Now
-        readonly Ellipse _dot = new Ellipse { Width = 10, Height = 10, Margin = new Thickness(0, 0, 9, 0), VerticalAlignment = VerticalAlignment.Center };
-        readonly TextBlock _state = new TextBlock { FontSize = 15, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
-        readonly TextBlock _stateNote = Fmt.Tabular(new TextBlock { Foreground = Ui.Muted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(19, 2, 0, 0) });
-        readonly TextBlock _stateMessage = new TextBlock { Foreground = Ui.Warn, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(19, 4, 0, 0), Visibility = Visibility.Collapsed };
+        // What the collector does now, large and in its colour (dark text on it, the same in both themes).
+        readonly Border _hero = new Border { CornerRadius = new CornerRadius(10), Padding = new Thickness(26, 18, 26, 18), Margin = new Thickness(0, 0, 0, 14) };
+        readonly TextBlock _state = new TextBlock { FontSize = 40, FontWeight = FontWeights.Bold, Foreground = Ui.Br(NowText.OnFill), TextWrapping = TextWrapping.Wrap };
+        readonly TextBlock _stateNote = Fmt.Tabular(new TextBlock { FontSize = 17, FontWeight = FontWeights.Medium, Foreground = Ui.Br(NowText.OnFill), TextWrapping = TextWrapping.Wrap });
+        readonly TextBlock _stateMore = Fmt.Tabular(new TextBlock { Foreground = Ui.Br(NowText.OnFill), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) });
+        readonly TextBlock _stateMessage = new TextBlock { Foreground = Ui.Br(NowText.OnFill), FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0), Visibility = Visibility.Collapsed };
+        readonly Button _capture = Ui.Styled(Ui.Button(Loc.T("Start capture"), Loc.T("Save a capture now, until you stop it: for a test no benchmark rule catches.")), "HeroPrimary");
+        readonly Button _marker = Ui.Styled(Ui.Button(Loc.T("Add marker"), Loc.T("Write a note into the recording now, for example 'side panel off'.")), "HeroButton");
+        readonly Button _record = Ui.Styled(Ui.Button(Loc.T("Start recording"), Loc.T("Starts the collector service.")), "HeroPrimary");
+        readonly Button _setup = Ui.Styled(Ui.Button(Loc.T("Run setup"), Loc.T("Install the collector service, check PawnIO and choose where recordings go.")), "HeroButton");
+        // Right now
         readonly Border _liveHost = new Border { Margin = new Thickness(0, 12, 0, 0) };
-        readonly WrapPanel _setup;
+        readonly Border _nowCard, _pcCard;
         // This PC
         readonly StackPanel _pc = new StackPanel();
         // Latest benchmark and recent results
@@ -62,38 +69,56 @@ namespace MetricLens.Viewer
         sealed class Results { public Result Latest, Previous; public List<Result> Recent = new List<Result>(); }
 
         public HomePage(MainWindow main)
-            : base("Home", null)
+            : base(null)
         {
             _main = main;
             _ws = main.Workspace;
 
-            // ---------- Now | This PC ----------
-            var stateRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 0) };
-            stateRow.Children.Add(_dot);
-            stateRow.Children.Add(_state);
-            var setup = Ui.Button(Loc.T("Run setup"), Loc.T("Install the collector service, check PawnIO and choose where recordings go."));
-            setup.Click += (s, a) => RunSetup();
-            _setup = Ui.Buttons(setup);
-            var now = Ui.Stack(Ui.Title(Loc.T("Now")), stateRow, _stateNote, _stateMessage, _liveHost);
-            var pc = Ui.Stack(Ui.Title(Loc.T("This PC")), _pc);
-            var top = new Grid { Margin = new Thickness(0, 4, 0, 0) };
+            Margin = new Thickness(28, 2, 22, 0);
+            // ---------- the collector's state ----------
+            _capture.Click += (s, a) => main.ToggleCapture();
+            _marker.Click += (s, a) => main.AddMarker();
+            _record.Click += async (s, a) =>
+            {
+                _record.IsEnabled = false;
+                try { await RecordingControl.Set(main, true); }
+                finally { _record.IsEnabled = true; main.RefreshCollector(); Tick(); }
+            };
+            _setup.Click += (s, a) => RunSetup();
+            var actions = new WrapPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(20, 0, 0, 0), MaxWidth = 330 };
+            foreach (var b in new[] { _capture, _marker, _record, _setup }) { b.Visibility = Visibility.Collapsed; actions.Children.Add(b); }
+            var hero = new DockPanel();
+            DockPanel.SetDock(actions, Dock.Right);
+            hero.Children.Add(actions);
+            hero.Children.Add(Ui.Stack(_state, _stateNote, _stateMore, _stateMessage));
+            _hero.Child = hero;
+            _hero.Background = NowText.Fill(null);
+            _state.Text = "…";
+
+            // ---------- Right now | This PC ----------
+            var top = new Grid();
             top.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.65, GridUnitType.Star) });
-            top.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(12) });
+            top.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(14) });
             top.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            var nowCard = Ui.Card(now);
-            var pcCard = Ui.Card(pc);
-            Grid.SetColumn(pcCard, 2);
-            top.Children.Add(nowCard);
-            top.Children.Add(pcCard);
+            _nowCard = Ui.Card(Ui.Stack(Ui.Title(Loc.T("Right now")), _liveHost));
+            _pcCard = Ui.Card(Ui.Stack(Ui.Title(Loc.T("This PC")), _pc));
+            Grid.SetColumn(_pcCard, 2);
+            top.Children.Add(_nowCard);
+            top.Children.Add(_pcCard);
 
             // ---------- Latest benchmark, Recent results ----------
             _recentCard = Ui.Card(_recent, 0);
             _recentCard.Visibility = Visibility.Collapsed;
             _checklist = new ChecklistCard(main, RunSetup);
-            var content = Ui.Stack(_checklist, top, Ui.Card(_latest), _recentCard);
+            var content = Ui.Stack(_checklist, _hero, top, Ui.Card(_latest), _recentCard);
+            // Room for the scroll bar, and not wider than reads well.
+            content.Margin = new Thickness(0, 0, 6, 14);
+            var width = new Grid();
+            width.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MaxWidth = 1246 });
+            width.Children.Add(content);
             // Notes or a score saved anywhere: the latest benchmark card shows them.
             RunMetaCache.Changed += p => { if (IsVisible) LoadResults(); };
-            Children.Add(new ScrollViewer { Content = content, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false });
+            Children.Add(new ScrollViewer { Content = width, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false });
 
             _latest.Children.Add(Ui.Title(Loc.T("Latest benchmark")));
             _latest.Children.Add(Ui.Note(Loc.T("Reading the latest results…")));
@@ -169,30 +194,39 @@ namespace MetricLens.Viewer
 
         void ShowState(CollectorState st, bool alive)
         {
-            _stateMessage.Visibility = Visibility.Collapsed;
+            bool capturing = NowText.Capturing(st);
+            _hero.Background = NowText.Fill(st);
+            _state.Text = NowText.Name(st);
+            _stateNote.Text = capturing ? st.CaptureName : NowText.Detail(st);
             if (!alive)
-            {
-                _dot.Fill = Ui.Warn;
-                _state.Text = st == null ? Loc.T("The collector is not set up") : Loc.T("The collector is not running");
-                _stateNote.Text = Loc.T("Nothing is recorded now. The setup installs the collector as a Windows service: it records from every start of Windows and saves each benchmark run by itself.")
-                    + (st != null && st.Updated > DateTime.MinValue ? Loc.F(" Last seen {0}.", InText(When(st.Updated))) : "");
-                return;
-            }
-            bool capturing = st.CaptureName.Length > 0;
-            _dot.Fill = capturing || st.Message.Length > 0 ? Ui.Warn : Ui.Good;
-            _state.Text = capturing ? Loc.F("Capturing {0}", st.CaptureName) : Loc.F("Recording {0} sensors every {1} s", st.Columns, (st.IntervalMs / 1000.0).ToString("0.##", CultureInfo.CurrentCulture));
-            _stateNote.Text = capturing
-                ? Loc.T("The result shows below when the benchmark ends.")
-                : (st.AsService ? Loc.F("Since {0}  ·  Windows service  ·  benchmarks are captured by themselves", InText(When(st.Started))) : Loc.F("Since {0}  ·  started by hand  ·  benchmarks are captured by themselves", InText(When(st.Started))));
-            if (st.Message.Length > 0) { _stateMessage.Text = st.Message; _stateMessage.Visibility = Visibility.Visible; }
+                _stateMore.Text = (RecordingControl.Paused ? Loc.T("Nothing is recorded until you start it again, or Windows starts again.")
+                    : st == null ? Loc.T("The setup installs the collector as a Windows service: it records from every start of Windows and saves each benchmark run by itself.")
+                    : Loc.T("Nothing is recorded now."))
+                    + (st != null && !RecordingControl.Paused && st.Updated > DateTime.MinValue ? Loc.F(" Last seen {0}.", InText(When(st.Updated))) : "");
+            else
+                _stateMore.Text = capturing ? Loc.T("The result shows below when the benchmark ends.") + (string.IsNullOrEmpty(st.Frames) ? "" : "  " + st.Frames)
+                    : Loc.F("Since {0}. Benchmarks and games are captured by themselves.", InText(When(st.Started)));
+            _stateMessage.Text = alive ? st.Message : "";
+            _stateMessage.Visibility = _stateMessage.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+
+            // Only what makes sense now. One Run setup button on the page: the Getting started list's when it shows one.
+            bool listed = _checklist.Visibility == Visibility.Visible && _checklist.OffersSetup;
+            Action<Button, bool> offer = (b, on) => b.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+            _capture.Content = capturing ? Loc.T("Stop capture") : Loc.T("Start capture");
+            offer(_capture, alive);
+            offer(_marker, alive);
+            offer(_record, !alive && st != null);
+            offer(_setup, !alive && !listed);
+            _nowCard.Visibility = alive ? Visibility.Visible : Visibility.Collapsed;
+            Grid.SetColumn(_pcCard, alive ? 2 : 0);
+            Grid.SetColumnSpan(_pcCard, alive ? 1 : 3);
         }
 
         static readonly string[][] LiveRows = { new[] { "cpu.temp", "cpu.power", "cpu.load" }, new[] { "gpu.temp", "gpu.power", "gpu.load" } };
 
         void ShowLive(bool alive, CollectorState st)
         {
-            // One Run setup button on the page: the Getting started list's when it shows one.
-            if (!alive) { ShowLiveChild(_checklist.Visibility == Visibility.Visible && _checklist.OffersSetup ? null : _setup); return; }
+            if (!alive) { ShowLiveChild(null); return; }
             var rec = _reader != null ? _reader.Rec : null;
             if (rec == null || rec.Count == 0)
             {
@@ -243,7 +277,7 @@ namespace MetricLens.Viewer
                 }
                 if (row.Count > 0) rows.Add(row);
             }
-            _liveHost.Child = rows.Count > 0 ? TileRows(rows) : Ui.Note(Loc.T("The session has no CPU or GPU temperature, power or load sensors. Choose them in Recorded sensors."));
+            _liveHost.Child = rows.Count > 0 ? TileRows(rows) : Ui.Note(Loc.T("The session has no CPU or GPU temperature, power or load sensors. Choose them in Collector, Recorded sensors."));
             // Tiles that cannot all be updated in place are built again at the next tick.
             _tilesKey = rows.Count > 0 && _tileValues.Count == shown.Count ? key.ToString() : null;
         }
@@ -258,9 +292,7 @@ namespace MetricLens.Viewer
 
         void RunSetup()
         {
-            new SetupWindow(_main).ShowDialog();
-            // The setup may have changed the saved settings: the settings page is built again when it is opened next.
-            _main.ReopenSettings("Home");
+            _main.RunSetup("Home");
             Tick();
             _checklist.Refresh();
         }
@@ -382,11 +414,11 @@ namespace MetricLens.Viewer
             _latest.Children.Clear();
             if (r.Latest == null)
             {
-                var rules = Ui.Button(Loc.T("Benchmarks list"), Loc.T("Which programs count as benchmarks."));
-                rules.Click += (s, a) => _main.ShowPage("Benchmarks");
+                var rules = Ui.Button(Loc.T("Benchmark programs"), Loc.T("Which programs count as benchmarks."));
+                rules.Click += (s, a) => _main.ShowPage("Captures");
                 _latest.Children.Add(Ui.Title(Loc.T("Latest benchmark")));
                 _latest.Children.Add(new TextBlock { Text = Loc.T("No benchmark results yet"), FontSize = 18, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 10, 0, 2) });
-                _latest.Children.Add(Ui.Note(Loc.T("When a benchmark from the Benchmarks list starts (3DMark, Cinebench, Geekbench, FurMark and more), the collector saves a capture of it with the minute before and after. When it ends, its temperatures, power and clocks show here, next to the run before it. A test no rule catches can be captured by hand with Capture on the Compare page.")));
+                _latest.Children.Add(Ui.Note(Loc.T("Start a benchmark (3DMark, Cinebench, Geekbench, FurMark and more): the collector captures it by itself, and its temperatures, power and clocks show here, next to the run before it. Anything else can be captured with Start capture above.")));
                 var reopenEmpty = ReopenButton();
                 _latest.Children.Add(reopenEmpty != null ? Ui.Buttons(rules, reopenEmpty) : Ui.Buttons(rules));
                 return;
@@ -414,7 +446,7 @@ namespace MetricLens.Viewer
 
             var name = new TextBlock { Margin = new Thickness(0, 8, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis };
             name.Inlines.Add(new System.Windows.Documents.Run(it.Title) { FontSize = 22, FontWeight = FontWeights.SemiBold });
-            name.Inlines.Add(new System.Windows.Documents.Run("   " + When(it.Started)) { FontSize = 13, Foreground = Ui.Muted });
+            name.Inlines.Add(new System.Windows.Documents.Run("   " + When(it.Started)) { FontSize = 14, Foreground = Ui.Muted });
             _latest.Children.Add(Fmt.Tabular(name));
             var facts = new List<string>();
             if (sum != null) facts.Add(sum.HasBenchmark ? Loc.F("Benchmark {0}", Ui.Dur(sum.Seconds)) : Loc.F("Recording {0}", Ui.Dur(sum.Seconds)));
@@ -468,7 +500,7 @@ namespace MetricLens.Viewer
                 if (row.Count > 0) rows.Add(row);
             }
             _latest.Children.Add(TileRows(rows));
-            _latest.Children.Add(new TextBlock { Text = Loc.T("Averages over the benchmark; the small line has the peak."), Foreground = Ui.Muted, FontSize = 11.5, Margin = new Thickness(0, 0, 0, 0) });
+            _latest.Children.Add(new TextBlock { Text = Loc.T("Averages over the benchmark; the small line has the peak."), Foreground = Ui.Muted, FontSize = 13, Margin = new Thickness(0, 0, 0, 0) });
         }
 
         void ShowRecent(Results r)
@@ -494,18 +526,18 @@ namespace MetricLens.Viewer
                 var row = RecentRow(res.Item.Title, When(res.Item.Started), sum != null ? Ui.Dur(sum.Seconds) : "–", avg("cpu.temp"), avg("gpu.temp"), false);
                 string path = res.Item.Path;
                 var box = new Border { Child = row, Background = System.Windows.Media.Brushes.Transparent, CornerRadius = new CornerRadius(4), Cursor = Cursors.Hand, ToolTip = Loc.F("Open on the Compare page\n{0}", path) };
-                box.MouseEnter += (s, a) => box.Background = Ui.Br("#2C2E36");
+                box.MouseEnter += (s, a) => box.Background = Ui.Br("#3A4049");
                 box.MouseLeave += (s, a) => box.Background = System.Windows.Media.Brushes.Transparent;
                 box.MouseLeftButtonUp += (s, a) => Open(path);
                 _recent.Children.Add(box);
             }
-            _recent.Children.Add(new TextBlock { Text = Loc.T("Temperatures are averages over each benchmark. Click a run to open it."), Foreground = Ui.Muted, FontSize = 11.5, Margin = new Thickness(0, 6, 0, 0) });
+            _recent.Children.Add(new TextBlock { Text = Loc.T("Temperatures are averages over each benchmark. Click a run to open it."), Foreground = Ui.Muted, FontSize = 13, Margin = new Thickness(0, 6, 0, 0) });
         }
 
         static Grid RecentRow(string name, string when, string dur, string cpu, string gpu, bool head)
         {
             var g = new Grid { Margin = new Thickness(0), MinHeight = head ? 0 : 30 };
-            foreach (var w in new[] { new GridLength(1, GridUnitType.Star), new GridLength(170), new GridLength(100), new GridLength(110), new GridLength(110) })
+            foreach (var w in new[] { new GridLength(1, GridUnitType.Star), new GridLength(190), new GridLength(110), new GridLength(120), new GridLength(120) })
                 g.ColumnDefinitions.Add(new ColumnDefinition { Width = w });
             var cells = new[] { name, when, dur, cpu, gpu };
             for (int i = 0; i < cells.Length; i++)
@@ -513,7 +545,7 @@ namespace MetricLens.Viewer
                 var t = new TextBlock
                 {
                     Text = cells[i], VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis,
-                    Foreground = head || i == 1 ? Ui.Muted : Ui.Text, FontSize = head ? 11.5 : 13,
+                    Foreground = head || i == 1 ? Ui.Muted : Ui.Text, FontSize = head ? 13 : 15,
                     FontWeight = !head && i == 0 ? FontWeights.SemiBold : FontWeights.Normal,
                     TextAlignment = i >= 2 ? TextAlignment.Right : TextAlignment.Left,
                     Margin = new Thickness(i == 0 ? 8 : 0, 0, i == cells.Length - 1 ? 8 : 0, 0)

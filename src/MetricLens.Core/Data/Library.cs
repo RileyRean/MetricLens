@@ -458,7 +458,7 @@ namespace MetricLens.Data
             try
             {
                 if (string.IsNullOrWhiteSpace(baseDir)) return "No recordings folder given.";
-                const string move = " Notes and scores are shown but not changed there: move the recordings to a folder MetricLens made (Settings, Storage).";
+                const string move = " Notes and scores are shown but not changed there: move the recordings to a folder MetricLens made (Collector, Storage).";
                 if (!Paths.SameFolder(baseDir, Paths.Root))
                 {
                     string why = RecordingsFolder.Check(baseDir);

@@ -7,13 +7,13 @@ using System.Windows.Input;
 
 namespace MetricLens.Viewer
 {
-    // Keyboard shortcuts of the main window: Ctrl+1..9 for the pages (in the menu's order), F9 starts or stops a manual
-    // capture, M (or Ctrl+M) adds a marker, Ctrl+F searches (Recordings and Settings), F1 lists them. Keys without Ctrl are
+    // Keyboard shortcuts of the main window: Ctrl+1..6 for the places (in the menu's order), F9 starts or stops a manual
+    // capture, M (or Ctrl+M) adds a marker, Ctrl+F searches (the recordings on their page, else any setting), F1 lists them. Keys without Ctrl are
     // left to text boxes and lists while one has the focus, so typing an "m" in a note or a list never adds a marker.
     public static class Shortcuts
     {
-        // Ctrl+1 .. Ctrl+N: the Analyze pages of MainWindow.Menu in its order, then the settings (Collector).
-        public static readonly string[] Pages = MainWindow.Menu[0].Skip(1).Concat(new[] { "Collector" }).Take(9).ToArray();
+        // Ctrl+1 .. Ctrl+N: the places of the left menu, in its order.
+        public static readonly string[] Pages = Places.All.Select(p => p.Name).Take(9).ToArray();
 
         // Made at each use: the texts follow the language.
         public static string[][] List
@@ -22,10 +22,10 @@ namespace MetricLens.Viewer
             {
                 return new[]
                 {
-            new[] { Loc.F("Ctrl+1 … Ctrl+{0}", Pages.Length), string.Join(", ", Pages.Select(p => p == "Collector" ? Loc.T("Settings") : Loc.Of(p))) },
+            new[] { Loc.F("Ctrl+1 … Ctrl+{0}", Pages.Length), string.Join(", ", Pages.Select(p => Loc.Of(p))) },
             new[] { "F9", Loc.T("Start or stop a manual capture") },
             new[] { Loc.T("M  or  Ctrl+M"), Loc.T("Add a marker to the collector's recording now") },
-            new[] { "Ctrl+F", Loc.T("Search (Recordings, Settings)") },
+            new[] { "Ctrl+F", Loc.T("Find a setting, or a recording on the Recordings page") },
             new[] { "Ctrl+O", Loc.T("Open log files") },
             new[] { "Esc", Loc.T("Free the pinned cursor; clear the choice or the search") },
             new[] { "← →", Loc.T("Move the pinned cursor by one sample (Compare)") },
@@ -55,7 +55,7 @@ namespace MetricLens.Viewer
         {
             var w = new Window
             {
-                Owner = owner, Title = Loc.T("Keyboard shortcuts"), Width = 520, SizeToContent = SizeToContent.Height, ResizeMode = ResizeMode.NoResize,
+                Owner = owner, Title = Loc.T("Keyboard shortcuts"), Width = 580, SizeToContent = SizeToContent.Height, ResizeMode = ResizeMode.NoResize,
                 WindowStartupLocation = WindowStartupLocation.CenterOwner, Background = Ui.Page
             };
             w.Content = Chrome.Frame(w, Loc.T("Keyboard shortcuts"), null, false, Body(w));
@@ -66,7 +66,7 @@ namespace MetricLens.Viewer
         // For the UI pictures.
         public static Window ForShot(Window owner)
         {
-            var w = new Window { Owner = owner, Title = Loc.T("Keyboard shortcuts"), Width = 520, SizeToContent = SizeToContent.Height, ResizeMode = ResizeMode.NoResize, Background = Ui.Page, ShowActivated = false };
+            var w = new Window { Owner = owner, Title = Loc.T("Keyboard shortcuts"), Width = 580, SizeToContent = SizeToContent.Height, ResizeMode = ResizeMode.NoResize, Background = Ui.Page, ShowActivated = false };
             w.Content = Chrome.Frame(w, Loc.T("Keyboard shortcuts"), null, false, Body(w));
             return w;
         }
@@ -74,7 +74,7 @@ namespace MetricLens.Viewer
         static UIElement Body(Window w)
         {
             var g = new Grid { Margin = new Thickness(0, 6, 0, 0) };
-            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(170) });
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(190) });
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             foreach (var row in List)
             {

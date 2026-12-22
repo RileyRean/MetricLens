@@ -181,7 +181,7 @@ namespace MetricLens
             {
                 Key = "cputemp", Title = "CPU temperature available", Todo = "Get a CPU temperature", Done = i.CpuTemperature == true,
                 Next = i.CpuTemperature == null ? "Shows once the collector has listed the sensors." : "No CPU temperature was found: PawnIO may be missing, or the CPU is not supported yet.",
-                ActionText = "Collector settings", Action = ActSensors
+                ActionText = "Collector status", Action = ActSensors
             });
             list.Add(new ChecklistItem
             {
@@ -192,7 +192,7 @@ namespace MetricLens
             list.Add(new ChecklistItem
             {
                 Key = "capture", Title = "First benchmark captured", Todo = "Capture a first benchmark", Done = i.HasCapture,
-                Next = "Start a benchmark from the Benchmarks list, or use Capture (F9) for any test.", ActionText = "Benchmarks list", Action = ActBenchmarks
+                Next = "Start a benchmark MetricLens knows, or use Start capture (F9) for any test.", ActionText = "Benchmark programs", Action = ActBenchmarks
             });
             return list;
         }

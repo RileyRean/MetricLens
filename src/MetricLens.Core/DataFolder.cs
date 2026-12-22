@@ -32,7 +32,7 @@ namespace MetricLens
             string why = RootProblem(full);
             if (why == null) return null;
             string failed = Secure();
-            if (failed != null) throw new IOException(failed + " If the collector service runs, stop it (Settings, Collector) and start MetricLens again.");
+            if (failed != null) throw new IOException(failed + " If the collector service runs, stop it (Collector, Status) and start MetricLens again.");
             return "The data folder " + root + " was not safe (" + why + "); it was moved aside and made again (see collector.log).";
         }
 

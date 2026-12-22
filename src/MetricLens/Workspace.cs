@@ -27,7 +27,7 @@ namespace MetricLens.Viewer
         // Live runs: the markers shown in the runs bar and the graphs' top bar, and failed reads in a row.
         public int MarkersSeen;
         public int ReadErrors;
-        // Custom sensors computed for this run (Settings, Custom sensors); a live run computes its new samples each second.
+        // Custom sensors computed for this run (Compare, Custom sensors); a live run computes its new samples each second.
         public CustomSeriesSet Custom;
         // A run made in memory (an aggregate of runs), with no file until it is saved.
         public bool Synthetic;
@@ -496,7 +496,7 @@ namespace MetricLens.Viewer
         // Time at a limit, limit bands, energy and heat soak of a run with the user's limit settings (cached per run).
         public RunAnalysis AnalysisOf(Run r) { return r.Analysis(S.Limits); }
 
-        // The limit settings changed (Settings, Analysis): saved, and the bands and results are worked out again.
+        // The limit settings changed (Compare, Limits): saved, and the bands and results are worked out again.
         public void SetLimits(LimitSettings limits)
         {
             S.Limits = (limits ?? new LimitSettings()).Clean();

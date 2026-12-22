@@ -36,7 +36,7 @@ namespace MetricLens.Viewer
                 _rows, _status));
             card.Margin = new Thickness(0);
             Child = card;
-            Margin = new Thickness(0, 4, 0, 12);
+            Margin = new Thickness(0, 0, 0, 14);
         }
 
         // Reads the state on a worker, then shows what is missing (or hides itself).
@@ -107,7 +107,7 @@ namespace MetricLens.Viewer
             g.Children.Add(mark);
             var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
             text.Children.Add(new TextBlock { Text = it.Done || it.Todo.Length == 0 ? it.Title : it.Todo, Foreground = it.Done ? Ui.Muted : Ui.Text, FontWeight = it.Done ? FontWeights.Normal : FontWeights.SemiBold });
-            if (!it.Done) text.Children.Add(new TextBlock { Text = it.Next, Foreground = Ui.Muted, FontSize = 12, TextWrapping = TextWrapping.Wrap });
+            if (!it.Done) text.Children.Add(new TextBlock { Text = it.Next, Foreground = Ui.Muted, FontSize = 14, TextWrapping = TextWrapping.Wrap });
             Grid.SetColumn(text, 1);
             g.Children.Add(text);
             if (!it.Done && it.ActionText.Length > 0)
@@ -141,7 +141,7 @@ namespace MetricLens.Viewer
                     break;
                 case Checklist.ActSensors: _main.ShowPage("Collector"); break;
                 case Checklist.ActStorage: _main.ShowPage("Storage"); break;
-                case Checklist.ActBenchmarks: _main.ShowPage("Benchmarks"); break;
+                case Checklist.ActBenchmarks: _main.ShowPage("Captures"); break;
             }
         }
     }

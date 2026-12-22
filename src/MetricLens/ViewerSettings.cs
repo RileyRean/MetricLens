@@ -30,7 +30,7 @@ namespace MetricLens.Viewer
         public bool SetupDone { get; set; } = false;
         public bool SetupDismissed { get; set; } = false;
 
-        // Startup and tray (Settings, Startup). StartWithWindows mirrors this user's scheduled task (StartupTask), which is
+        // Startup and tray (Settings, App). StartWithWindows mirrors this user's scheduled task (StartupTask), which is
         // checked at every start. StartInTray: started with Windows, the window stays hidden behind the tray icon.
         // MinimizeToTray / CloseToTray: minimize or the close button hide the window to the tray instead (Quit is on the
         // tray icon's menu then).
@@ -48,12 +48,12 @@ namespace MetricLens.Viewer
         // No longer used: updates always come from UpdateRelease.DefaultRepo (kept so older viewer.json files still load).
         public string UpdateRepo { get; set; } = "";
 
-        // When a run counts as at a thermal, power or current limit (Settings, Analysis; the Compare page's bands and
+        // When a run counts as at a thermal, power or current limit (Compare, Limits; the Compare page's bands and
         // "Time at limit").
         public LimitSettings Limits { get; set; } = new LimitSettings();
         // The value of the Visible range table's "Above" column per unit ("°C" -> 95); a unit without one shows none.
         public Dictionary<string, double> Above { get; set; } = new Dictionary<string, double> { { "°C", 95 } };
-        // In-game overlay through RivaTuner Statistics Server (Settings, Overlay): on or off, and which values (RtssText keys).
+        // In-game overlay through RivaTuner Statistics Server (Settings, In-game overlay): on or off, and which values (RtssText keys).
         public bool RtssOverlay { get; set; } = false;
         public List<string> RtssValues { get; set; } = new List<string>(MetricLens.Rtss.RtssText.Default);
         // Stress test page: the Cinebench program chosen last (checked again before every start), tool and length.
@@ -75,12 +75,12 @@ namespace MetricLens.Viewer
             public double AnchorT { get; set; }
             public double Offset { get; set; }
         }
-        // Custom sensors (Settings, Custom sensors): sums, differences, ratios and products of other sensors, computed when a
+        // Custom sensors (Compare, Custom sensors): sums, differences, ratios and products of other sensors, computed when a
         // run is opened and shown as /derived/custom/<slug> series (MetricLens.Data.CustomSensors).
         public List<MetricLens.Data.CustomSensorDef> CustomSensors { get; set; } = new List<MetricLens.Data.CustomSensorDef>();
         // Replay speed on Compare (1, 5, 20 or 60 times real time).
         public int ReplaySpeed { get; set; } = 5;
-        // Appearance (Settings, Appearance): "dark", "light" or "system" (Windows' app mode), and the language: "" for
+        // Appearance (Settings, App): "dark", "light" or "system" (Windows' app mode), and the language: "" for
         // Windows' display language (when MetricLens has it), "en", or a language file's code (Languages).
         public string Theme { get; set; } = "dark";
         public string Language { get; set; } = "";

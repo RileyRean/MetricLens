@@ -14,21 +14,16 @@ using MetricLens.Data;
 
 namespace MetricLens.Viewer
 {
-    // A page of the main window in RogControl's style: a big title, a short note, then the content in a card that fills
-    // the rest of the height. TitleRow holds the title; a page may dock controls next to it (left) or at its end (right).
+    // A page of the main window below its place's title and tabs (PlaceView): a row for the page's own controls (left and
+    // right), a short note, then the content, which fills the rest of the height.
     public abstract class Page : DockPanel
     {
         protected readonly DockPanel TitleRow = new DockPanel { LastChildFill = false };
 
-        protected Page(string title, string note)
+        protected Page(string note)
         {
-            Margin = new Thickness(18, 12, 18, 14);
-            var head = new StackPanel();
-            var t = new TextBlock { Text = Loc.Of(title), FontSize = 20, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 2), VerticalAlignment = VerticalAlignment.Center };
-            DockPanel.SetDock(t, Dock.Left);
-            TitleRow.Children.Add(t);
-            head.Children.Add(TitleRow);
-            if (!string.IsNullOrEmpty(note)) head.Children.Add(Ui.Note(note));
+            Margin = new Thickness(28, 2, 28, 14);
+            var head = Ui.Stack(TitleRow, string.IsNullOrEmpty(note) ? null : Ui.Note(note));
             SetDock(head, Dock.Top);
             Children.Add(head);
         }
@@ -70,7 +65,7 @@ namespace MetricLens.Viewer
 
 
         public RecordingsPage(Workspace ws, Action toCompare)
-            : base("Recordings", Loc.T("Each benchmark run is saved with the minute before and after; sessions hold everything since a start of Windows. Click runs to choose them, then Compare. Recordings you keep are never deleted."))
+            : base(Loc.T("Click runs to choose them, then Compare; double-click one to open it. Right-click a run to keep, rename or delete it."))
         {
             _ws = ws;
             _toCompare = toCompare;
@@ -87,7 +82,7 @@ namespace MetricLens.Viewer
                 _filters[i].Checked += (s, a) => { if (_filter == f) return; _filter = f; _limit = Batch; _anchor = null; _selected.Clear(); Show(); _scroll.ScrollToTop(); };
             }
             var seg = Ui.Segmented("recordings-filter", _filters);
-            seg.Margin = new Thickness(20, 0, 0, 0);
+            seg.Margin = new Thickness(0);
             DockPanel.SetDock(seg, Dock.Left);
             TitleRow.Children.Add(seg);
             // Search by name, benchmark, label, note and tags (every word must be found; #word only in tags). Ctrl+F.
@@ -355,13 +350,13 @@ namespace MetricLens.Viewer
             {
                 title = Loc.T("No recordings yet");
                 text = setUp ? Loc.T("The collector saves a session from every start of Windows and a capture of every benchmark it recognizes. They show here as soon as there is one.")
-                    : Loc.T("Run the setup (Settings, Run setup) to record from every start of Windows and save every benchmark run.");
+                    : Loc.T("Run the setup (Collector, Status) to record from every start of Windows and save every benchmark run.");
             }
             else switch (_filter)
             {
                 case Benchmarks:
                     title = Loc.T("No benchmark runs yet");
-                    text = Loc.T("Start a benchmark the collector knows (Benchmarks in the menu lists them) and its run is saved here with the minute before and after, or use Capture on the Compare page for any test.")
+                    text = Loc.T("Start a benchmark the collector knows (Collector, Captures lists them) and its run is saved here with the minute before and after, or use Start capture on Home for any test.")
                         + (sessions > 0 ? Loc.F(" Your everyday recordings are under Sessions ({0}).", sessions) : "");
                     break;
                 case Sessions:
@@ -375,7 +370,7 @@ namespace MetricLens.Viewer
                     break;
             }
             var s = new StackPanel { Margin = new Thickness(4, 8, 4, 4) };
-            s.Children.Add(new TextBlock { Text = title, FontSize = 15, FontWeight = FontWeights.SemiBold });
+            s.Children.Add(new TextBlock { Text = title, FontSize = 17, FontWeight = FontWeights.SemiBold });
             if (text.Length > 0) s.Children.Add(Ui.Note(text));
             return Ui.Card(s, 0);
         }
@@ -393,7 +388,7 @@ namespace MetricLens.Viewer
         {
             _list.Children.Add(new TextBlock
             {
-                Text = text.ToUpper(CultureInfo.CurrentCulture), Foreground = Ui.Muted, FontSize = 11, FontWeight = FontWeights.SemiBold,
+                Text = text.ToUpper(CultureInfo.CurrentCulture), Foreground = Ui.Muted, FontSize = 13, FontWeight = FontWeights.SemiBold,
                 Margin = new Thickness(2, _list.Children.Count == 0 ? 2 : 12, 0, 6)
             });
         }
@@ -423,8 +418,8 @@ namespace MetricLens.Viewer
         {
             return new Border
             {
-                Child = new TextBlock { Text = text, FontSize = 11, Foreground = fg },
-                Background = Ui.Br("#2C2E36"), CornerRadius = new CornerRadius(4), Padding = new Thickness(6, 1, 6, 2),
+                Child = new TextBlock { Text = text, FontSize = 13, Foreground = fg },
+                Background = Ui.Br("#3A4049"), CornerRadius = new CornerRadius(4), Padding = new Thickness(6, 1, 6, 2),
                 Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center
             };
         }
@@ -456,7 +451,7 @@ namespace MetricLens.Viewer
                 Item = it;
                 Live = live;
                 Background = Ui.Surface;
-                BorderBrush = Ui.Br("#373737");
+                BorderBrush = Ui.Br("#434953");
                 BorderThickness = new Thickness(1);
                 CornerRadius = new CornerRadius(6);
                 Padding = padding;
@@ -482,8 +477,8 @@ namespace MetricLens.Viewer
 
             void Paint()
             {
-                Background = _sel ? Ui.Br("#262A36") : IsMouseOver ? Ui.Br("#2A2B31") : Ui.Surface;
-                BorderBrush = _sel ? Ui.Accent : Ui.Br("#373737");
+                Background = _sel ? Ui.Br("#3A4049") : IsMouseOver ? Ui.Br("#343941") : Ui.Surface;
+                BorderBrush = _sel ? Ui.Accent : Ui.Br("#434953");
             }
         }
 
@@ -494,15 +489,15 @@ namespace MetricLens.Viewer
             static readonly string[] Keys = { "cpu.temp", "cpu.power", "gpu.temp", "gpu.power" };
             static readonly string[] Labels = { Loc.K("CPU temp"), Loc.K("CPU power"), Loc.K("GPU temp"), Loc.K("GPU power") };
             readonly TextBlock[] _values = new TextBlock[4];
-            readonly TextBlock _meta = new TextBlock { Foreground = Ui.Muted, FontSize = 12, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+            readonly TextBlock _meta = new TextBlock { Foreground = Ui.Muted, FontSize = 14, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
             // Hardware errors (red), alerts and RogControl's settings, once the numbers are read; hidden when there are none.
-            readonly TextBlock _extra = new TextBlock { FontSize = 12, Margin = new Thickness(0, 3, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis, Visibility = Visibility.Collapsed };
+            readonly TextBlock _extra = new TextBlock { FontSize = 14, Margin = new Thickness(0, 3, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis, Visibility = Visibility.Collapsed };
             readonly bool _withDate;
             public readonly Button ComparePrevious;
             // The user's label, tags and note under the name; the score (big) and score per watt before the numbers.
-            readonly TextBlock _notes = new TextBlock { Foreground = Ui.Muted, FontSize = 12, Margin = new Thickness(0, 3, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis, Visibility = Visibility.Collapsed };
+            readonly TextBlock _notes = new TextBlock { Foreground = Ui.Muted, FontSize = 14, Margin = new Thickness(0, 3, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis, Visibility = Visibility.Collapsed };
             readonly TextBlock _score = Fmt.Tabular(new TextBlock { Text = "", FontSize = 20, FontWeight = FontWeights.SemiBold, Foreground = Ui.Text });
-            readonly TextBlock _perWatt = Fmt.Tabular(new TextBlock { Foreground = Ui.Muted, FontSize = 11 });
+            readonly TextBlock _perWatt = Fmt.Tabular(new TextBlock { Foreground = Ui.Muted, FontSize = 13 });
             readonly StackPanel _scoreCell = new StackPanel { Width = 118, Visibility = Visibility.Hidden, Margin = new Thickness(0, 0, 8, 0) };
             RunMeta _metaShown;
             RunSummary _sumShown;
@@ -518,7 +513,7 @@ namespace MetricLens.Viewer
                 grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto, SharedSizeGroup = "Actions" });
                 grid.Children.Add(Box);
 
-                var name = new TextBlock { Text = it.Title, ToolTip = it.Title, FontSize = 16, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
+                var name = new TextBlock { Text = it.Title, ToolTip = it.Title, FontSize = 17, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
                 var line = new DockPanel { Margin = new Thickness(0, 3, 0, 0), LastChildFill = true };
                 var tags = new StackPanel { Orientation = Orientation.Horizontal };
                 AddTags(tags, it, live);
@@ -534,7 +529,7 @@ namespace MetricLens.Viewer
                 grid.Children.Add(left);
 
                 var nums = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-                _scoreCell.Children.Add(new TextBlock { Text = Loc.T("Score"), Foreground = Ui.Muted, FontSize = 11 });
+                _scoreCell.Children.Add(new TextBlock { Text = Loc.T("Score"), Foreground = Ui.Muted, FontSize = 13 });
                 _scoreCell.Children.Add(_score);
                 _scoreCell.Children.Add(_perWatt);
                 nums.Children.Add(_scoreCell);
@@ -543,7 +538,7 @@ namespace MetricLens.Viewer
                     var v = Fmt.Tabular(new TextBlock { Text = "–", FontSize = 18, FontWeight = FontWeights.SemiBold, Foreground = Ui.Text });
                     _values[i] = v;
                     var cell = new StackPanel { Width = 82 };
-                    cell.Children.Add(new TextBlock { Text = Loc.Of(Labels[i]), Foreground = Ui.Muted, FontSize = 11 });
+                    cell.Children.Add(new TextBlock { Text = Loc.Of(Labels[i]), Foreground = Ui.Muted, FontSize = 13 });
                     cell.Children.Add(v);
                     nums.Children.Add(cell);
                 }
@@ -555,7 +550,7 @@ namespace MetricLens.Viewer
                 var acts = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(6, 0, 0, 0) };
                 if (previous != null)
                 {
-                    ComparePrevious = ActionButton(Loc.T("Compare with previous"), Loc.F("Open this run and the {0} run before it ({1}) side by side", it.Benchmark, previous.Started.ToString("d MMM, HH:mm", CultureInfo.CurrentCulture)));
+                    ComparePrevious = ActionButton(Loc.T("vs previous"), Loc.F("Open this run and the {0} run before it ({1}) side by side", it.Benchmark, previous.Started.ToString("d MMM, HH:mm", CultureInfo.CurrentCulture)));
                     acts.Children.Add(ComparePrevious);
                 }
                 Open.HorizontalAlignment = HorizontalAlignment.Right;
@@ -617,7 +612,7 @@ namespace MetricLens.Viewer
                 _scoreCell.Visibility = Visibility.Visible;
                 _score.Inlines.Clear();
                 _score.Inlines.Add(new System.Windows.Documents.Run(Scores.Format(m.Score.Value)));
-                if (m.ScoreUnit.Length > 0) _score.Inlines.Add(new System.Windows.Documents.Run(" " + m.ScoreUnit) { FontSize = 11, FontWeight = FontWeights.Normal, Foreground = Ui.Muted });
+                if (m.ScoreUnit.Length > 0) _score.Inlines.Add(new System.Windows.Documents.Run(" " + m.ScoreUnit) { FontSize = 13, FontWeight = FontWeights.Normal, Foreground = Ui.Muted });
                 double pw = Scores.PerWatt(m.Score, _sumShown);
                 _perWatt.Text = double.IsNaN(pw) ? "" : Scores.Format(pw) + " " + Scores.PerWattUnit(m.ScoreUnit);
                 _scoreCell.ToolTip = Loc.T("The benchmark's score") + (m.ScoreSource.Length > 0 && m.ScoreSource != "manual" ? Loc.F(" (imported: {0})", m.ScoreSource) : "")
@@ -638,7 +633,7 @@ namespace MetricLens.Viewer
                     v.Inlines.Clear();
                     if (h == null) { v.Text = "–"; v.ToolTip = Loc.T("Not in this recording"); continue; }
                     v.Inlines.Add(new System.Windows.Documents.Run(Fmt.Avg(h)));
-                    if (h.Unit.Length > 0) v.Inlines.Add(new System.Windows.Documents.Run(" " + h.Unit) { FontSize = 11, FontWeight = FontWeights.Normal, Foreground = Ui.Muted });
+                    if (h.Unit.Length > 0) v.Inlines.Add(new System.Windows.Documents.Run(" " + h.Unit) { FontSize = 13, FontWeight = FontWeights.Normal, Foreground = Ui.Muted });
                     v.ToolTip = Loc.F("{0}: average {1} {2}, {3}", h.Label, Fmt.Avg(h), h.Unit, Fmt.Peak(h)) + (sum.HasBenchmark ? Loc.T(" (over the benchmark)") : Loc.T(" (over the whole recording)"));
                 }
             }
@@ -938,7 +933,7 @@ namespace MetricLens.Viewer
         }
     }
 
-    // Sensors: what the graphs show, grouped like the graphs, with the same short names.
+    // Compare, Shown sensors: what the graphs show, grouped like the graphs, with the same short names.
     public sealed class SensorsPage : Page
     {
         readonly Workspace _ws;
@@ -949,7 +944,7 @@ namespace MetricLens.Viewer
         bool _stale = true;
 
         public SensorsPage(Workspace ws)
-            : base("Sensors", Loc.T("What the graphs show. A sensor has the same name in every recording, so it shows for every run that has it. Essentials picks package temperatures, total loads, package powers, fans and average clocks."))
+            : base(Loc.T("What the graphs show, for every run that has the sensor. Essentials picks temperatures, loads, powers, fans and average clocks."))
         {
             _ws = ws;
             var ess = Ui.Button(Loc.T("Essentials"));
@@ -960,7 +955,11 @@ namespace MetricLens.Viewer
             none.Click += (s, a) => _ws.SelectOnly(new string[0]);
             _search.Box.ToolTip = Loc.T("Filter the list by name, hardware or type");
             _search.Search += q => FillTree();
-            var top = Ui.Stack(Ui.Buttons(ess, all, none), _search);
+            // The search and the three choices share a line; it wraps on a narrow window.
+            _search.Margin = new Thickness(0, 0, 14, 6);
+            foreach (var b in new[] { ess, all, none }) b.Margin = new Thickness(0, 0, 8, 6);
+            var top = new WrapPanel();
+            foreach (var x in new UIElement[] { _search, ess, all, none }) top.Children.Add(x);
             var dock = new DockPanel();
             DockPanel.SetDock(top, Dock.Top);
             dock.Children.Add(top);

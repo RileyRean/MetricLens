@@ -19,7 +19,7 @@ namespace MetricLens.Viewer
     {
         readonly MainWindow _main;
         readonly Workspace _ws;
-        readonly ComboBox _bench = new ComboBox { MinWidth = 240, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(20, 0, 0, 0) };
+        readonly ComboBox _bench = new ComboBox { MinWidth = 240, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0) };
         readonly StackPanel _content = new StackPanel();
         readonly TextBlock _status = Ui.Status();
         List<LibraryItem> _items = new List<LibraryItem>();
@@ -27,7 +27,7 @@ namespace MetricLens.Viewer
         bool _filling;
 
         public HistoryPage(MainWindow main)
-            : base("History", Loc.T("Every run of a benchmark over time: did the repaste, the undervolt or the new driver change anything? Labels and notes show next to the points; click a point to open that run."))
+            : base(Loc.T("Every run of a benchmark over time: did the repaste, the undervolt or the new driver change anything? Click a point to open that run."))
         {
             _main = main;
             _ws = main.Workspace;
@@ -65,11 +65,11 @@ namespace MetricLens.Viewer
             {
                 _status.Text = "";
                 _content.Children.Clear();
-                var go = Ui.Button(Loc.T("Benchmarks list"), Loc.T("Which programs count as benchmarks."));
-                go.Click += (s, a) => _main.ShowPage("Benchmarks");
+                var go = Ui.Button(Loc.T("Benchmark programs"), Loc.T("Which programs count as benchmarks."));
+                go.Click += (s, a) => _main.ShowPage("Captures");
                 _content.Children.Add(Ui.Card(Ui.Stack(
                     Ui.Title(Loc.T("No benchmark runs yet")),
-                    Ui.Note(Loc.T("Each run of a benchmark from the Benchmarks list is saved as a capture. Once a benchmark has runs, they show here over time with their scores, temperatures and power.")),
+                    Ui.Note(Loc.T("Each run of a benchmark is saved as a capture. Once a benchmark has runs, they show here over time with their scores, temperatures and power.")),
                     Ui.Buttons(go)), 0));
                 return;
             }
@@ -143,7 +143,7 @@ namespace MetricLens.Viewer
             if (lines.Count == 0) return Ui.Card(Ui.Stack(Ui.Title(title), Ui.Note(Loc.T("No run has these sensors."))));
             var chart = new HistoryChart(pts, lines, unit, fmt, 190) { Margin = new Thickness(0, 6, 0, 0) };
             chart.PointClicked += OpenRun;
-            return Ui.Card(Ui.Stack(Ui.Title(title), new TextBlock { Text = note, Foreground = Ui.Muted, FontSize = 12, TextWrapping = TextWrapping.Wrap }, chart));
+            return Ui.Card(Ui.Stack(Ui.Title(title), new TextBlock { Text = note, Foreground = Ui.Muted, FontSize = 14, TextWrapping = TextWrapping.Wrap }, chart));
         }
 
         // Every run as a row, newest first: date, label and note, score, temperatures and power. A click opens it.
@@ -160,7 +160,7 @@ namespace MetricLens.Viewer
                     N(p.CpuTemp, "°C"), N(p.GpuTemp, "°C"), N(p.Power, "W"), false);
                 string path = p.Path;
                 var box = new Border { Child = row, Background = System.Windows.Media.Brushes.Transparent, CornerRadius = new CornerRadius(4), Cursor = Cursors.Hand, ToolTip = Loc.F("Open on the Compare page\n{0}", path) };
-                box.MouseEnter += (a, b) => box.Background = Ui.Br("#2C2E36");
+                box.MouseEnter += (a, b) => box.Background = Ui.Br("#3A4049");
                 box.MouseLeave += (a, b) => box.Background = System.Windows.Media.Brushes.Transparent;
                 box.MouseLeftButtonUp += (a, b) => OpenRun(path);
                 s.Children.Add(box);
@@ -181,7 +181,7 @@ namespace MetricLens.Viewer
                 var t = new TextBlock
                 {
                     Text = cells[i], VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis,
-                    Foreground = head || i == 0 ? Ui.Muted : Ui.Text, FontSize = head ? 11.5 : 13,
+                    Foreground = head || i == 0 ? Ui.Muted : Ui.Text, FontSize = head ? 13 : 15,
                     TextAlignment = i >= 2 ? TextAlignment.Right : TextAlignment.Left, Margin = new Thickness(i == 0 ? 8 : 0, 0, i == cells.Length - 1 ? 8 : 6, 0)
                 };
                 Grid.SetColumn(t, i);

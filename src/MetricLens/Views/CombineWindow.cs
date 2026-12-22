@@ -66,7 +66,7 @@ namespace MetricLens.Viewer
             var buttons = Ui.Buttons(_open, _save, close);
             buttons.Margin = new Thickness(18, 8, 18, 10);
             var dock = new DockPanel();
-            var bar = new Border { Child = buttons, Background = Ui.Br("#C0141416"), BorderBrush = Ui.Br("#2E2F36"), BorderThickness = new Thickness(0, 1, 0, 0) };
+            var bar = new Border { Child = buttons, Background = Ui.Br("#1D2024"), BorderBrush = Ui.Br("#434953"), BorderThickness = new Thickness(0, 1, 0, 0) };
             DockPanel.SetDock(bar, Dock.Bottom);
             dock.Children.Add(bar);
             dock.Children.Add(scroll);

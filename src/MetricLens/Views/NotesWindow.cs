@@ -37,7 +37,7 @@ namespace MetricLens.Viewer
             _sum = sum;
             _readOnly = readOnly != null;
             Title = Loc.T("Notes and score");
-            Width = 520;
+            Width = 580;
             SizeToContent = SizeToContent.Height;
             ResizeMode = ResizeMode.NoResize;
             WindowStartupLocation = WindowStartupLocation.CenterOwner;
@@ -83,7 +83,7 @@ namespace MetricLens.Viewer
             scoreRow.Children.Add(clear);
 
             var body = new StackPanel { Margin = new Thickness(18, 12, 18, 16) };
-            body.Children.Add(new TextBlock { Text = title, FontSize = 16, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, ToolTip = path });
+            body.Children.Add(new TextBlock { Text = title, FontSize = 17, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, ToolTip = path });
             body.Children.Add(Ui.Note(Loc.F("Saved next to the recording ({0}); the recording itself is not changed.", Path.GetFileName(RunMeta.PathFor(path)))));
             body.Children.Add(Label(Loc.T("Label")));
             body.Children.Add(_label);
@@ -112,7 +112,7 @@ namespace MetricLens.Viewer
 
         static TextBlock Label(string text)
         {
-            return new TextBlock { Text = text, Foreground = Ui.Muted, FontSize = 12 };
+            return new TextBlock { Text = text, Foreground = Ui.Muted, FontSize = 14 };
         }
 
         void ShowSource()

@@ -7,12 +7,14 @@ namespace MetricLens
     // The viewer's light theme as a translation of its dark colours: every colour the viewer uses (Ui.Br("#...") in code,
     // '#...' in App.xaml) is written as its dark value, and the light theme swaps each for the value here. One table for
     // code and styles, so a colour cannot be light in one place and dark in another. Colours not listed are the same in
-    // both themes (the accent, the close button's red, white text on the accent). Plain data (no WPF) so the tests can
+    // both themes (the close button's red, the collector's state colours). Plain data (no WPF) so the tests can
     // check contrast and that every colour in the viewer's sources has a light value.
     public static class ThemeColors
     {
         // The light card and page backgrounds the contrast checks use.
-        public const string LightSurface = "#FFFFFF", LightPage = "#F4F4F6";
+        public const string LightSurface = "#FFFFFF", LightPage = "#F1F2F4";
+        // The dark ones (RogControl's greys).
+        public const string DarkSurface = "#2D3137", DarkPage = "#24272C";
 
         // Dark series colours (Ui.Slots) and their light-background steps: the same hues, darker, each at least 3:1
         // against the light card (WCAG 2.x non-text contrast for chart lines), checked by ThemeTests.
@@ -22,8 +24,9 @@ namespace MetricLens
         // Colours that stay as they are in the light theme (listed so the source check knows they were thought about).
         public static readonly HashSet<string> Same = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
-            "#3A5FCD", "#4A6FE0", "#2F4FB0", "#303A5FCD", "#663A5FCD", // accent, its hover and press, selection, search glow
-            "#FFFFFF", "#E81123", "#B50E1C", "#E22E3A"                  // text on the accent, close button, menu bar
+            "#E81123", "#B50E1C",                                       // close button
+            // The colour of the collector's state (Home, the left rail, the tray panel) and the dark text and buttons on it.
+            "#3FAE86", "#E0912A", "#9AA3B0", "#111315", "#F1F2F4", "#26111315", "#40111315", "#99111315", "#BF111315", "#D9111315"
         };
 
         // Dark value -> light value.
@@ -33,27 +36,19 @@ namespace MetricLens
         {
             var m = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
             {
-                // text
-                { "#E6E6E6", "#1F1F23" }, { "#F0F0F0", "#1F1F23" }, { "#DDDDDD", "#2A2A30" }, { "#D8D8D8", "#2A2A30" },
-                { "#F4F4F6", "#1F1F23" }, { "#C4C4CA", "#4A4B53" }, { "#C8C8C8", "#55565E" }, { "#A8A8A8", "#5C5D66" }, { "#9C9C9C", "#6E6F78" }, { "#8A8A8A", "#7F7F86" },
-                { "#7A7A7A", "#9A9BA3" }, { "#555555", "#B8B9C0" },
+                // text (and the light fill of the main button, whose own text is #16181B)
+                { "#F0F1F3", "#1C1F23" }, { "#C8CED6", "#3F444C" }, { "#B2B9C3", "#565D67" }, { "#98A2B0", "#6E7681" }, { "#8A93A1", "#7C8490" },
+                { "#16181B", "#FFFFFF" }, { "#DDE0E5", "#3A3F47" },
                 // status (also text): darker steps that read on white
-                { "#7BD88F", "#1E8A3C" }, { "#FFB74D", "#9A4F00" }, { "#FF6E6E", "#C62828" },
+                { "#5CC49C", "#1B7A57" }, { "#F0C064", "#8A5300" }, { "#F6A599", "#B3372B" }, { "#F08A7C", "#C4493B" },
                 { "#26FF6E6E", "#2EE53935" }, { "#22FFB74D", "#33FFA726" },
-                // surfaces
-                { "#242424", "#FFFFFF" }, { "#1B1B1F", "#F4F4F6" }, { "#1E1F24", "#F6F6F8" }, { "#141414", "#ECECEF" },
-                { "#14141A", "#FFFFFF" }, { "#2B2B2B", "#FFFFFF" }, { "#2B2B2F", "#FFFFFF" }, { "#1F2129", "#E6E8EE" },
-                { "#F02B2B2F", "#F8FFFFFF" },
-                // hover and selection backgrounds
-                { "#353535", "#ECEDF1" }, { "#262626", "#ECEDF1" }, { "#26262B", "#E4E5EA" }, { "#2C2E36", "#E6E8EE" },
-                { "#262A36", "#E3E9F8" }, { "#2A2B31", "#F0F1F4" }, { "#33363F", "#E6E8EE" }, { "#454A5A", "#D7DBE6" },
-                { "#3A3C46", "#D3D6DF" },
-                // lines and borders
-                { "#2E2F36", "#DCDDE2" }, { "#34353C", "#D9DAE0" }, { "#373737", "#DADBE0" }, { "#383838", "#CFD0D6" },
-                { "#3A3B42", "#C9CAD0" }, { "#2C2D33", "#E6E7EB" }, { "#3A3D48", "#C4C6CE" }, { "#454545", "#C4C6CE" }, { "#707070", "#85868E" },
-                { "#4A4C57", "#B9BCC6" }, { "#4A4B55", "#C4C6CE" },
-                // see-through bars over the dotted backdrop (title bar, menu, toolbars, status bar)
-                { "#B3141416", "#CCF7F7F9" }, { "#C0141416", "#D9F7F7F9" }, { "#B30E0E10", "#CCF0F0F3" }, { "#A6121214", "#B3F4F4F6" },
+                // surfaces: card, page, the left rail and insets, boxes to fill in and pop-ups
+                { "#2D3137", "#FFFFFF" }, { "#24272C", "#F1F2F4" }, { "#1D2024", "#E6E9ED" }, { "#1B1E22", "#FFFFFF" }, { "#F01B1E22", "#F8FFFFFF" },
+                // hover, chosen and pressed
+                { "#2A2E34", "#ECEEF1" }, { "#343941", "#DDE1E6" }, { "#3A4049", "#D3D8DF" }, { "#4A515C", "#C3C9D2" },
+                { "#4A3A3C", "#FBE9E7" }, { "#6B4644", "#F3CFCA" }, { "#30F0F1F3", "#301C1F23" }, { "#66F0C064", "#66F0B429" },
+                // lines, and the borders of controls
+                { "#434953", "#D5D8DE" }, { "#6B7380", "#858C97" },
                 // caption buttons: a dark veil instead of a light one
                 { "#33FFFFFF", "#1A000000" }, { "#22FFFFFF", "#26000000" },
             };

@@ -28,7 +28,7 @@ namespace MetricLens.Viewer
         {
             _ws = ws;
             _toRecordings = toRecordings;
-            Margin = new Thickness(14, 12, 14, 12);
+            Margin = new Thickness(28, 12, 14, 12);
             ws.Rebuild += Build;
             ws.LegendChanged += Build;
             ws.Redraw += () => { foreach (var c in _charts) c.Invalidate(true); SyncRange(); };
@@ -159,12 +159,12 @@ namespace MetricLens.Viewer
             var chevron = new TextBlock { Text = folded ? "" : "", FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 10, Foreground = Ui.Muted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
             var title = new StackPanel { Orientation = Orientation.Horizontal, Background = Brushes.Transparent, Cursor = Cursors.Hand, ToolTip = folded ? Loc.T("Show this graph") : Loc.T("Fold this graph") };
             title.Children.Add(chevron);
-            title.Children.Add(new TextBlock { Text = g.Title, FontSize = 14, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
+            title.Children.Add(new TextBlock { Text = g.Title, FontSize = 16, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
             int hidden = g.Series.Count(s => !_ws.Visible(s));
             title.Children.Add(new TextBlock
             {
                 Text = "   " + (g.Series.Count == 1 ? Loc.T("1 sensor") : Loc.F("{0} sensors", g.Series.Count)) + (hidden > 0 ? Loc.F(", {0} hidden", hidden) : ""),
-                Foreground = Ui.Muted, FontSize = 11, VerticalAlignment = VerticalAlignment.Center
+                Foreground = Ui.Muted, FontSize = 13, VerticalAlignment = VerticalAlignment.Center
             });
             title.MouseLeftButtonUp += (s, a) =>
             {
@@ -191,7 +191,7 @@ namespace MetricLens.Viewer
                     string label = r.Label;
                     string text = r.Letter + (label.Length > 0 ? "  ·  " + label : "") + "  ·  " + what + when;
                     var col = new StackPanel { Margin = new Thickness(i == 0 ? 0 : 6, 0, i == _ws.Runs.Count - 1 ? 0 : 6, 0) };
-                    col.Children.Add(new TextBlock { Text = text, ToolTip = text, Foreground = Ui.Muted, FontSize = 11, Margin = new Thickness(0, 6, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis });
+                    col.Children.Add(new TextBlock { Text = text, ToolTip = text, Foreground = Ui.Muted, FontSize = 13, Margin = new Thickness(0, 6, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis });
                     col.Children.Add(Add(new Chart(_ws, g, r, 180)));
                     Grid.SetColumn(col, i);
                     grid.Children.Add(col);
@@ -247,7 +247,7 @@ namespace MetricLens.Viewer
                 var dash = new Line { X1 = 0, X2 = 18, Y1 = 1.5, Y2 = 1.5, Stroke = Ui.Muted, StrokeThickness = 2, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) };
                 if (r.Dash != null) dash.StrokeDashArray = new DoubleCollection(r.Dash);
                 item.Children.Add(dash);
-                item.Children.Add(new TextBlock { Text = r.ShortHeading, Foreground = Ui.Muted, FontSize = 11.5 });
+                item.Children.Add(new TextBlock { Text = r.ShortHeading, Foreground = Ui.Muted, FontSize = 13 });
                 row.Children.Add(item);
             }
             return row;
@@ -310,7 +310,7 @@ namespace MetricLens.Viewer
 
         BitmapSource RenderNow(double w, double h)
         {
-            var head = new FormattedText(RunsCaption(), System.Globalization.CultureInfo.CurrentCulture, FlowDirection.LeftToRight, new Typeface("Segoe UI"), 12, Ui.Text, 1.0)
+            var head = new FormattedText(RunsCaption(), System.Globalization.CultureInfo.CurrentCulture, FlowDirection.LeftToRight, new Typeface(Ui.Font, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal), 12, Ui.Text, 1.0)
             {
                 MaxTextWidth = Math.Max(10, w - 28), MaxLineCount = 4, Trimming = TextTrimming.CharacterEllipsis
             };
