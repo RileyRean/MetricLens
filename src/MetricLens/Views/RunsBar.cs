@@ -585,7 +585,7 @@ namespace MetricLens.Viewer
         {
             var anchor = new ComboBox
             {
-                MinWidth = 130, MaxWidth = 260, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 0),
+                MinWidth = 130, MaxWidth = 260, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 0),
                 ToolTip = Loc.F("Time 0 of run {0}: {1}. Pick the same event in every run to line them up.", r.Letter, r.AnchorText)
             };
             // Items with a template that cuts a long name with "…" (the plain text of a ComboBoxItem would be clipped).

@@ -37,6 +37,10 @@ namespace MetricLens.Tests
                 foreach (var status in new[] { "#7BD88F", "#FFB74D", "#FF6E6E" })
                     Assert.True(ThemeColors.Contrast(Lt(status), bg) >= 4.0, status + " on " + bg);
             }
+            // The left menu: headings and items on its panel (over the page), dark and light; borders of boxes to fill in.
+            Assert.True(ThemeColors.Contrast("#F4F4F6", "#121214") >= 7 && ThemeColors.Contrast(Lt("#F4F4F6"), ThemeColors.LightPage) >= 7, "menu headings");
+            Assert.True(ThemeColors.Contrast("#C4C4CA", "#121214") >= 7 && ThemeColors.Contrast(Lt("#C4C4CA"), ThemeColors.LightPage) >= 7, "menu items");
+            Assert.True(ThemeColors.Contrast("#707070", "#242424") >= 3 && ThemeColors.Contrast(Lt("#707070"), ThemeColors.LightSurface) >= 3, "control borders");
             // White text on the accent stays readable (Primary buttons, chosen segments).
             Assert.True(ThemeColors.Contrast("#FFFFFF", "#3A5FCD") >= 4.5);
         }

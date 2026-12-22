@@ -11,7 +11,7 @@ namespace MetricLens.Viewer
     public sealed class SearchBox : Grid
     {
         public readonly TextBox Box = new TextBox { VerticalContentAlignment = VerticalAlignment.Center, Padding = new Thickness(22, 2, 6, 2) };
-        readonly TextBlock _hint = new TextBlock { Foreground = Ui.Muted, IsHitTestVisible = false, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(26, 0, 0, 0), FontSize = 12.5 };
+        readonly TextBlock _hint = new TextBlock { Foreground = Ui.Muted, IsHitTestVisible = false, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(26, 0, 8, 0), FontSize = 12.5, TextTrimming = TextTrimming.CharacterEllipsis };
         readonly DispatcherTimer _delay = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(220) };
 
         // The text after the user stopped typing (or at once on Enter and Esc).

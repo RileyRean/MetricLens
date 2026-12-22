@@ -35,7 +35,7 @@ namespace MetricLens
             {
                 // text
                 { "#E6E6E6", "#1F1F23" }, { "#F0F0F0", "#1F1F23" }, { "#DDDDDD", "#2A2A30" }, { "#D8D8D8", "#2A2A30" },
-                { "#C8C8C8", "#55565E" }, { "#A8A8A8", "#5C5D66" }, { "#9C9C9C", "#6E6F78" }, { "#8A8A8A", "#7F7F86" },
+                { "#F4F4F6", "#1F1F23" }, { "#C4C4CA", "#4A4B53" }, { "#C8C8C8", "#55565E" }, { "#A8A8A8", "#5C5D66" }, { "#9C9C9C", "#6E6F78" }, { "#8A8A8A", "#7F7F86" },
                 { "#7A7A7A", "#9A9BA3" }, { "#555555", "#B8B9C0" },
                 // status (also text): darker steps that read on white
                 { "#7BD88F", "#1E8A3C" }, { "#FFB74D", "#9A4F00" }, { "#FF6E6E", "#C62828" },
@@ -50,7 +50,7 @@ namespace MetricLens
                 { "#3A3C46", "#D3D6DF" },
                 // lines and borders
                 { "#2E2F36", "#DCDDE2" }, { "#34353C", "#D9DAE0" }, { "#373737", "#DADBE0" }, { "#383838", "#CFD0D6" },
-                { "#3A3B42", "#C9CAD0" }, { "#2C2D33", "#E6E7EB" }, { "#3A3D48", "#C4C6CE" }, { "#454545", "#C4C6CE" },
+                { "#3A3B42", "#C9CAD0" }, { "#2C2D33", "#E6E7EB" }, { "#3A3D48", "#C4C6CE" }, { "#454545", "#C4C6CE" }, { "#707070", "#85868E" },
                 { "#4A4C57", "#B9BCC6" }, { "#4A4B55", "#C4C6CE" },
                 // see-through bars over the dotted backdrop (title bar, menu, toolbars, status bar)
                 { "#B3141416", "#CCF7F7F9" }, { "#C0141416", "#D9F7F7F9" }, { "#B30E0E10", "#CCF0F0F3" }, { "#A6121214", "#B3F4F4F6" },
