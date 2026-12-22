@@ -91,7 +91,7 @@ namespace MetricLens.Viewer
             DockPanel.SetDock(seg, Dock.Left);
             TitleRow.Children.Add(seg);
             // Search by name, benchmark, label, note and tags (every word must be found; #word only in tags). Ctrl+F.
-            _search.Margin = new Thickness(12, 0, 0, 0);
+            _search.Margin = new Thickness(12, 0, 10, 0);
             _search.Box.ToolTip = Loc.T("Find runs by name, benchmark, label, note or tag (#tag). Every word must match. Ctrl+F; Esc clears.");
             _search.Search += q => { _words = RunSearch.Words(q); _limit = Batch; _anchor = null; KeepVisibleChosen(); Show(); };
             // Notes saved anywhere (this page, Compare, Home) show on the cards at once.
@@ -122,7 +122,7 @@ namespace MetricLens.Viewer
             // buttons on the right (Clear, Compare, Open folder) keep their room on a narrow window.
             _search.Width = double.NaN;
             var searchHost = new Grid();
-            searchHost.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 172, MaxWidth = 292 });
+            searchHost.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 182, MaxWidth = 302 });
             searchHost.Children.Add(_search);
             TitleRow.LastChildFill = true;
             TitleRow.Children.Add(searchHost);
