@@ -129,11 +129,12 @@ namespace MetricLens.Viewer
             };
             tools.Children.Add(toolGroup(new UIElement[] { open, live, extras.Combine, Ui.Divider() }));
             tools.Children.Add(toolGroup(new UIElement[] { views, Ui.Divider() }));
+            // The graphs' own tools come last: on a small window they are the second row, and with the summary only they go.
+            tools.Children.Add(toolGroup(new UIElement[] { marker, _capture, new Border { Width = 8 } }));
             var layoutTools = toolGroup(new UIElement[] { Ui.Segmented("layout", stacked, overlay), new Border { Width = 8 }, fit, zoomOut });
-            var playTools = toolGroup(new UIElement[] { extras.Play, extras.Speed, Ui.Divider() });
+            var playTools = toolGroup(new UIElement[] { extras.Play, extras.Speed });
             tools.Children.Add(layoutTools);
             tools.Children.Add(playTools);
-            tools.Children.Add(toolGroup(new UIElement[] { marker, _capture }));
             var toolbar = new DockPanel { Margin = new Thickness(19, 6, 12, 6) };
             // One Export button with a menu (report, picture, results, range table): the toolbar stays short on a small window.
             var export = Ui.Tool(Ui.GlyphSave, Loc.T("Export"), Loc.T("Make a report, or save or copy the graphs, the results and the range table."));
