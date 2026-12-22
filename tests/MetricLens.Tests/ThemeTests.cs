@@ -21,28 +21,41 @@ namespace MetricLens.Tests
                 Assert.True(ThemeColors.Contrast(c, ThemeColors.LightSurface) >= 3.0, c + " on the light card");
                 Assert.True(ThemeColors.Contrast(c, ThemeColors.LightPage) >= 3.0, c + " on the light page");
             }
+            foreach (var c in ThemeColors.DarkSlots) Assert.True(ThemeColors.Contrast(c, ThemeColors.DarkSurface) >= 3.0, c + " on the dark card");
             // The extra (ninth) series' grey too.
-            Assert.True(ThemeColors.Contrast(Lt("#8A8A8A"), ThemeColors.LightSurface) >= 3.0);
+            Assert.True(ThemeColors.Contrast(Lt("#98A2B0"), ThemeColors.LightSurface) >= 3.0);
             // Each dark slot maps to its light step.
             for (int i = 0; i < ThemeColors.DarkSlots.Length; i++) Assert.Equal(ThemeColors.LightSlots[i], Lt(ThemeColors.DarkSlots[i]));
         }
 
         [Fact]
-        public void LightTextIsReadable()
+        public void TextIsReadableInBothThemes()
         {
-            foreach (var bg in new[] { ThemeColors.LightSurface, ThemeColors.LightPage, Lt("#1E1F24") })
+            foreach (bool light in new[] { false, true })
             {
-                Assert.True(ThemeColors.Contrast(Lt("#E6E6E6"), bg) >= 7, "text on " + bg);
-                Assert.True(ThemeColors.Contrast(Lt("#A8A8A8"), bg) >= 4.5, "muted text on " + bg);
-                foreach (var status in new[] { "#7BD88F", "#FFB74D", "#FF6E6E" })
-                    Assert.True(ThemeColors.Contrast(Lt(status), bg) >= 4.0, status + " on " + bg);
+                Func<string, string> c = hex => ThemeColors.Map(hex, light);
+                // Card, page, the left rail and insets, boxes to fill in.
+                foreach (var bg in new[] { "#2D3137", "#24272C", "#1D2024", "#1B1E22" }.Select(c))
+                {
+                    Assert.True(ThemeColors.Contrast(c("#F0F1F3"), bg) >= 7, "text on " + bg);
+                    Assert.True(ThemeColors.Contrast(c("#C8CED6"), bg) >= 7, "menu items on " + bg);
+                    Assert.True(ThemeColors.Contrast(c("#B2B9C3"), bg) >= 4.5, "muted text on " + bg);
+                    foreach (var status in new[] { "#5CC49C", "#F0C064", "#F6A599" })
+                        Assert.True(ThemeColors.Contrast(c(status), bg) >= 4.0, status + " on " + bg);
+                }
+                // Borders of boxes to fill in, against the box itself.
+                Assert.True(ThemeColors.Contrast(c("#6B7380"), c("#1B1E22")) >= 3, "control borders");
+                // The text of the main button on its fill, also while the mouse is over it.
+                foreach (var fill in new[] { "#F0F1F3", "#DDE0E5" }) Assert.True(ThemeColors.Contrast(c("#16181B"), c(fill)) >= 7, "main button");
             }
-            // The left menu: headings and items on its panel (over the page), dark and light; borders of boxes to fill in.
-            Assert.True(ThemeColors.Contrast("#F4F4F6", "#121214") >= 7 && ThemeColors.Contrast(Lt("#F4F4F6"), ThemeColors.LightPage) >= 7, "menu headings");
-            Assert.True(ThemeColors.Contrast("#C4C4CA", "#121214") >= 7 && ThemeColors.Contrast(Lt("#C4C4CA"), ThemeColors.LightPage) >= 7, "menu items");
-            Assert.True(ThemeColors.Contrast("#707070", "#242424") >= 3 && ThemeColors.Contrast(Lt("#707070"), ThemeColors.LightSurface) >= 3, "control borders");
-            // White text on the accent stays readable (Primary buttons, chosen segments).
-            Assert.True(ThemeColors.Contrast("#FFFFFF", "#3A5FCD") >= 4.5);
+        }
+
+        [Fact]
+        public void TextOnTheCollectorsColoursIsReadable()
+        {
+            // Recording, capturing, not recording: dark text on all three, the same in both themes; its main button is dark.
+            foreach (var fill in new[] { "#3FAE86", "#E0912A", "#9AA3B0" }) Assert.True(ThemeColors.Contrast("#111315", fill) >= 4.5, fill);
+            Assert.True(ThemeColors.Contrast("#F1F2F4", "#111315") >= 7);
         }
 
         [Fact]

@@ -36,10 +36,10 @@ namespace MetricLens.Viewer
         }
 
         static Brush HoverBack, Line;
-        static ReadoutPanel() { Theme.Use(() => { HoverBack = Ui.Br("#2E2F36"); Line = Ui.Br("#34353C"); }); }
+        static ReadoutPanel() { Theme.Use(() => { HoverBack = Ui.Br("#434953"); Line = Ui.Br("#434953"); }); }
 
         readonly Workspace _ws;
-        readonly TextBlock _head = new TextBlock { FontSize = 14, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap };
+        readonly TextBlock _head = new TextBlock { FontSize = 16, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap };
         readonly TextBlock _sub = new TextBlock { Foreground = Ui.Muted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 8) };
         readonly RadioButton _atCursor = new RadioButton { Content = Loc.T("At the cursor") };
         readonly RadioButton _range = new RadioButton { Content = Loc.T("Visible range") };
@@ -139,7 +139,7 @@ namespace MetricLens.Viewer
         {
             var t = Cell(true);
             t.Text = text;
-            t.FontSize = 11;
+            t.FontSize = 13;
             return t;
         }
 
@@ -315,7 +315,7 @@ namespace MetricLens.Viewer
             var box = Ui.Number(48);
             box.Margin = new Thickness(0, 0, 4, 0);
             box.Padding = new Thickness(2, 0, 2, 0);
-            box.FontSize = 11;
+            box.FontSize = 13;
             double now = _ws.AboveFor(unit);
             box.Text = double.IsNaN(now) ? "" : now.ToString("0.###", CultureInfo.CurrentCulture);
             box.ToolTip = Loc.F("The Above column shows the time over this value in the visible range. Empty: no Above column for {0}.", unit.Length > 0 ? unit : Loc.T("these values"));
@@ -338,9 +338,9 @@ namespace MetricLens.Viewer
             box.KeyDown += (s, a) => { if (a.Key == System.Windows.Input.Key.Enter) apply(); };
             box.LostKeyboardFocus += (s, a) => apply();
             var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(2, 0, 0, 4) };
-            row.Children.Add(new TextBlock { Text = Loc.T("Time above"), Foreground = Ui.Muted, FontSize = 11, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) });
+            row.Children.Add(new TextBlock { Text = Loc.T("Time above"), Foreground = Ui.Muted, FontSize = 13, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) });
             row.Children.Add(box);
-            row.Children.Add(new TextBlock { Text = unit, Foreground = Ui.Muted, FontSize = 11, VerticalAlignment = VerticalAlignment.Center });
+            row.Children.Add(new TextBlock { Text = unit, Foreground = Ui.Muted, FontSize = 13, VerticalAlignment = VerticalAlignment.Center });
             return row;
         }
 

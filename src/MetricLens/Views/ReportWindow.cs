@@ -48,7 +48,7 @@ namespace MetricLens.Viewer
             var headline = new HashSet<string>(_ws.Runs.SelectMany(r => r.Summary.Items.Select(h => h.SeriesId)), StringComparer.OrdinalIgnoreCase);
             foreach (var g in _ws.Groups)
             {
-                _picks.Children.Add(new TextBlock { Text = g.Title, Foreground = Ui.Muted, FontSize = 11.5, Margin = new Thickness(0, 8, 0, 2), TextTrimming = TextTrimming.CharacterEllipsis });
+                _picks.Children.Add(new TextBlock { Text = g.Title, Foreground = Ui.Muted, FontSize = 13, Margin = new Thickness(0, 8, 0, 2), TextTrimming = TextTrimming.CharacterEllipsis });
                 foreach (var s in g.Series)
                 {
                     if (_boxes.ContainsKey(s.Id)) continue;
@@ -68,12 +68,12 @@ namespace MetricLens.Viewer
             left.Children.Add(new TextBlock { Text = Loc.T("Title"), FontWeight = FontWeights.SemiBold });
             left.Children.Add(_title);
             left.Children.Add(new TextBlock { Text = Loc.T("Sensors"), FontWeight = FontWeights.SemiBold });
-            left.Children.Add(Ui.Note(Loc.F("The sensors shown in Compare (Sensors page). Up to {0}.", Report.MaxSeries)));
+            left.Children.Add(Ui.Note(Loc.F("The sensors shown in Compare (Shown sensors). Up to {0}.", Report.MaxSeries)));
             left.Children.Add(Ui.Buttons(all, none));
             left.Children.Add(_picks);
             var leftBox = new Border
             {
-                Width = 280, BorderBrush = Ui.Br("#2E2F36"), BorderThickness = new Thickness(0, 0, 1, 0), Background = Ui.Br("#A6121214"),
+                Width = 280, BorderBrush = Ui.Br("#434953"), BorderThickness = new Thickness(0, 0, 1, 0), Background = Ui.Br("#1D2024"),
                 Child = new ScrollViewer { Content = left, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }
             };
 
@@ -92,7 +92,7 @@ namespace MetricLens.Viewer
             bar.Children.Add(buttons);
             _status.VerticalAlignment = VerticalAlignment.Center;
             bar.Children.Add(_status);
-            var barBox = new Border { Child = bar, Background = Ui.Br("#C0141416"), BorderBrush = Ui.Br("#2E2F36"), BorderThickness = new Thickness(0, 1, 0, 0) };
+            var barBox = new Border { Child = bar, Background = Ui.Br("#1D2024"), BorderBrush = Ui.Br("#434953"), BorderThickness = new Thickness(0, 1, 0, 0) };
 
             var preview = new ScrollViewer { Content = _doc, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto };
             var dock = new DockPanel();
@@ -151,7 +151,7 @@ namespace MetricLens.Viewer
         {
             _doc.Children.Clear();
             _doc.Children.Add(new TextBlock { Text = m.Title, FontSize = 20, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
-            _doc.Children.Add(new TextBlock { Text = Loc.F("Made by MetricLens on {0}.", m.Generated.ToString("d MMM yyyy, HH:mm", CultureInfo.CurrentCulture)) + " " + m.RangeNote, Foreground = Ui.Muted, FontSize = 11.5, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 10) });
+            _doc.Children.Add(new TextBlock { Text = Loc.F("Made by MetricLens on {0}.", m.Generated.ToString("d MMM yyyy, HH:mm", CultureInfo.CurrentCulture)) + " " + m.RangeNote, Foreground = Ui.Muted, FontSize = 13, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 10) });
 
             // Runs
             var runs = Table(new[] { "", Loc.T("Name"), Loc.T("Label"), Loc.T("Date"), Loc.T("Benchmark"), Loc.T("Length"), Loc.T("Score") });
@@ -206,7 +206,7 @@ namespace MetricLens.Viewer
                     if (dash != null) line.StrokeDashArray = new DoubleCollection(dash);
                     var item = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 16, 0) };
                     item.Children.Add(new Canvas { Width = 28, Height = 12, Children = { line } });
-                    item.Children.Add(new TextBlock { Text = m.Runs[i].Letter + " " + (m.Runs[i].Label.Length > 0 ? m.Runs[i].Label : m.Runs[i].Name), Foreground = Ui.Muted, FontSize = 11.5 });
+                    item.Children.Add(new TextBlock { Text = m.Runs[i].Letter + " " + (m.Runs[i].Label.Length > 0 ? m.Runs[i].Label : m.Runs[i].Name), Foreground = Ui.Muted, FontSize = 13 });
                     legend.Children.Add(item);
                 }
                 var wrap = new WrapPanel();
@@ -243,21 +243,21 @@ namespace MetricLens.Viewer
             double pw = GW - GL - GR, ph = GH - GT - GB;
             Func<double, double> x = t => GL + (t - g.XMin) / (g.XMax - g.XMin) * pw;
             Func<double, double> y = v => GT + (g.YMax - v) / (g.YMax - g.YMin) * ph;
-            canvas.Children.Add(new Rectangle { Width = pw, Height = ph, Stroke = Ui.Br("#3A3B42"), StrokeThickness = 1, Margin = new Thickness(GL, GT, 0, 0) });
+            canvas.Children.Add(new Rectangle { Width = pw, Height = ph, Stroke = Ui.Br("#434953"), StrokeThickness = 1, Margin = new Thickness(GL, GT, 0, 0) });
             for (int k = 0; k <= 2; k++)
             {
                 double v = g.YMin + (g.YMax - g.YMin) * k / 2, yy = y(v);
-                canvas.Children.Add(new Line { X1 = GL, X2 = GL + pw, Y1 = yy, Y2 = yy, Stroke = Ui.Br("#2C2D33"), StrokeThickness = 1 });
-                var label = new TextBlock { Text = Ui.Num(v), FontSize = 10, Foreground = Ui.Muted, Width = GL - 6, TextAlignment = TextAlignment.Right };
+                canvas.Children.Add(new Line { X1 = GL, X2 = GL + pw, Y1 = yy, Y2 = yy, Stroke = Ui.Br("#434953"), StrokeThickness = 1 });
+                var label = new TextBlock { Text = Ui.Num(v), FontSize = 11, Foreground = Ui.Muted, Width = GL - 6, TextAlignment = TextAlignment.Right };
                 Canvas.SetLeft(label, 0);
                 Canvas.SetTop(label, yy - 7);
                 canvas.Children.Add(label);
             }
-            var from = new TextBlock { Text = Ui.Dur(g.XMin), FontSize = 10, Foreground = Ui.Muted };
+            var from = new TextBlock { Text = Ui.Dur(g.XMin), FontSize = 11, Foreground = Ui.Muted };
             Canvas.SetLeft(from, GL);
             Canvas.SetTop(from, GH - 16);
             canvas.Children.Add(from);
-            var to = new TextBlock { Text = Ui.Dur(g.XMax), FontSize = 10, Foreground = Ui.Muted, Width = 80, TextAlignment = TextAlignment.Right };
+            var to = new TextBlock { Text = Ui.Dur(g.XMax), FontSize = 11, Foreground = Ui.Muted, Width = 80, TextAlignment = TextAlignment.Right };
             Canvas.SetLeft(to, GL + pw - 80);
             Canvas.SetTop(to, GH - 16);
             canvas.Children.Add(to);
@@ -280,11 +280,11 @@ namespace MetricLens.Viewer
                 if (dash != null) path.StrokeDashArray = new DoubleCollection(dash);
                 canvas.Children.Add(path);
             }
-            var title = new TextBlock { Text = g.Title + (g.Unit.Length > 0 ? " (" + g.Unit + ")" : ""), FontSize = 12, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = GW, Margin = new Thickness(0, 0, 0, 4) };
+            var title = new TextBlock { Text = g.Title + (g.Unit.Length > 0 ? " (" + g.Unit + ")" : ""), FontSize = 14, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = GW, Margin = new Thickness(0, 0, 0, 4) };
             return new Border
             {
-                Child = Ui.Stack(title, canvas), BorderBrush = Ui.Br("#34353C"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6),
-                Padding = new Thickness(8), Margin = new Thickness(0, 0, 10, 10), Background = Ui.Br("#1E1F24")
+                Child = Ui.Stack(title, canvas), BorderBrush = Ui.Br("#434953"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6),
+                Padding = new Thickness(8), Margin = new Thickness(0, 0, 10, 10), Background = Ui.Br("#1D2024")
             };
         }
 

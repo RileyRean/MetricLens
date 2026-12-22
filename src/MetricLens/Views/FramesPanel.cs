@@ -111,7 +111,7 @@ namespace MetricLens.Viewer
             var c = CultureInfo.CurrentCulture;
             row.Children.Add(Fmt.Tabular(new TextBlock
             {
-                Foreground = Ui.Muted, FontSize = 12, VerticalAlignment = VerticalAlignment.Center,
+                Foreground = Ui.Muted, FontSize = 14, VerticalAlignment = VerticalAlignment.Center,
                 Text = Loc.F("{0} FPS average  ·  1% low {1}  ·  0.1% low {2}", Summary(it, "frames.avg_fps", st.AvgFps).ToString("0.0", c), Summary(it, "frames.low1", st.Low1).ToString("0.0", c), Summary(it, "frames.low01", st.Low01).ToString("0.0", c))
                     + "  ·  P50 " + st.Percentile(50).ToString("0.0", c) + " ms  ·  P99 " + st.Percentile(99).ToString("0.0", c) + " ms  ·  " + Loc.F("{0} frames", Summary(it, "frames.count", st.Count).ToString("N0", c))
             }));
@@ -127,7 +127,7 @@ namespace MetricLens.Viewer
         const double Left = 46, Bottom = 22, Top = 6, Right = 10;
         static Pen Grid;
         static Brush Label;
-        static DistributionChart() { Theme.Use(() => { Grid = Freeze(new Pen(Ui.Br("#2E2F36"), 1)); Label = Ui.Muted; }); }
+        static DistributionChart() { Theme.Use(() => { Grid = Freeze(new Pen(Ui.Br("#434953"), 1)); Label = Ui.Muted; }); }
 
         static Pen Freeze(Pen p) { p.Freeze(); return p; }
 
@@ -226,7 +226,7 @@ namespace MetricLens.Viewer
 
         static void Text(DrawingContext dc, string s, double x, double y, double dip, bool center, bool right = false)
         {
-            var ft = new FormattedText(s, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, new Typeface("Segoe UI"), 11, Label, dip);
+            var ft = new FormattedText(s, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, new Typeface(Ui.Font, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal), 11, Label, dip);
             double at = center ? x - ft.Width / 2 : right ? x - ft.Width : x;
             dc.DrawText(ft, new Point(at, y));
         }

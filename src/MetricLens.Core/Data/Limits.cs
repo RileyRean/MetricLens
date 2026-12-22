@@ -10,7 +10,7 @@ namespace MetricLens.Data
 
     // When a stretch counts as "at a limit". Temperatures are the fallback for hardware that exposes no limit flags:
     // at or above the threshold counts (most CPUs throttle at 95 to 105 °C, NVIDIA GPUs pull clocks back from about 83 °C,
-    // hot spots from about 100 to 110 °C). Saved per user by the viewer (Settings, Analysis).
+    // hot spots from about 100 to 110 °C). Saved per user by the viewer (Compare, Limits).
     public sealed class LimitSettings
     {
         public double CpuTemp { get; set; } = 95;

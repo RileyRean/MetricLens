@@ -22,8 +22,8 @@ namespace MetricLens.Viewer
         }
 
         static Pen GridPen;
-        static HistoryChart() { Theme.Use(() => GridPen = Frozen(new Pen(Ui.Br("#34353C"), 1))); }
-        static readonly Typeface Face = new Typeface("Segoe UI");
+        static HistoryChart() { Theme.Use(() => GridPen = Frozen(new Pen(Ui.Br("#434953"), 1))); }
+        static readonly Typeface Face = new Typeface(Ui.Font, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
         const double Left = 64, Right = 16, Top = 22, Bottom = 22;
 
         readonly List<HistoryPoint> _points;

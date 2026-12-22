@@ -25,7 +25,7 @@ namespace MetricLens.Viewer
         readonly RadioButton _yc = new RadioButton { Content = Loc.T("y-cruncher"), ToolTip = Loc.T("y-cruncher's component stress test: CPU and memory under all its algorithms. Downloaded once, pinned like PresentMon.") };
         readonly RadioButton _cb = new RadioButton { Content = Loc.T("Cinebench"), ToolTip = Loc.T("Cinebench's multi-core test, repeated. Use your own installed Cinebench (from Maxon).") };
         readonly RadioButton[] _len;
-        readonly TextBlock _ycState = Ui.Status(), _cbState = Ui.Status(), _run = new TextBlock { FontSize = 15, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 10, 0, 0) };
+        readonly TextBlock _ycState = Ui.Status(), _cbState = Ui.Status(), _run = new TextBlock { FontSize = 17, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 10, 0, 0) };
         readonly TextBlock _runNote = Ui.Status();
         readonly Button _getYc = Ui.Button(Loc.T("Get y-cruncher")), _pickCb = Ui.Button(Loc.T("Choose Cinebench.exe…"));
         readonly Button _start = Ui.Primary(Ui.Button(Loc.T("Start"))), _stop = Ui.Button(Loc.T("Stop"));
@@ -42,7 +42,7 @@ namespace MetricLens.Viewer
         int _minutes, _restarts;
         bool _starting;
 
-        public StressPage(Workspace ws) : base(Loc.T("Stress test"), Loc.T("Load the PC for a fixed time and record it as a capture, to check temperatures, clocks and stability under a steady load. The capture is named after the test and opens like any benchmark result."))
+        public StressPage(Workspace ws) : base(null)
         {
             _ws = ws;
             var s = ws.S;
@@ -81,8 +81,8 @@ namespace MetricLens.Viewer
             _ycBox = Ui.Stack(_ycState, Ui.Buttons(_getYc));
             _cbBox = Ui.Stack(_cbState, Ui.Buttons(_pickCb));
             var card = Ui.Card(Ui.Stack(
-                Ui.Title(Loc.T("Test")),
-                Ui.Row(Loc.T("Program"), Ui.Segmented("stresstool", _yc, _cb)),
+                Ui.Title(Loc.T("Program")),
+                Ui.Row(null, Ui.Segmented("stresstool", _yc, _cb)),
                 _ycBox,
                 _cbBox,
                 Ui.Section(Loc.T("Length")),
@@ -92,7 +92,7 @@ namespace MetricLens.Viewer
                 _runNote));
             card.HorizontalAlignment = HorizontalAlignment.Left;
             card.MaxWidth = 760;
-            var note = Ui.Note(Loc.T("A stress test runs the CPU at full power for the whole time: watch the temperatures on Home or Compare, and press Stop if something looks wrong. The test program opens its own window; closing it ends the test too."));
+            var note = Ui.Note(Loc.T("The CPU runs at full power for the whole time: watch the temperatures on Home, and press Stop if something looks wrong. The test program opens its own window; closing it ends the test too. The result is in Results, named after the test."));
             Children.Add(new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = Ui.Stack(card, note) });
             _timer.Tick += (a, b) => Tick();
             ShowTool();
@@ -164,7 +164,7 @@ namespace MetricLens.Viewer
         {
             if (Running || _starting) return;
             var st = CollectorState.Load();
-            if (st == null || !st.IsAlive()) { Say(Loc.T("The collector is not running: start it in Settings, Collector, so the test is recorded.")); return; }
+            if (st == null || !st.IsAlive()) { Say(Loc.T("The collector is not running: start it (Record in the left menu), so the test is recorded.")); return; }
             if (st.CaptureName.Length > 0) { Say(Loc.F("A capture runs already ({0}). Stop it first.", st.CaptureName)); return; }
             bool yc = _yc.IsChecked == true;
             int minutes = _ws.S.StressMinutes;

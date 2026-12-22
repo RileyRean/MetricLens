@@ -52,10 +52,10 @@ namespace MetricLens.Viewer
                     var r = _ws.Runs[i];
                     double v = FrameValue(r, key);
                     var value = new TextBlock { Foreground = Ui.Text, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 8, 0) };
-                    value.Inlines.Add(new System.Windows.Documents.Run(double.IsNaN(v) ? "–" : Fmt.Value(v, row[4])) { FontSize = 15, FontWeight = FontWeights.SemiBold });
-                    if (!double.IsNaN(v)) value.Inlines.Add(new System.Windows.Documents.Run(" " + row[3]) { FontSize = 11.5, Foreground = Ui.Muted });
+                    value.Inlines.Add(new System.Windows.Documents.Run(double.IsNaN(v) ? "–" : Fmt.Value(v, row[4])) { FontSize = 17, FontWeight = FontWeights.SemiBold });
+                    if (!double.IsNaN(v)) value.Inlines.Add(new System.Windows.Documents.Run(" " + row[3]) { FontSize = 13, Foreground = Ui.Muted });
                     Fmt.Tabular(value);
-                    var sub = Fmt.Tabular(new TextBlock { Foreground = Ui.Muted, FontSize = 11.5, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 2) });
+                    var sub = Fmt.Tabular(new TextBlock { Foreground = Ui.Muted, FontSize = 13, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 2) });
                     string tip = Loc.F("{0}, run {1}: ", row[1], r.Letter) + (double.IsNaN(v) ? Loc.T("no frame times in this run") : Fmt.Value(v, row[4]) + " " + row[3]);
                     if (r != first && !double.IsNaN(v) && !double.IsNaN(a))
                     {

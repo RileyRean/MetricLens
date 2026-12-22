@@ -6,7 +6,7 @@ using System.Linq;
 namespace MetricLens.Viewer
 {
     // The languages built into the viewer: lang/<code>.json files embedded as resources (English is the code itself, so it
-    // has no file; lang/template.json lists every text and is not embedded). Settings, Appearance chooses one, or "System"
+    // has no file; lang/template.json lists every text and is not embedded). Settings, App chooses one, or "System"
     // for Windows' display language when there is a file for it. See MetricLens.Loc.
     public static class Languages
     {

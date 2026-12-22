@@ -6,7 +6,7 @@ using System.Windows.Markup;
 
 namespace MetricLens.Viewer
 {
-    // Dark or light look (Settings, Appearance). Every colour in the viewer is written as its dark value; the light theme
+    // Dark or light look (Settings, App). Every colour in the viewer is written as its dark value; the light theme
     // swaps each through MetricLens.ThemeColors (one table for code and App.xaml):
     // - Ui.Br maps the colour it is asked for, and Ui's named brushes are set again by Ui.Refresh;
     // - classes that keep brushes or pens in static fields (charts, tables) set them in a Theme.Use callback, which runs

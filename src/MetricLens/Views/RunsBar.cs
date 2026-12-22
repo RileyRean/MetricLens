@@ -102,7 +102,7 @@ namespace MetricLens.Viewer
             var cards = new List<FrameworkElement>();
             Put(g, new TextBlock
             {
-                Text = Loc.T("Average"), Foreground = Ui.Muted, FontSize = 11.5, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 4),
+                Text = Loc.T("Average"), Foreground = Ui.Muted, FontSize = 13, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 4),
                 ToolTip = (bench ? Loc.T("Averages over the benchmark: from") : Loc.T("Averages over the whole recording (no run has benchmark markers). With markers: from"))
                     + Loc.F(" the benchmark's start marker to its end marker, the whole recording when a run has none.\nThe line below it: the peak for run {0}, the difference to run {0} for the others.", _ws.Runs[0].Letter)
             }, who, 0, 2);
@@ -130,7 +130,7 @@ namespace MetricLens.Viewer
             {
                 string key = _keys[k];
                 int y = next();
-                var label = Put(g, new TextBlock { Foreground = Ui.Muted, FontSize = 12, VerticalAlignment = VerticalAlignment.Center }, y, 0) as TextBlock;
+                var label = Put(g, new TextBlock { Foreground = Ui.Muted, FontSize = 14, VerticalAlignment = VerticalAlignment.Center }, y, 0) as TextBlock;
                 var h = _ws.Runs.Select(r => r.Summary.Get(key)).First(x => x != null);
                 label.Text = h.Short;
                 label.ToolTip = bench ? Loc.F("{0}: average over the benchmark", h.Label) : Loc.F("{0}: average over the recording", h.Label);
@@ -147,7 +147,7 @@ namespace MetricLens.Viewer
                 var more = new Button
                 {
                     Content = _allRows ? Loc.T("Fewer  ▴") : Loc.F("+{0} more  ▾", (_keys.Count - ShownRows)),
-                    Style = (Style)Application.Current.FindResource("Tool"), Foreground = Ui.Muted, FontSize = 11.5,
+                    Style = (Style)Application.Current.FindResource("Tool"), Foreground = Ui.Muted, FontSize = 13,
                     HorizontalAlignment = HorizontalAlignment.Left, Padding = new Thickness(0, 0, 6, 0), Margin = new Thickness(-1, 0, 0, 0),
                     ToolTip = _allRows ? Loc.F("Show only the first {0} numbers", ShownRows) : Loc.F("Show {0}", string.Join(", ", _keys.Skip(ShownRows).Select(x => _ws.Runs.Select(r => r.Summary.Get(x)).First(h => h != null).Short)))
                 };
@@ -157,7 +157,7 @@ namespace MetricLens.Viewer
 
             // Time at a limit, energy and heat soak over the benchmark (RunAnalysis).
             AnalysisRow(g, next(), Loc.T("At limit"), "limit",
-                Loc.T("Time at a thermal, power or current limit during the benchmark, and why. From limit flags where the recording has them (HWiNFO logs), and from CPU and GPU temperatures at or above the thresholds in Settings, Analysis. The graphs shade these stretches (red: thermal, amber: power, current or other)."));
+                Loc.T("Time at a thermal, power or current limit during the benchmark, and why. From limit flags where the recording has them (HWiNFO logs), and from CPU and GPU temperatures at or above the thresholds in Compare, Limits. The graphs shade these stretches (red: thermal, amber: power, current or other)."));
             AnalysisRow(g, next(), Loc.T("Energy"), "energy",
                 Loc.T("Energy used during the benchmark: CPU package power and GPU power added up over time (gaps in the data are left out)."));
             AnalysisRow(g, next(), Loc.T("Heat soak"), "soak",
@@ -206,7 +206,7 @@ namespace MetricLens.Viewer
                 for (int i = 0; i < _ws.Runs.Count; i++)
                 {
                     var sum = _ws.Runs[i].Summary;
-                    var t = new TextBlock { FontSize = 12, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap };
+                    var t = new TextBlock { FontSize = 14, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap };
                     if (sum.HardwareErrors > 0) t.Inlines.Add(new System.Windows.Documents.Run(RunSummary.ErrorsText(sum.HardwareErrors)) { Foreground = Ui.Bad, FontWeight = FontWeights.SemiBold });
                     if (sum.Alerts > 0)
                     {
@@ -226,7 +226,7 @@ namespace MetricLens.Viewer
                 for (int i = 0; i < _ws.Runs.Count; i++)
                 {
                     var rog = _ws.Runs[i].Summary.RogControl;
-                    var t = new TextBlock { FontSize = 12, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap, Foreground = rog.Count > 0 ? Ui.Text : Ui.Muted };
+                    var t = new TextBlock { FontSize = 14, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap, Foreground = rog.Count > 0 ? Ui.Text : Ui.Muted };
                     t.Text = rog.Count > 0 ? string.Join("  ·  ", rog.Select(kv => kv.Key + " " + kv.Value)) : "–";
                     if (rog.Count > 0) t.ToolTip = string.Join("\n", rog.Select(kv => kv.Key + ": " + kv.Value));
                     Put(g, t, y, i + 1).Margin = Pad(2, 2);
@@ -264,7 +264,7 @@ namespace MetricLens.Viewer
             var t = new TextBlock
             {
                 Text = text.Length > 0 ? text : Loc.T("+ Notes and score"),
-                Foreground = text.Length > 0 ? Ui.Text : Ui.Muted, FontSize = 11.5, TextTrimming = TextTrimming.CharacterEllipsis,
+                Foreground = text.Length > 0 ? Ui.Text : Ui.Muted, FontSize = 13, TextTrimming = TextTrimming.CharacterEllipsis,
                 Cursor = Cursors.Hand, Background = Brushes.Transparent,
                 ToolTip = Loc.F("{0}Click to edit run {1}'s label, tags, note and score.", (m != null && m.Note.Length > 0 ? m.Note + "\n\n" : ""), r.Letter)
             };
@@ -285,13 +285,13 @@ namespace MetricLens.Viewer
             box.MouseLeftButtonUp += (s, a) => EditNotes(r);
             if (m == null)
             {
-                box.Children.Add(new TextBlock { Text = "–", Foreground = Ui.Muted, FontSize = 15 });
+                box.Children.Add(new TextBlock { Text = "–", Foreground = Ui.Muted, FontSize = 17 });
                 box.ToolTip = Loc.F("No score for run {0}. Click to add one.", r.Letter);
                 return box;
             }
             var value = new TextBlock { Foreground = Ui.Text, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 8, 0) };
             value.Inlines.Add(new System.Windows.Documents.Run(Scores.Format(m.Score.Value)) { FontSize = 20, FontWeight = FontWeights.SemiBold });
-            if (m.ScoreUnit.Length > 0) value.Inlines.Add(new System.Windows.Documents.Run(" " + m.ScoreUnit) { FontSize = 11.5, Foreground = Ui.Muted });
+            if (m.ScoreUnit.Length > 0) value.Inlines.Add(new System.Windows.Documents.Run(" " + m.ScoreUnit) { FontSize = 13, Foreground = Ui.Muted });
             box.Children.Add(Fmt.Tabular(value));
             double pw = Scores.PerWatt(m.Score, r.Summary);
             var first = _ws.Runs[0];
@@ -299,7 +299,7 @@ namespace MetricLens.Viewer
             string sub = !double.IsNaN(pw) ? Scores.Format(pw) + " " + Scores.PerWattUnit(m.ScoreUnit) : "";
             if (fm != null && fm.Score.Value != 0 && string.Equals(fm.ScoreUnit, m.ScoreUnit, StringComparison.OrdinalIgnoreCase))
                 sub += (sub.Length > 0 ? "  ·  " : "") + Fmt.Percent(m.Score.Value - fm.Score.Value, fm.Score.Value);
-            if (sub.Length > 0) box.Children.Add(Fmt.Tabular(new TextBlock { Text = sub, Foreground = Ui.Muted, FontSize = 11.5, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 3) }));
+            if (sub.Length > 0) box.Children.Add(Fmt.Tabular(new TextBlock { Text = sub, Foreground = Ui.Muted, FontSize = 13, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 3) }));
             box.ToolTip = Loc.F("Score of run {0}", r.Letter) + (m.ScoreSource.Length > 0 && m.ScoreSource != "manual" ? Loc.F(" (imported: {0})", m.ScoreSource) : "")
                 + (double.IsNaN(pw) ? "" : Loc.F("\nPer watt: over {0} W average CPU + GPU power during the benchmark.", Ui.Num(Scores.AveragePower(r.Summary)))) + Loc.T("\nClick to edit.");
             return box;
@@ -316,7 +316,7 @@ namespace MetricLens.Viewer
             Put(g, RowLabel(label, tip), y, 0);
             for (int i = 0; i < _ws.Runs.Count; i++)
             {
-                var t = Fmt.Tabular(new TextBlock { Foreground = Ui.Text, FontSize = 12.5, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center });
+                var t = Fmt.Tabular(new TextBlock { Foreground = Ui.Text, FontSize = 14, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center });
                 Put(g, t, y, i + 1).Margin = Pad(1, 1);
                 _analysisCells.Add(Tuple.Create(_ws.Runs[i], kind, t));
             }
@@ -404,14 +404,14 @@ namespace MetricLens.Viewer
         {
             return new Border
             {
-                Background = Ui.Br("#1E1F24"), BorderBrush = Ui.Br("#34353C"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6),
+                Background = Ui.Br("#1D2024"), BorderBrush = Ui.Br("#434953"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6),
                 Margin = new Thickness(8, 0, 0, 0)
             };
         }
 
         static TextBlock RowLabel(string text, string tip)
         {
-            return new TextBlock { Text = text, Foreground = Ui.Muted, FontSize = 12, VerticalAlignment = VerticalAlignment.Center, ToolTip = tip };
+            return new TextBlock { Text = text, Foreground = Ui.Muted, FontSize = 14, VerticalAlignment = VerticalAlignment.Center, ToolTip = tip };
         }
 
         static string RunName(Run r)
@@ -438,14 +438,14 @@ namespace MetricLens.Viewer
             // The run's label (its notes, or the name it was kept under) first, then what ran.
             var name = new TextBlock
             {
-                FontSize = 14, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center,
+                FontSize = 16, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center,
                 ToolTip = (r.Label.Length > 0 ? r.Label + "\n" : "") + r.Rec.Title + "\n" + r.Rec.Path
             };
             string label = r.Label;
             if (label.Length > 0 && label != RunName(r))
             {
                 name.Inlines.Add(new System.Windows.Documents.Run(label));
-                name.Inlines.Add(new System.Windows.Documents.Run("  ·  " + RunName(r)) { Foreground = Ui.Muted, FontWeight = FontWeights.Normal, FontSize = 12.5 });
+                name.Inlines.Add(new System.Windows.Documents.Run("  ·  " + RunName(r)) { Foreground = Ui.Muted, FontWeight = FontWeights.Normal, FontSize = 14 });
             }
             else name.Text = RunName(r);
             line.Children.Add(name);
@@ -467,7 +467,7 @@ namespace MetricLens.Viewer
                 DockPanel.SetDock(dash, Dock.Left);
                 line.Children.Add(dash);
             }
-            var t = new TextBlock { Foreground = Ui.Muted, FontSize = 11.5, TextTrimming = TextTrimming.CharacterEllipsis };
+            var t = new TextBlock { Foreground = Ui.Muted, FontSize = 13, TextTrimming = TextTrimming.CharacterEllipsis };
             line.Children.Add(t);
             var main = new System.Windows.Documents.Run(MetaText(r));
             t.Inlines.Add(main);
@@ -503,12 +503,12 @@ namespace MetricLens.Viewer
         {
             var c = new Cell { Run = r, Key = key };
             var value = new TextBlock { Foreground = Ui.Text, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 8, 0) };
-            c.Value = new System.Windows.Documents.Run { FontSize = 15, FontWeight = FontWeights.SemiBold };
-            c.Unit = new System.Windows.Documents.Run { FontSize = 11.5, Foreground = Ui.Muted };
+            c.Value = new System.Windows.Documents.Run { FontSize = 17, FontWeight = FontWeights.SemiBold };
+            c.Unit = new System.Windows.Documents.Run { FontSize = 13, Foreground = Ui.Muted };
             value.Inlines.Add(c.Value);
             value.Inlines.Add(c.Unit);
             Fmt.Tabular(value);
-            c.Sub = Fmt.Tabular(new TextBlock { Foreground = Ui.Muted, FontSize = 11.5, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 2) });
+            c.Sub = Fmt.Tabular(new TextBlock { Foreground = Ui.Muted, FontSize = 13, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 2) });
             var box = new WrapPanel { Background = Brushes.Transparent };
             box.Children.Add(value);
             box.Children.Add(c.Sub);

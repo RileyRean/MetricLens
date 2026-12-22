@@ -5,7 +5,7 @@ using System.Windows.Controls;
 
 namespace MetricLens.Viewer
 {
-    // Settings, Appearance: dark or light colours (or Windows' app mode) and the language. Saved for this user at once;
+    // Settings, App: dark or light colours (or Windows' app mode) and the language. Saved for this user at once;
     // the window is made again in the new look straight away (App.Restyle), with the open runs and this page.
     public static class AppearanceSection
     {
@@ -22,7 +22,7 @@ namespace MetricLens.Viewer
                 if (string.Equals(vs.Theme, m, StringComparison.OrdinalIgnoreCase)) return;
                 vs.Theme = m;
                 vs.Save();
-                Later(() => App.Restyle("Appearance"));
+                Later(() => App.Restyle("App"));
             };
             dark.Checked += (s, a) => setTheme(Theme.Dark);
             light.Checked += (s, a) => setTheme(Theme.Light);
@@ -40,18 +40,17 @@ namespace MetricLens.Viewer
                 if (string.Equals(vs.Language ?? "", code, StringComparison.OrdinalIgnoreCase)) return;
                 vs.Language = code;
                 vs.Save();
-                Later(() => App.Restyle("Appearance"));
+                Later(() => App.Restyle("App"));
             };
             string languages = langs.Count > 1
                 ? Loc.T("The window is made again in the chosen language at once. Numbers, dates and times always follow Windows' regional format.")
                 : Loc.T("MetricLens is in English so far; more languages come as files in a later version. Numbers, dates and times always follow Windows' regional format.");
             return Ui.Card(Ui.Stack(
-                Ui.Title(Loc.T("Colours")),
-                Ui.Note(Loc.T("The window is made again in the new colours at once; open runs stay open. Series keep their colours, in darker steps on the light background.")),
-                Ui.Row(Loc.T("Theme"), Ui.Segmented("theme", dark, light, system)),
+                Ui.Title(Loc.T("Appearance")),
+                Ui.Row(null, Ui.Segmented("theme", dark, light, system)),
                 Ui.Section(Loc.T("Language")),
-                Ui.Note(languages),
-                Ui.Row(Loc.T("Language"), pick)));
+                Ui.Row(null, pick),
+                Ui.Note(languages)));
         }
 
         // After the click has finished (the window that owns the button is closed by the rebuild).

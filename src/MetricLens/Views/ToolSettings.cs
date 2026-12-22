@@ -8,8 +8,8 @@ using MetricLens.Tools;
 
 namespace MetricLens.Viewer
 {
-    // Settings cards of the outside tools: frame times through PresentMon (in the Benchmarks section) and the in-game
-    // overlay through RTSS (its own section, Overlay). Kept here so SettingsPage only adds them.
+    // Settings cards of the outside tools: frame times through PresentMon (Collector, Captures) and the in-game
+    // overlay through RTSS (Settings, In-game overlay). Kept here so SettingsPage only adds them.
     public static class ToolSettings
     {
         // "Record frame times" with PresentMon's state and the button that downloads it. The box is saved with the page.
@@ -43,10 +43,11 @@ namespace MetricLens.Viewer
             _ = show();
             return Ui.Card(Ui.Stack(
                 Ui.Title(Loc.T("Frame times")),
-                Ui.Note(Loc.T("While a capture runs for a program MetricLens knows (a benchmark rule, or the program you name for a manual capture), the collector can record every frame with Intel's PresentMon: frame rate, frame time and display latency go on the graphs, and the capture gets average FPS, 1% low and 0.1% low. PresentMon is not part of MetricLens: get it once here. The collector runs only that exact build, from the admin-only tools folder, after checking its SHA-256 before every start.")),
+                Ui.Note(Loc.T("Adds frame rate, frame time and latency to the graphs, and average FPS, 1% low and 0.1% low to the results. Needs Intel's PresentMon, which you get here once.")),
                 record,
                 state,
-                Ui.Buttons(get, folder)));
+                Ui.Buttons(get, folder),
+                Ui.More(Loc.T("Every frame is recorded while a capture runs for a program MetricLens knows (a benchmark, a game, or the program you name for a capture by hand). The collector runs only the exact PresentMon build MetricLens knows, from the admin-only tools folder, after checking its SHA-256 before every start."))));
         }
 
         // The Overlay section: on/off and the values, saved at once (the viewer's own choice, like Startup).
@@ -55,12 +56,11 @@ namespace MetricLens.Viewer
             var on = Ui.Check(Loc.T("Show values in the RTSS overlay"));
             on.IsChecked = vs.RtssOverlay;
             var status = Ui.Status();
-            var values = new WrapPanel { Margin = new Thickness(20, 2, 0, 2) };
+            var values = new WrapPanel { Margin = new Thickness(0, 6, 0, 2) };
             foreach (var k in RtssText.All)
             {
                 string key = k;
-                var cb = Ui.Check(RtssText.Label(key));
-                cb.Margin = new Thickness(0, 4, 18, 4);
+                var cb = Ui.Tick(RtssText.Label(key));
                 cb.IsChecked = vs.RtssValues.Contains(key);
                 cb.Click += (s, a) =>
                 {
@@ -86,10 +86,11 @@ namespace MetricLens.Viewer
             };
             var panel = Ui.Card(Ui.Stack(
                 Ui.Title(Loc.T("In-game overlay")),
-                Ui.Note(Loc.T("MetricLens can put a line of live values into RivaTuner Statistics Server's on-screen display (RTSS, the overlay MSI Afterburner uses): the values the collector records now, and the frame rate while a capture records frame times. RTSS must be installed and running; MetricLens only writes its own line into RTSS's overlay and removes it when you switch this off or quit.")),
+                Ui.Note(Loc.T("Shows live values over a game, through RivaTuner Statistics Server (RTSS, which comes with MSI Afterburner). RTSS must be installed and running.")),
                 on,
                 values,
-                status));
+                status,
+                Ui.More(Loc.T("The values are what the collector records now, and the frame rate while a capture records frame times. MetricLens only writes its own line into RTSS's overlay and removes it when you switch this off or quit."))));
             Action changed = () => panel.Dispatcher.BeginInvoke(showStatus);
             panel.Loaded += (s, a) => { if (RtssOverlay.Current != null) RtssOverlay.Current.Changed += changed; showStatus(); };
             panel.Unloaded += (s, a) => { if (RtssOverlay.Current != null) RtssOverlay.Current.Changed -= changed; };

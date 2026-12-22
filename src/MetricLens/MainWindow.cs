@@ -14,12 +14,10 @@ using Microsoft.Win32;
 
 namespace MetricLens.Viewer
 {
-    // The main window, laid out like RogControl: a dotted backdrop behind everything, a see-through title bar (logo,
-    // collector status, update, settings, window buttons) and a see-through menu on the left with group headings and a
-    // red bar on the chosen item. The menu switches between pages: Home (the start page: the collector now, the latest
-    // benchmark), Compare (toolbar, compared runs, graphs and the values table), Recordings, Sensors, and the settings,
-    // which are sections of one scrolling page like RogControl's. A status bar at the bottom shows messages and how the
-    // mouse works on the graphs.
+    // The main window, laid out like RogControl's: a rail on the left with six places and the collector's state at its end,
+    // a row on top with the search, the update button and the window's own buttons, and the chosen place below it, with its
+    // tabs (Views/Places.cs says which page is where). At the bottom, only when there is something to say: the bar of
+    // settings not saved yet and a line for messages, which on Compare also tells how the mouse works on the graphs.
     public sealed class MainWindow : Window
     {
         public readonly Workspace Workspace = new Workspace();
@@ -32,39 +30,40 @@ namespace MetricLens.Viewer
         readonly SensorsPage _sensors;
         readonly StressPage _stress;
         readonly HistoryPage _history;
-        readonly Border _settingsHost = new Border();
         SettingsPage _settings;
+        // Settings not saved yet, from the window before this one was made again for a new look.
+        readonly CollectorSettings _draft;
         readonly FrameworkElement _compare;
-        readonly Dictionary<string, RadioButton> _nav = new Dictionary<string, RadioButton>();
-        readonly TextBlock _collectorText = new TextBlock { VerticalAlignment = VerticalAlignment.Center, FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 420 };
-        readonly System.Windows.Shapes.Ellipse _collectorDot = new System.Windows.Shapes.Ellipse { Width = 8, Height = 8, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
+        readonly List<PlaceView> _places = new List<PlaceView>();
+        readonly PlaceSearch _search;
+        readonly RailStatus _rail;
+        readonly PendingBar _pending;
         readonly TextBlock _message = new TextBlock { Foreground = Ui.Muted, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(14, 0, 14, 0) };
         readonly Button _capture, _marker;
         // Compare's Table button: opens or closes the values table under the graphs.
         readonly Button _table = Ui.Tool(GlyphTableOpen, null, null);
         const string GlyphTableOpen = "\uE70E", GlyphTableClose = "\uE70D";
-        // How the mouse works on the graphs, in the status bar while Compare is shown.
+        // How the mouse works on the graphs, in the status line while Compare is shown.
         readonly TextBlock _hint = new TextBlock();
+        readonly Border _statusLine;
         readonly DispatcherTimer _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
         CollectorState _state;
         bool _navigating, _stateLoading;
+        int _stateGen;
         // Pages shown at least once (their first build and layout is timed in the log).
         readonly HashSet<string> _timedPages = new HashSet<string>();
         string _page = "";
 
-        // Menu: group heading, then its items. The Collector and App items are sections of the settings page.
-        internal static readonly string[][] Menu =
-        {
-            new[] { Loc.K("Analyze"), Loc.K("Home"), Loc.K("Compare"), Loc.K("Recordings"), Loc.K("History"), Loc.K("Sensors"), Loc.K("Stress test") },
-            new[] { Loc.K("Collector"), Loc.K("Collector"), Loc.K("Measuring"), Loc.K("Recorded sensors"), Loc.K("Benchmarks"), Loc.K("Alerts"), Loc.K("Storage") },
-            new[] { Loc.K("App"), Loc.K("Analysis"), Loc.K("Custom sensors"), Loc.K("Overlay"), Loc.K("Appearance"), Loc.K("Startup"), Loc.K("Updates") }
-        };
+        // For the search and the changes bar.
+        internal IReadOnlyList<PlaceView> PlaceViews { get { return _places; } }
+        internal SettingsPage SettingsPages { get { return _settings; } }
 
-        public MainWindow()
+        public MainWindow(CollectorSettings draft = null)
         {
+            _draft = draft;
             var built = Stopwatch.StartNew();
             Title = Loc.T("MetricLens");
-            Background = new SolidColorBrush(Backdrop.BaseColor);
+            Background = Ui.Page;
             Width = Math.Max(1180, Workspace.S.Width);
             Height = Math.Max(700, Workspace.S.Height);
             MinWidth = 1080;
@@ -80,7 +79,7 @@ namespace MetricLens.Viewer
             _recordings = new RecordingsPage(Workspace, () => ShowPage("Compare"));
             _sensors = new SensorsPage(Workspace);
             _stress = new StressPage(Workspace);
-            // The RTSS overlay (Settings, Overlay) runs while MetricLens runs; it releases its slot when MetricLens closes.
+            // The RTSS overlay (Settings, In-game overlay) runs while MetricLens runs; it releases its slot when MetricLens closes.
             RtssOverlay.Current = new RtssOverlay(Workspace.S);
             Closed += (s, a) => { if (RtssOverlay.Current != null) { RtssOverlay.Current.Dispose(); RtssOverlay.Current = null; } };
 
@@ -140,7 +139,7 @@ namespace MetricLens.Viewer
             };
             Workspace.Rebuild += needRuns;
             needRuns();
-            var toolbarBox = new Border { Child = toolbar, Background = Ui.Br("#B3141416"), BorderBrush = Ui.Br("#2E2F36"), BorderThickness = new Thickness(0, 0, 0, 1) };
+            var toolbarBox = new Border { Child = toolbar, Background = Ui.Br("#1D2024"), BorderBrush = Ui.Br("#434953"), BorderThickness = new Thickness(0, 0, 0, 1) };
 
             // The runs' results on top, then the graphs; both scroll, so the graphs get the whole height once scrolled to.
             var runsBar = new RunsBar(Workspace);
@@ -171,7 +170,7 @@ namespace MetricLens.Viewer
             grid.RowDefinitions.Add(drawerRow);
             // Only vertical scrolling: the table gets the drawer's width, so its Min/P1/Avg/P99/Max columns stay in view.
             var readScroll = new ScrollViewer { Content = _readout, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
-            var drawer = new Border { Child = readScroll, Background = Ui.Br("#B3141416"), BorderBrush = Ui.Br("#2E2F36"), BorderThickness = new Thickness(0, 1, 0, 0) };
+            var drawer = new Border { Child = readScroll, Background = Ui.Br("#1D2024"), BorderBrush = Ui.Br("#434953"), BorderThickness = new Thickness(0, 1, 0, 0) };
             Grid.SetRow(drawer, 2);
             var splitter = new GridSplitter
             {
@@ -210,57 +209,65 @@ namespace MetricLens.Viewer
             compare.Children.Add(grid);
             _compare = compare;
 
-            // ---------- pages ----------
+            // ---------- places ----------
             var pages = new Grid();
-            foreach (var p in new FrameworkElement[] { _home, _compare, _recordings, _history, _sensors, _stress, _settingsHost }) pages.Children.Add(p);
-
-            // ---------- status bar ----------
-            var hint = _hint;
-            hint.Text = Loc.T("Wheel: zoom   ·   Drag: zoom to a range   ·   Right-drag: move   ·   Click: pin the cursor   ·   Double-click: everything");
-            hint.Foreground = Ui.Muted;
-            hint.FontSize = 11;
-            hint.VerticalAlignment = VerticalAlignment.Center;
-            hint.Margin = new Thickness(0, 0, 14, 0);
-            var statusDock = new DockPanel();
-            DockPanel.SetDock(hint, Dock.Right);
-            statusDock.Children.Add(hint);
-            statusDock.Children.Add(_message);
-            var status = new Border { Background = Ui.Br("#B30E0E10"), Padding = new Thickness(0, 5, 0, 5), Child = statusDock, BorderBrush = Ui.Br("#2E2F36"), BorderThickness = new Thickness(0, 1, 0, 0) };
-
-            // ---------- menu | pages ----------
-            var body = new Grid();
-            body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(180) });
-            body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            var nav = BuildNav();
-            Grid.SetColumn(pages, 1);
-            body.Children.Add(nav);
-            body.Children.Add(pages);
-            var main = new DockPanel();
-            DockPanel.SetDock(status, Dock.Bottom);
-            main.Children.Add(status);
-            main.Children.Add(body);
-
-            // ---------- title bar: collector status, update, settings ----------
-            var pillContent = new StackPanel { Orientation = Orientation.Horizontal };
-            pillContent.Children.Add(_collectorDot);
-            pillContent.Children.Add(_collectorText);
-            var pill = new Border
+            foreach (var def in Places.All)
             {
-                Child = pillContent, Background = Ui.Br("#1F2129"), CornerRadius = new CornerRadius(11), Padding = new Thickness(10, 3, 12, 3),
-                Margin = new Thickness(0, 0, 10, 0), Cursor = Cursors.Hand, ToolTip = Loc.T("The collector records in the background from every start of Windows. Click for its settings.")
+                var view = new PlaceView(def, tab =>
+                {
+                    // A message about the page left behind (an export, a replay) means nothing on the next one.
+                    if (tab.Def.Key != _page) Say("");
+                    MenuPicked = true;
+                    ShowPage(tab.Def.Key);
+                });
+                _places.Add(view);
+                pages.Children.Add(view);
+            }
+            var made = new Dictionary<string, FrameworkElement>
+            {
+                { "Home", _home }, { "Recordings", _recordings }, { "History", _history }, { "Compare", _compare }, { "Shown sensors", _sensors }, { "Stress test", _stress }
             };
-            pill.MouseLeftButtonUp += (s, a) => ShowSettings("Collector");
-            _update.Click += (s, a) => InstallUpdate();
-            var gear = new Button { Content = Ui.GlyphSettings, ToolTip = Loc.T("Settings"), Style = (Style)Application.Current.FindResource("CaptionBtn"), FontSize = 14 };
-            gear.Click += (s, a) => ShowSettings("Collector");
-            var frame = Chrome.Frame(this, "MetricLens", new UIElement[] { pill, _update, gear }, true, main, Ui.Br("#B30E0E10"));
-            var root = new Grid();
-            root.Children.Add(new Backdrop());
-            root.Children.Add(frame);
-            Content = root;
+            foreach (var tab in _places.SelectMany(p => p.Tabs))
+            {
+                FrameworkElement page;
+                if (made.TryGetValue(tab.Def.Key, out page)) PlaceView.Fill(tab, page, false);
+            }
 
-            Workspace.Message += m => _message.Text = m;
-            _message.Text = Loc.T("Open a result on Home, or pick recordings on the Recordings page. Point at a graph to compare the runs at that moment.");
+            // ---------- messages, and the changes not saved yet ----------
+            _hint.Text = Loc.T("Wheel: zoom   ·   Drag: zoom to a range   ·   Right-drag: move   ·   Click: pin the cursor   ·   Double-click: everything");
+            _hint.Foreground = Ui.Muted;
+            _hint.FontSize = 13;
+            _hint.VerticalAlignment = VerticalAlignment.Center;
+            _hint.TextTrimming = TextTrimming.CharacterEllipsis;
+            _hint.Margin = new Thickness(0, 0, 18, 0);
+            var statusDock = new DockPanel();
+            DockPanel.SetDock(_hint, Dock.Right);
+            statusDock.Children.Add(_hint);
+            statusDock.Children.Add(_message);
+            _statusLine = new Border { Background = Ui.Inset, Padding = new Thickness(0, 6, 0, 6), Child = statusDock, Visibility = Visibility.Collapsed };
+            System.Windows.Automation.AutomationProperties.SetLiveSetting(_message, System.Windows.Automation.AutomationLiveSetting.Polite);
+            _pending = new PendingBar(this);
+
+            // ---------- rail ----------
+            var nav = new StackPanel();
+            foreach (var p in _places) nav.Children.Add(p.Nav);
+            _rail = new RailStatus(this);
+            var rail = new DockPanel();
+            DockPanel.SetDock(_rail, Dock.Bottom);
+            rail.Children.Add(_rail);
+            rail.Children.Add(new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = nav, Focusable = false });
+
+            _search = new PlaceSearch(this) { MaxWidth = 460, HorizontalAlignment = HorizontalAlignment.Stretch };
+            _update.Click += (s, a) => InstallUpdate();
+            var main = new DockPanel();
+            DockPanel.SetDock(_statusLine, Dock.Bottom);
+            DockPanel.SetDock(_pending, Dock.Bottom);
+            main.Children.Add(_statusLine);
+            main.Children.Add(_pending);
+            main.Children.Add(pages);
+            Content = Chrome.MainFrame(this, rail, _search, _update, main);
+
+            Workspace.Message += Say;
             Drop += OnDrop;
             PreviewKeyDown += (s, a) =>
             {
@@ -270,20 +277,23 @@ namespace MetricLens.Viewer
             };
             Updater.Changed += ShowUpdate;
             string failed = Updater.LastFailure();
-            if (failed != null) _message.Text = failed;
+            if (failed != null) Say(failed);
             // state.json is read on a worker: a slow disk or a virus scan must not stall the window every 2 s.
             _timer.Tick += async (s, a) =>
             {
                 if (_stateLoading) return;
                 _stateLoading = true;
+                int gen = _stateGen;
                 CollectorState st;
                 try { st = await Task.Run(() => CollectorState.Load()); }
                 finally { _stateLoading = false; }
-                ShowCollector(st);
+                // Read again meanwhile (a pause or resume): this one is older.
+                if (gen == _stateGen) ShowCollector(st);
             };
             // Started once the window is shown (IsVisibleChanged): started in the tray, nothing needs it.
-            ShowCollector();
+            RefreshCollector();
             ShowPage("Home");
+            if (draft != null) BuildSettings();
             // A run opened from anywhere (drop, Open, Live, command line) shows the graphs.
             int runs = 0;
             Workspace.Rebuild += () =>
@@ -293,13 +303,13 @@ namespace MetricLens.Viewer
             };
             bool closeWhenIdle = false;
             Workspace.Idle += () => { if (closeWhenIdle) Dispatcher.BeginInvoke(new Action(Close)); };
-            // Minimize and close to the tray (Settings, Startup): the window hides, the tray icon brings it back.
+            // Minimize and close to the tray (Settings, App): the window hides, the tray icon brings it back.
             StateChanged += (s, a) =>
             {
                 if (WindowState == WindowState.Minimized && Workspace.S.MinimizeToTray && App.HasTray) HideToTray();
                 else if (WindowState != WindowState.Minimized) _restoreState = WindowState;
             };
-            // Nothing to show while hidden: the title bar's 2 s state read stops too (the pages stop their own timers).
+            // Nothing to show while hidden: the rail's 2 s state read stops too (the pages stop their own timers).
             // A live run on Compare is not read while hidden either; it catches up when the window comes back.
             IsVisibleChanged += (s, a) =>
             {
@@ -371,13 +381,15 @@ namespace MetricLens.Viewer
 
         WindowState _restoreState = WindowState.Normal;
 
-        // The page shown (a menu item's name).
+        // The page shown (its tab's key in Places).
         internal string CurrentPage { get { return _page; } }
 
         // Before App.Rebuild closes this window for a new look: its timers stop (the new window has its own).
         internal void Retire()
         {
             _timer.Stop();
+            _pending.Stop();
+            if (_settings != null) _settings.Retire();
             Updater.Stop();
             _stress.Retire();
             if (Extras != null && Extras.Replay.Playing) Extras.Replay.Stop();
@@ -391,6 +403,10 @@ namespace MetricLens.Viewer
         {
             if (Workspace.S.TableOpen != on) _table.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
         }
+
+        // For the UI pictures: the search's results, and the search box as it was.
+        internal FrameworkElement SearchForShot(string q) { return _search.ResultsForShot(q); }
+        internal void ResetSearchForShot() { _search.Reset(); }
 
         // Compare's combine, replay and report tools.
         internal CompareExtras Extras { get; private set; }
@@ -415,99 +431,42 @@ namespace MetricLens.Viewer
             Focus();
         }
 
-        // A group heading in the left menu, as in RogControl: bold capitals with a red mark in front and a line after, clearly
-        // above the items listed under it.
-        static FrameworkElement GroupHeading(string group, bool first)
+        // Messages of the workspace and the pages, in the line at the bottom ("" clears it).
+        void Say(string text)
         {
-            var row = new DockPanel { Margin = new Thickness(4, first ? 4 : 16, 4, 5) };
-            var mark = new Border { Width = 3, Height = 14, CornerRadius = new CornerRadius(1.5), Background = Ui.Br("#E22E3A"), Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
-            var text = new TextBlock
-            {
-                Text = group.ToUpper(System.Globalization.CultureInfo.CurrentCulture), FontSize = 13, FontWeight = FontWeights.Bold, Foreground = Ui.Br("#F4F4F6"),
-                VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0)
-            };
-            System.Windows.Automation.AutomationProperties.SetHeadingLevel(text, System.Windows.Automation.AutomationHeadingLevel.Level2);
-            DockPanel.SetDock(mark, Dock.Left);
-            DockPanel.SetDock(text, Dock.Left);
-            row.Children.Add(mark);
-            row.Children.Add(text);
-            row.Children.Add(new Border { Height = 1, Background = Ui.Br("#3A3B42"), VerticalAlignment = VerticalAlignment.Center });
-            return row;
+            _message.Text = text ?? "";
+            ShowStatusLine();
         }
 
-        // RogControl's left menu: see-through panel, group headings, one item per page or settings section.
-        FrameworkElement BuildNav()
+        void ShowStatusLine()
         {
-            var list = new StackPanel { Margin = new Thickness(10, 6, 10, 6) };
-            var style = Application.Current.TryFindResource("NavItem") as Style;
-            foreach (var group in Menu)
-            {
-                list.Children.Add(GroupHeading(Loc.Of(group[0]), list.Children.Count == 0));
-                for (int i = 1; i < group.Length; i++)
-                {
-                    string name = group[i];
-                    var rb = new RadioButton { Content = Loc.Of(name), GroupName = "nav", Style = style };
-                    // A message about the page left behind (an export, a replay) means nothing on the next one.
-                    rb.Click += (s, a) => { if ((IsSettings(name) ? "Settings" : name) != _page) _message.Text = ""; MenuPicked = true; ShowPage(name); };
-                    _nav[name] = rb;
-                    list.Children.Add(rb);
-                }
-            }
-            return new Border
-            {
-                Background = Ui.Br("#A6121214"),
-                BorderBrush = Ui.Br("#2E2F36"),
-                BorderThickness = new Thickness(0, 0, 1, 0),
-                Child = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = list, Focusable = false }
-            };
+            _hint.Visibility = _page == "Compare" ? Visibility.Visible : Visibility.Collapsed;
+            _statusLine.Visibility = _page == "Compare" || _message.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         }
-
-        static bool IsSettings(string name) { return Menu[1].Skip(1).Contains(name) || Menu[2].Skip(1).Contains(name); }
 
         // Set when the user picks a page in the menu (App's KeepPage stops sending them back then).
         public bool MenuPicked;
 
+        // Shows a page by its key in Places, or a place by its name with the tab used there last.
         public void ShowPage(string name)
         {
             if (_navigating) return;
+            var tab = _places.SelectMany(p => p.Tabs).FirstOrDefault(t => t.Def.Key == name);
+            if (tab == null)
+            {
+                var place = _places.FirstOrDefault(p => p.Def.Name == name);
+                if (place == null) { Log.Warn("No page " + name); return; }
+                tab = place.Current;
+            }
             _navigating = true;
             var shown = Stopwatch.StartNew();
             try
             {
-                bool settings = IsSettings(name);
-                _page = settings ? "Settings" : name;
-                _home.Visibility = name == "Home" ? Visibility.Visible : Visibility.Collapsed;
-                _compare.Visibility = name == "Compare" ? Visibility.Visible : Visibility.Collapsed;
-                _hint.Visibility = _compare.Visibility;
-                _recordings.Visibility = name == "Recordings" ? Visibility.Visible : Visibility.Collapsed;
-                _sensors.Visibility = name == "Sensors" ? Visibility.Visible : Visibility.Collapsed;
-                _stress.Visibility = name == "Stress test" ? Visibility.Visible : Visibility.Collapsed;
-                _history.Visibility = name == "History" ? Visibility.Visible : Visibility.Collapsed;
-                _settingsHost.Visibility = settings ? Visibility.Visible : Visibility.Collapsed;
-                if (settings)
-                {
-                    // Built once and kept, so choices not saved yet survive a visit to another page. ReopenSettings
-                    // builds it again after the setup changed the saved settings.
-                    if (_settings == null)
-                    {
-                        var build = Stopwatch.StartNew();
-                        _settings = new SettingsPage(this);
-                        Log.Info("Timing: settings page built in " + build.ElapsedMilliseconds + " ms");
-                        _settings.SectionInView += sec =>
-                        {
-                            RadioButton rb;
-                            if (_navigating || !_nav.TryGetValue(sec, out rb) || rb.IsChecked == true) return;
-                            _navigating = true;
-                            rb.IsChecked = true;
-                            _navigating = false;
-                        };
-                        _settingsHost.Child = _settings;
-                    }
-                    string target = name;
-                    Dispatcher.BeginInvoke(new Action(() => _settings.ScrollTo(target)), DispatcherPriority.Loaded);
-                }
-                RadioButton nav;
-                if (_nav.TryGetValue(name, out nav)) nav.IsChecked = true;
+                if (tab.Def.FromSettings) BuildSettings();
+                _page = tab.Def.Key;
+                foreach (var p in _places) p.Visibility = p == tab.Place ? Visibility.Visible : Visibility.Collapsed;
+                tab.Place.Show(tab);
+                ShowStatusLine();
                 // The first visit of each page: how long until it is laid out and drawn (Loaded runs after the render).
                 if (_timedPages.Add(_page))
                 {
@@ -518,18 +477,47 @@ namespace MetricLens.Viewer
             finally { _navigating = false; }
         }
 
-        // Builds the settings page again from what is saved now (after the setup changed something), then shows it.
-        public void ReopenSettings(string section)
+        // The pages made of settings, on the first visit to one of them (or the first search). Built once and kept, so
+        // choices not saved yet survive a visit to another page.
+        internal void BuildSettings()
         {
-            _settings = null;
-            _settingsHost.Child = null;
-            ShowPage(section);
+            if (_settings != null) return;
+            var build = Stopwatch.StartNew();
+            _settings = new SettingsPage(this, _draftUsed ? null : _draft);
+            _draftUsed = true;
+            foreach (var tab in _places.SelectMany(p => p.Tabs).Where(t => t.Def.FromSettings)) PlaceView.Fill(tab, _settings.Pages[tab.Def.Key], true);
+            Log.Info("Timing: settings pages built in " + build.ElapsedMilliseconds + " ms");
+            _pending.Start();
         }
 
-        public void ShowSettings(string section = "Collector")
+        bool _draftUsed;
+
+        // Builds the settings pages again from what is saved now: after the setup changed something, or to give up the
+        // changes not saved yet.
+        internal void DiscardSettings()
         {
-            ShowPage(section);
-            ShowCollector();
+            if (_settings == null) return;
+            _settings.Retire();
+            _settings = null;
+            BuildSettings();
+            _pending.Check();
+        }
+
+        // The choices not saved yet, or null: App.Rebuild hands them to the window it makes.
+        internal CollectorSettings UnsavedSettings()
+        {
+            return _settings != null && _settings.Changes().Count > 0 ? _settings.Now() : null;
+        }
+
+        // The setup again. It may change the saved settings, so the pages are built again; changes not saved yet are asked
+        // about first, or they would be lost.
+        internal void RunSetup(string page)
+        {
+            if (UnsavedSettings() != null && MessageBox.Show(this, Loc.T("There are changes that are not saved yet. Discard them and run the setup?"), Loc.T("Run setup"), MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+            new SetupWindow(this).ShowDialog();
+            DiscardSettings();
+            ShowPage(page);
+            RefreshCollector();
         }
 
         void ShowUpdate()
@@ -575,33 +563,16 @@ namespace MetricLens.Viewer
             foreach (var f in files.Where(File.Exists)) Workspace.OpenFile(f);
         }
 
-        // The pill in the title bar: green dot while collecting, orange when capturing or something needs attention.
-        void ShowCollector() { ShowCollector(CollectorState.Load()); }
+        // The collector's state in the rail and on Compare's buttons.
+        internal void RefreshCollector() { _stateGen++; ShowCollector(CollectorState.Load()); }
 
         void ShowCollector(CollectorState st)
         {
             _state = st;
-            bool alive = _state != null && _state.IsAlive();
-            if (!alive)
-            {
-                _collectorText.Text = Loc.T("Collector not running");
-                _collectorText.Foreground = Ui.Warn;
-                _collectorDot.Fill = Ui.Warn;
-                _capture.IsEnabled = false;
-                _marker.IsEnabled = false;
-                return;
-            }
-            bool capturing = _state.CaptureName.Length > 0;
-            _collectorText.Text = capturing
-                ? Loc.F("Capturing {0}", _state.CaptureName)
-                : Loc.F("Recording {0} sensors every {1} s", _state.Columns, (_state.IntervalMs / 1000.0).ToString("0.##"));
-            if (capturing && !string.IsNullOrEmpty(_state.Frames)) _collectorText.Text += "  ·  " + _state.Frames;
-            if (_state.Message.Length > 0) _collectorText.Text += "  ·  " + _state.Message;
-            _collectorText.ToolTip = _state.Message.Length > 0 ? _state.Message : null;
-            _collectorText.Foreground = _state.Message.Length > 0 ? Ui.Warn : Ui.Text;
-            _collectorDot.Fill = _state.Message.Length > 0 || capturing ? Ui.Warn : Ui.Good;
-            _capture.IsEnabled = true;
-            _marker.IsEnabled = true;
+            _rail.Show(st);
+            _capture.IsEnabled = _marker.IsEnabled = NowText.Alive(st);
+            if (!NowText.Alive(st)) return;
+            bool capturing = NowText.Capturing(st);
             Ui.SetTool(_capture, capturing ? Ui.GlyphStop : Ui.GlyphRecord, capturing ? Loc.T("Stop capture") : Loc.T("Capture"));
         }
 
@@ -614,23 +585,26 @@ namespace MetricLens.Viewer
             if (mods == ModifierKeys.Control)
             {
                 string page = Shortcuts.PageFor(key);
-                if (page != null) { a.Handled = true; ShowPage(page); return; }
+                if (page != null) { a.Handled = true; MenuPicked = true; if (_places.First(p => p.Def.Name == page).Current.Def.Key != _page) Say(""); ShowPage(page); return; }
                 if (key == Key.M) { a.Handled = true; AddMarker(); return; }
                 if (key == Key.F)
                 {
-                    if (_page == "Recordings") { a.Handled = true; _recordings.FocusSearch(); }
-                    else if (_page == "Settings" && _settings != null) { a.Handled = true; _settings.FocusSearch(); }
+                    a.Handled = true;
+                    if (_page == "Recordings") _recordings.FocusSearch(); else _search.FocusBox();
                     return;
                 }
             }
             if (mods != ModifierKeys.None) return;
             if (key == Key.F1) { a.Handled = true; Shortcuts.ShowHelp(this); }
-            else if (key == Key.F9) { a.Handled = true; if (_capture.IsEnabled) ToggleCapture(); else Workspace.Say(Loc.T("The collector is not running: nothing can be captured.")); }
+            else if (key == Key.F9) { a.Handled = true; ToggleCapture(); }
             else if (key == Key.M && !Shortcuts.Typing()) { a.Handled = true; AddMarker(); }
         }
 
-        void ToggleCapture()
+        // Starts a capture by hand, or stops the one that runs (Compare, Home, the tray panel, F9).
+        internal void ToggleCapture()
         {
+            RefreshCollector();
+            if (!NowText.Alive(_state)) { Workspace.Say(Loc.T("The collector is not running: nothing can be captured.")); return; }
             try
             {
                 if (_state != null && _state.CaptureName.Length > 0)
@@ -670,8 +644,9 @@ namespace MetricLens.Viewer
             }
         }
 
-        void AddMarker()
+        internal void AddMarker()
         {
+            RefreshCollector();
             if (_state == null || !_state.IsAlive()) { Workspace.Say(Loc.T("Markers go into the collector's recording, and it is not running.")); return; }
             string text = InputDialog.Ask(this, Loc.T("Add marker"), Loc.T("Text of the marker (shown on the graphs at this moment):"), "");
             if (text == null) return;
@@ -696,14 +671,16 @@ namespace MetricLens.Viewer
 
         InputDialog(Window owner, string title, string question, string value)
         {
-            Owner = owner;
+            // From the tray panel while the window is hidden: a hidden window cannot own a dialog.
+            if (owner != null && owner.IsVisible) Owner = owner; else { Topmost = true; ShowInTaskbar = true; }
+            Ui.SetFont(this);
             Title = title;
             Width = 440;
             SizeToContent = SizeToContent.Height;
             ResizeMode = ResizeMode.NoResize;
-            WindowStartupLocation = WindowStartupLocation.CenterOwner;
+            WindowStartupLocation = Owner != null ? WindowStartupLocation.CenterOwner : WindowStartupLocation.CenterScreen;
             Background = Ui.Page;
-            var ok = Ui.Button(Loc.T("OK"));
+            var ok = Ui.Primary(Ui.Button(Loc.T("OK")));
             var cancel = Ui.Button(Loc.T("Cancel"));
             ok.IsDefault = true;
             cancel.IsCancel = true;
