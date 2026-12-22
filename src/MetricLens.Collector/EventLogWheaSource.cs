@@ -27,7 +27,7 @@ namespace MetricLens.CollectorHost
             _watcher = new EventLogWatcher(new EventLogQuery("System", PathType.LogName, Query));
             _watcher.EventRecordWritten += OnEvent;
             _watcher.Enabled = true;
-            if (after.RecordId > 0) System.Threading.Tasks.Task.Run(() => ReadBacklog(after));
+            if (after.HasBacklog) System.Threading.Tasks.Task.Run(() => ReadBacklog(after));
         }
 
         void ReadBacklog(WheaMark after)

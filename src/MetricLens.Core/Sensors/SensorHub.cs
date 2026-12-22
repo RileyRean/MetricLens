@@ -34,6 +34,10 @@ namespace MetricLens
         IList<SensorInfo> _selected;
         ISensor[] _selSensors = new ISensor[0];
         string[] _selIds = new string[0];
+        // Per hardware of _toUpdate: whether its last update failed; and per column, its hardware's place there (or -1).
+        // LibreHardwareMonitor keeps the last values after a failed update, which must not be recorded as new ones.
+        bool[] _failed = new bool[0];
+        int[] _selHw = new int[0];
 
         public List<SensorInfo> All { get; private set; } = new List<SensorInfo>();
 
@@ -113,11 +117,12 @@ namespace MetricLens
             return list;
         }
 
-        // "Core #3" is a core clock; "Core #3 (Effective)", "Bus Speed" and averages are not.
-        static bool IsCoreClock(string name)
+        // "Core #3" (AMD), "CPU Core #3" (Intel), "P-Core #3" and "E-Core #3" (Intel with two kinds of cores) are core
+        // clocks; "Core #3 (Effective)", "Bus Speed" and averages are not.
+        internal static bool IsCoreClock(string name)
         {
             if (string.IsNullOrEmpty(name)) return false;
-            return name.StartsWith("Core #", StringComparison.OrdinalIgnoreCase)
+            return name.IndexOf("Core #", StringComparison.OrdinalIgnoreCase) >= 0
                 && name.IndexOf("Effective", StringComparison.OrdinalIgnoreCase) < 0
                 && name.IndexOf("Average", StringComparison.OrdinalIgnoreCase) < 0;
         }
@@ -151,14 +156,18 @@ namespace MetricLens
             }
             if (_updateCpu && _cpu != null && !hw.Contains(_cpu)) hw.Add(_cpu);
             _toUpdate = hw;
+            _failed = new bool[hw.Count];
             var sensors = new ISensor[columns.Count];
             var ids = new string[columns.Count];
+            var places = new int[columns.Count];
             for (int i = 0; i < columns.Count; i++)
             {
                 ids[i] = columns[i].Id;
                 ISensor s;
                 if (_byId.TryGetValue(ids[i], out s)) sensors[i] = s;
+                places[i] = hw.IndexOf(s != null ? s.Hardware : _cpu);
             }
+            _selHw = places;
             _selSensors = sensors;
             _selIds = ids;
             _selected = columns;
@@ -166,15 +175,16 @@ namespace MetricLens
 
         public void Read(IList<SensorInfo> columns, float[] into)
         {
-            foreach (var h in _toUpdate)
-                try { h.Update(); } catch { }
+            for (int h = 0; h < _toUpdate.Count; h++)
+                try { _toUpdate[h].Update(); _failed[h] = false; } catch { _failed[h] = true; }
             bool cached = ReferenceEquals(columns, _selected) && _selIds.Length == columns.Count;
             for (int i = 0; i < columns.Count && i < into.Length; i++)
             {
                 string id = cached ? _selIds[i] : columns[i].Id;
                 float? v = null;
                 ISensor s;
-                if (cached && _selSensors[i] != null) v = _selSensors[i].Value;
+                if (cached && _selHw[i] >= 0 && _failed[_selHw[i]]) v = null;
+                else if (cached && _selSensors[i] != null) v = _selSensors[i].Value;
                 else if (id == ClockAvgId) v = Average();
                 else if (id == ClockMaxId) v = Fastest();
                 else if (!cached && _byId.TryGetValue(id, out s)) v = s.Value;

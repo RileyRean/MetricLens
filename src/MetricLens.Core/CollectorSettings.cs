@@ -486,6 +486,16 @@ namespace MetricLens
             return s.Normalize();
         }
 
+        // The settings for a collector that already runs: false (and null) when settings.json is there but cannot be read (a
+        // typing mistake in it, a program that holds it), so the settings in use stay. A missing file means the defaults.
+        public static bool TryLoad(out CollectorSettings s)
+        {
+            s = Json.Read<CollectorSettings>(Paths.Settings);
+            if (s == null && System.IO.File.Exists(Paths.Settings)) return false;
+            s = (s ?? new CollectorSettings()).Normalize();
+            return true;
+        }
+
         public void Save() { Json.Write(Paths.Settings, Normalize()); }
     }
 }

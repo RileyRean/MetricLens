@@ -103,7 +103,9 @@ namespace MetricLens.Tests
             Assert.True(csv.IsV2);
             Assert.True(csv.HasLatency);
             Assert.Equal(2, f.Count);
-            Assert.Equal(1.5, f[0].Time, 6);
+            // CPUStartTime's unit is known from the second frame on.
+            Assert.True(double.IsNaN(f[0].Time));
+            Assert.Equal(1.517, f[1].Time, 6);
             Assert.Equal(16.667, f[0].FrameTimeMs, 6);
             Assert.Equal(25.5, f[0].LatencyMs, 6);
             Assert.Equal(16.9, f[1].FrameTimeMs, 6);
