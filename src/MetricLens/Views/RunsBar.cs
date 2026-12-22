@@ -174,10 +174,11 @@ namespace MetricLens.Viewer
             // Frame rate rows (captures with frame times; RunsBar.Frames.cs).
             AddFrameRows(g, next);
 
-            // Lining up: the event that is time 0 and a fine shift.
-            int align = next();
-            Put(g, RowLabel(Loc.T("Aligned at"), Loc.T("The moment of each run that is time 0 on the graphs, and a shift in seconds (+ = later). Pick the same event in every run to line them up.")), align, 0).Margin = new Thickness(0, 2, 0, 6);
-            for (int i = 0; i < _ws.Runs.Count; i++)
+            // Lining up: the event that is time 0 and a fine shift. It moves the graphs, so it goes with them.
+            bool graphs = _ws.S.ShowsGraphs();
+            int align = graphs ? next() : -1;
+            if (graphs) Put(g, RowLabel(Loc.T("Aligned at"), Loc.T("The moment of each run that is time 0 on the graphs, and a shift in seconds (+ = later). Pick the same event in every run to line them up.")), align, 0).Margin = new Thickness(0, 2, 0, 6);
+            for (int i = 0; graphs && i < _ws.Runs.Count; i++)
             {
                 var r = _ws.Runs[i];
                 var right = new StackPanel { Orientation = Orientation.Horizontal };

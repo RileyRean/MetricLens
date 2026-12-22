@@ -272,6 +272,26 @@ namespace MetricLens.Viewer
                     await Task.Delay(1200);
                     Shot(testReport, outDir, "12g-report-tests");
                     testReport.Close();
+                    // The three ways to compare, through the toolbar's buttons.
+                    var summaryOnly = Layout(w.ComparePage, "Summary");
+                    var manualOnly = Layout(w.ComparePage, "Manual");
+                    var both = Layout(w.ComparePage, "Both");
+                    if (summaryOnly == null || manualOnly == null || both == null) WriteError(outDir, "Compare has no Manual, Summary and Both buttons.");
+                    else
+                    {
+                        if (graphsScroll != null) graphsScroll.ScrollToHome();
+                        summaryOnly.IsChecked = true;
+                        await Task.Delay(800);
+                        Shot(w, outDir, "12h-compare-summary-only");
+                        if (graphs.IsVisible || !tests.IsVisible) WriteError(outDir, "Summary only does not show the summary alone.");
+                        manualOnly.IsChecked = true;
+                        await Task.Delay(1000);
+                        Shot(w, outDir, "12i-compare-manual");
+                        if (!graphs.IsVisible || tests.IsVisible || w.Workspace.Runs[1].Offset != 0) WriteError(outDir, "Comparing manually still shows the summary or lines the runs up.");
+                        both.IsChecked = true;
+                        await Task.Delay(1000);
+                        if (!graphs.IsVisible || !tests.IsVisible || w.Workspace.Runs[1].Offset == 0) WriteError(outDir, "Both does not show the summary and the graphs lined up.");
+                    }
                     // The other side's run picked for this side: the two change places.
                     w.Workspace.Choose(0, files[4], false);
                     if (w.Workspace.Runs[0].Rec.Path != files[4] || w.Workspace.Runs[1].Rec.Path != files[3]) WriteError(outDir, "Choosing run B for side A did not swap them.");

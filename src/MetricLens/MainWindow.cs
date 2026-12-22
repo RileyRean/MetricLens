@@ -96,6 +96,17 @@ namespace MetricLens.Viewer
             overlay.IsChecked = !Workspace.S.Stacked;
             stacked.Checked += (s, a) => { Workspace.S.Stacked = true; Workspace.S.Save(); Workspace.FireRebuild(); };
             overlay.Checked += (s, a) => { Workspace.S.Stacked = false; Workspace.S.Save(); Workspace.FireRebuild(); };
+            // How to compare: the graphs by hand, the test by test summary, or both.
+            Func<string, string, string, RadioButton> viewOption = (view, text, tip) =>
+            {
+                var rb = new RadioButton { Content = text, ToolTip = tip, IsChecked = Workspace.S.CompareView == view };
+                rb.Checked += (s, a) => Workspace.SetCompareView(view);
+                return rb;
+            };
+            var views = Ui.Segmented("compare-view",
+                viewOption(ViewerSettings.Manual, Loc.T("Manual"), Loc.T("Only the graphs, to compare yourself. No summary, and MetricLens does not line the runs up for you.")),
+                viewOption(ViewerSettings.Summary, Loc.T("Summary"), Loc.T("Only the results and the test by test summary, without graphs.")),
+                viewOption(ViewerSettings.Both, Loc.T("Both"), Loc.T("The summary and the graphs, with runs of the same benchmark lined up at their first test.")));
             var fit = Ui.Tool(Ui.GlyphFit, Loc.T("All"), Loc.T("Show every run from start to end (or double-click a graph)."));
             var zoomOut = Ui.Tool(Ui.GlyphZoomOut, null, Loc.T("Zoom out (or turn the mouse wheel down over a graph)."));
             _table.ToolTip = Loc.T("Show or hide the values table under the graphs: every run's values at the cursor, or Min, P1, Avg, P99 and Max over the visible range.");
@@ -117,8 +128,11 @@ namespace MetricLens.Viewer
                 return g;
             };
             tools.Children.Add(toolGroup(new UIElement[] { open, live, extras.Combine, Ui.Divider() }));
-            tools.Children.Add(toolGroup(new UIElement[] { Ui.Segmented("layout", stacked, overlay), new Border { Width = 8 }, fit, zoomOut }));
-            tools.Children.Add(toolGroup(new UIElement[] { extras.Play, extras.Speed, Ui.Divider() }));
+            tools.Children.Add(toolGroup(new UIElement[] { views, Ui.Divider() }));
+            var layoutTools = toolGroup(new UIElement[] { Ui.Segmented("layout", stacked, overlay), new Border { Width = 8 }, fit, zoomOut });
+            var playTools = toolGroup(new UIElement[] { extras.Play, extras.Speed, Ui.Divider() });
+            tools.Children.Add(layoutTools);
+            tools.Children.Add(playTools);
             tools.Children.Add(toolGroup(new UIElement[] { marker, _capture }));
             var toolbar = new DockPanel { Margin = new Thickness(19, 6, 12, 6) };
             // One Export button with a menu (report, picture, results, range table): the toolbar stays short on a small window.
@@ -147,9 +161,10 @@ namespace MetricLens.Viewer
                 var m = new ContextMenu { PlacementTarget = export, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
                 Action<string, Action> add = (text, act) => { var it = new MenuItem { Header = text }; it.Click += (o, e) => act(); m.Items.Add(it); };
                 add(Loc.T("Report…"), extras.OpenReport);
-                m.Items.Add(new Separator());
-                add(Loc.T("Save the graphs as a picture…"), SaveImage);
-                add(Loc.T("Copy the graphs as a picture"), () => { try { Workspace.Say(_charts.CopyImage()); } catch (Exception ex) { Workspace.Say(Loc.F("Not copied: {0}", ex.Message)); } });
+                bool graphs = Workspace.S.ShowsGraphs();
+                if (graphs) m.Items.Add(new Separator());
+                if (graphs) add(Loc.T("Save the graphs as a picture…"), SaveImage);
+                if (graphs) add(Loc.T("Copy the graphs as a picture"), () => { try { Workspace.Say(_charts.CopyImage()); } catch (Exception ex) { Workspace.Say(Loc.F("Not copied: {0}", ex.Message)); } });
                 m.Items.Add(new Separator());
                 add(Loc.T("Copy results as text"), () => Export.Copy(Workspace, runsBar.ResultsTable(), false));
                 add(Loc.T("Copy results as Markdown"), () => Export.Copy(Workspace, runsBar.ResultsTable(), true));
@@ -161,13 +176,15 @@ namespace MetricLens.Viewer
                     add(Loc.T("Copy the test by test summary as Markdown"), () => Export.Copy(Workspace, tests.Table(), true));
                     add(Loc.T("Save the test by test summary as CSV…"), () => Export.SaveCsv(Workspace, tests.Table(), "MetricLens test by test"));
                 }
-                m.Items.Add(new Separator());
-                add(Loc.T("Copy the range table as text"), () => Export.Copy(Workspace, _readout.RangeTable(), false));
-                add(Loc.T("Copy the range table as Markdown"), () => Export.Copy(Workspace, _readout.RangeTable(), true));
-                add(Loc.T("Save the range table as CSV…"), () => Export.SaveCsv(Workspace, _readout.RangeTable(), "MetricLens range"));
+                // The range is what the graphs show.
+                if (graphs) m.Items.Add(new Separator());
+                if (graphs) add(Loc.T("Copy the range table as text"), () => Export.Copy(Workspace, _readout.RangeTable(), false));
+                if (graphs) add(Loc.T("Copy the range table as Markdown"), () => Export.Copy(Workspace, _readout.RangeTable(), true));
+                if (graphs) add(Loc.T("Save the range table as CSV…"), () => Export.SaveCsv(Workspace, _readout.RangeTable(), "MetricLens range"));
                 m.IsOpen = true;
             };
-            var chartsCol = new ScrollViewer { Content = Ui.Stack(runsBar, tests, new FramesPanel(Workspace), _charts), VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+            var graphsBox = Ui.Stack(new FramesPanel(Workspace), _charts);
+            var chartsCol = new ScrollViewer { Content = Ui.Stack(runsBar, tests, graphsBox), VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
             // The graphs get the whole width (their time axis is horizontal). The values table ("At the cursor" or "Visible
             // range") is a drawer under them, across the whole width, closed by default and opened with the Table button;
             // its height is dragged with the splitter above it. Both are remembered in the viewer settings.
@@ -193,7 +210,7 @@ namespace MetricLens.Viewer
             grid.SizeChanged += (s, a) => drawerRow.MaxHeight = Math.Max(120, grid.ActualHeight - 170);
             Action showDrawer = () =>
             {
-                bool on = Workspace.S.TableOpen;
+                bool on = Workspace.S.TableOpen && GraphsShown;
                 drawer.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
                 splitter.Visibility = drawer.Visibility;
                 drawerRow.MinHeight = on ? 120 : 0;
@@ -210,7 +227,18 @@ namespace MetricLens.Viewer
                 Workspace.S.Save();
                 showDrawer();
             };
-            showDrawer();
+            // Summary only: the graphs go, and with them the tools and the table that work on them.
+            bool? graphsShown = null;
+            Action showView = () =>
+            {
+                bool on = GraphsShown;
+                if (graphsShown == on) return;
+                graphsShown = on;
+                if (!on && extras.Replay.Playing) extras.Replay.Stop();
+                foreach (var e in new UIElement[] { graphsBox, layoutTools, playTools, _table }) e.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+                showDrawer();
+                ShowStatusLine();
+            };
             var compare = new DockPanel();
             DockPanel.SetDock(toolbarBox, Dock.Top);
             compare.Children.Add(toolbarBox);
@@ -257,6 +285,8 @@ namespace MetricLens.Viewer
             _statusLine = new Border { Background = Ui.Inset, Padding = new Thickness(14, 6, 0, 6), Child = statusDock, Visibility = Visibility.Collapsed };
             System.Windows.Automation.AutomationProperties.SetLiveSetting(_message, System.Windows.Automation.AutomationLiveSetting.Polite);
             _pending = new PendingBar(this);
+            Workspace.Rebuild += showView;
+            showView();
 
             // ---------- rail ----------
             var nav = new StackPanel();
@@ -408,6 +438,10 @@ namespace MetricLens.Viewer
         // The Compare page (UI pictures look for its own buttons in it, not the menu's items of the same name).
         internal FrameworkElement ComparePage { get { return _compare; } }
 
+        // Whether Compare shows its graphs: not when the user wants the summary only. Without a run they stay, because their
+        // empty page is what offers to open one.
+        bool GraphsShown { get { return Workspace.S.ShowsGraphs() || Workspace.Runs.Count == 0; } }
+
         // Opens or closes Compare's values table, as the Table button does.
         internal void ShowTable(bool on)
         {
@@ -450,7 +484,7 @@ namespace MetricLens.Viewer
 
         void ShowStatusLine()
         {
-            _hint.Visibility = _page == "Compare" ? Visibility.Visible : Visibility.Collapsed;
+            _hint.Visibility = _page == "Compare" && GraphsShown ? Visibility.Visible : Visibility.Collapsed;
             _statusLine.Visibility = _page == "Compare" || _message.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         }
 

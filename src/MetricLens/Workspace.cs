@@ -533,7 +533,7 @@ namespace MetricLens.Viewer
 
         // Runs of the same benchmark start their first test at the same moment: a benchmark needs a different time to load
         // it on every run, so lining up at its start alone leaves the graphs a few seconds apart. Runs the user lined up
-        // stay as they are.
+        // stay as they are. Comparing manually, nothing is shifted: every run starts at its own time 0.
         void AlignParts()
         {
             if (Runs.Count == 0) return;
@@ -542,11 +542,29 @@ namespace MetricLens.Viewer
             foreach (var r in Runs.Skip(1).Where(r => !r.AlignedByHand))
             {
                 r.Offset = 0;
-                if (first.Parts.Count == 0 || r.Parts.Count == 0 || !Segments.SameTest(first.Rec, r.Rec)) continue;
+                if (!S.ShowsSummary() || first.Parts.Count == 0 || r.Parts.Count == 0 || !Segments.SameTest(first.Rec, r.Rec)) continue;
                 var map = Segments.Match(first.Parts, r.Parts);
                 int i = Array.FindIndex(map, x => x >= 0);
                 if (i >= 0) r.Offset = PartOffset(first, first.Parts[i], r, r.Parts[map[i]]);
             }
+        }
+
+        // The choice on Compare's toolbar: manual, summary or both (ViewerSettings.CompareView), remembered.
+        public void SetCompareView(string view)
+        {
+            if (S.CompareView == view) return;
+            bool summary = S.ShowsSummary();
+            S.CompareView = view;
+            S.Save();
+            // Between summary and both the runs stay where they are (a test may be on the graphs).
+            if (summary != S.ShowsSummary() && Runs.Count > 0)
+            {
+                var before = Runs.Select(r => r.Offset).ToList();
+                AlignParts();
+                // The zoom stays unless the runs moved.
+                if (!before.SequenceEqual(Runs.Select(r => r.Offset))) FitWindow();
+            }
+            FireRebuild();
         }
 
         // The shift of r with which its part starts when the first run's part does.

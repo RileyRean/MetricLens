@@ -136,7 +136,8 @@ namespace MetricLens.Viewer
             {
                 _model = Report.Build(Inputs(), Chosen(), _ws.XMin, _ws.XMax, ColorOf);
                 _model.Title = _title.Text.Trim().Length > 0 ? _title.Text.Trim() : Loc.T("MetricLens report");
-                _model.Tests = _tests ?? (_tests = SegmentsPanel.Compare(_ws));
+                // Comparing manually, the report has no summary either.
+                _model.Tests = _ws.S.ShowsSummary() ? _tests ?? (_tests = SegmentsPanel.Compare(_ws)) : null;
                 Render(_model);
                 _status.Text = Loc.F("{0} runs, {1} sensors.", _model.Runs.Count, _model.Metrics.Count);
             }
