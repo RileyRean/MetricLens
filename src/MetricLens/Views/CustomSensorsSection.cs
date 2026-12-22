@@ -29,10 +29,10 @@ namespace MetricLens.Viewer
             var unit = new TextBox { Width = 80, Margin = new Thickness(0, 2, 8, 2), MaxLength = CustomSensorDef.MaxUnit };
             var expr = new TextBox
             {
-                Margin = new Thickness(0, 4, 0, 4), FontFamily = new FontFamily("Consolas"), TextWrapping = TextWrapping.Wrap, MinHeight = 44,
+                Margin = new Thickness(0, 4, 0, 4), FontFamily = new FontFamily("Consolas"), TextWrapping = TextWrapping.Wrap, MinHeight = 44, VerticalContentAlignment = VerticalAlignment.Top,
                 MaxLength = CustomExpression.MaxLength, AcceptsReturn = false, ToolTip = Loc.T("Sensor ids in braces, numbers, + - * / and parentheses: {/amdcpu/0/power/0} + {/gpu-nvidia/0/power/0}")
             };
-            var search = new TextBox { Width = 200, Margin = new Thickness(0, 2, 8, 2), ToolTip = Loc.T("Filter the sensors by name, hardware or id") };
+            var search = new SearchBox(Loc.T("Filter sensors"), 200) { Margin = new Thickness(0, 2, 8, 2), ToolTip = Loc.T("Filter the sensors by name, hardware or id") };
             var picker = new ComboBox { Width = 420, Margin = new Thickness(0, 2, 8, 2), MaxDropDownHeight = 420 };
             var insert = Ui.Button(Loc.T("Insert"));
             var state = Ui.Status();
@@ -57,7 +57,7 @@ namespace MetricLens.Viewer
                 foreach (var p in picks.Where(p => q.Length == 0 || p.Text.IndexOf(q, StringComparison.CurrentCultureIgnoreCase) >= 0).Take(500)) picker.Items.Add(p);
                 if (picker.Items.Count > 0) picker.SelectedIndex = 0;
             };
-            search.TextChanged += (s, a) => fill();
+            search.Search += q => fill();
             fill();
 
             Action<string> put = text =>

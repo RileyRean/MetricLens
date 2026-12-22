@@ -47,6 +47,9 @@ namespace MetricLens.Viewer
             }).ToList();
             // Closing every run keeps the last comparison to reopen.
             if (list.Count == 0) return;
+            // So does closing them one by one: the last run left of a comparison is not a new one.
+            if (list.Count == 1 && _ws.S.LastCompare != null && _ws.S.LastCompare.Count > 1
+                && _ws.S.LastCompare.Any(r => string.Equals(r.Path, list[0].Path, StringComparison.OrdinalIgnoreCase))) return;
             string sig = Signature(list);
             if (sig == _sig) return;
             _sig = sig;

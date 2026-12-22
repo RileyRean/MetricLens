@@ -118,14 +118,14 @@ namespace MetricLens.Viewer
             right.Children.Add(folder);
             DockPanel.SetDock(right, Dock.Right);
             TitleRow.Children.Add(right);
-            // The search comes last and fills what is left (up to its own width, down to 160), so with runs chosen the
+            // The search comes last and fills what is left (280 at most, down to 160, the same with and without text), so with runs chosen the
             // buttons on the right (Clear, Compare, Open folder) keep their room on a narrow window.
             _search.Width = double.NaN;
-            _search.MaxWidth = 240;
-            _search.MinWidth = 160;
-            _search.HorizontalAlignment = HorizontalAlignment.Left;
+            var searchHost = new Grid();
+            searchHost.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 172, MaxWidth = 292 });
+            searchHost.Children.Add(_search);
             TitleRow.LastChildFill = true;
-            TitleRow.Children.Add(_search);
+            TitleRow.Children.Add(searchHost);
 
             _scroll = new ScrollViewer { Content = _list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = true, FocusVisualStyle = null, Padding = new Thickness(0, 4, 0, 0) };
             // One right-click menu for the list, filled for the recording under the pointer when it opens (building one
@@ -542,7 +542,7 @@ namespace MetricLens.Viewer
                 {
                     var v = Fmt.Tabular(new TextBlock { Text = "–", FontSize = 18, FontWeight = FontWeights.SemiBold, Foreground = Ui.Text });
                     _values[i] = v;
-                    var cell = new StackPanel { Width = 92 };
+                    var cell = new StackPanel { Width = 82 };
                     cell.Children.Add(new TextBlock { Text = Loc.Of(Labels[i]), Foreground = Ui.Muted, FontSize = 11 });
                     cell.Children.Add(v);
                     nums.Children.Add(cell);
@@ -551,12 +551,14 @@ namespace MetricLens.Viewer
                 Grid.SetColumn(nums, 2);
                 grid.Children.Add(nums);
 
-                var acts = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(6, 0, 0, 0) };
+                // One above the other: next to each other they ran past the card's right edge on a narrow window.
+                var acts = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(6, 0, 0, 0) };
                 if (previous != null)
                 {
                     ComparePrevious = ActionButton(Loc.T("Compare with previous"), Loc.F("Open this run and the {0} run before it ({1}) side by side", it.Benchmark, previous.Started.ToString("d MMM, HH:mm", CultureInfo.CurrentCulture)));
                     acts.Children.Add(ComparePrevious);
                 }
+                Open.HorizontalAlignment = HorizontalAlignment.Right;
                 acts.Children.Add(Open);
                 Grid.SetColumn(acts, 3);
                 grid.Children.Add(acts);

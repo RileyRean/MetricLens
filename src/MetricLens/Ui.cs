@@ -187,9 +187,22 @@ namespace MetricLens.Viewer
             return new TextBlock { Text = text, Foreground = Muted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 6) };
         }
 
+        // A line for what just happened or is going on; it takes no room while it is empty.
         public static TextBlock Status()
         {
-            return new TextBlock { Foreground = Muted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
+            var t = new TextBlock { Foreground = Muted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
+            t.SetBinding(UIElement.VisibilityProperty, new System.Windows.Data.Binding("Text") { RelativeSource = System.Windows.Data.RelativeSource.Self, Converter = new HideEmpty() });
+            return t;
+        }
+
+        sealed class HideEmpty : System.Windows.Data.IValueConverter
+        {
+            public object Convert(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture)
+            {
+                return string.IsNullOrEmpty(value as string) ? Visibility.Collapsed : Visibility.Visible;
+            }
+
+            public object ConvertBack(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture) { return System.Windows.Data.Binding.DoNothing; }
         }
 
         public static CheckBox Check(string text, double indent = 0)
@@ -199,7 +212,7 @@ namespace MetricLens.Viewer
 
         public static TextBox Number(double width = 64)
         {
-            return new TextBox { Width = width, Margin = new Thickness(0, 2, 8, 2), TextAlignment = TextAlignment.Right, VerticalContentAlignment = VerticalAlignment.Center };
+            return new TextBox { Width = width, Margin = new Thickness(0, 2, 8, 2), TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center };
         }
 
         public static StackPanel Row(string label, params UIElement[] items)
@@ -268,7 +281,7 @@ namespace MetricLens.Viewer
             var row = new StackPanel { Orientation = Orientation.Horizontal };
             var style = (Style)Application.Current.FindResource("Segment");
             foreach (var o in options) { o.GroupName = group; o.Style = style; row.Children.Add(o); }
-            return new Border { Child = row, Background = Br("#1E1F24"), BorderBrush = Br("#34353C"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6), Padding = new Thickness(2), VerticalAlignment = VerticalAlignment.Center };
+            return new Border { Child = row, Background = Br("#1E1F24"), BorderBrush = Br("#34353C"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6), Padding = new Thickness(2), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center };
         }
 
         public static Expander Advanced(UIElement content, string header = null, bool open = false)

@@ -4,6 +4,21 @@ What changed in each version, newest first. The text of a version can be copied 
 
 ## Unreleased
 
+A review of every page's look. Checked with the pictures the build takes of each page, not on a real PC yet.
+
+- **The menu's groups stand out**: Analyze, Collector and App are now bold headings with a red mark and a line, as in RogControl, and their pages are indented under them in a softer text.
+- **Light theme**: the text on blue buttons and chosen options is white again; it was dark on blue and hard to read.
+- **Recordings**: on a narrow window the Open button was cut off the result cards. It is now under Compare with previous. The search box no longer cuts its hint and keeps its width.
+- **Graphs**: marker texts are drawn over the lines on a small plate, so a busy line no longer hides them, and a hardware error is labelled "Hardware error" (point at it for the details). The values boxes let less of the lines through.
+- **Compare**: on a narrow window the toolbar wraps group by group, so Play stays next to its speeds. The Frame times card no longer touches the results above it.
+- **Reopen last comparison** opens all its runs again after you closed them one by one; before, only the last one was left.
+- **Sensors** and **Recorded sensors**: a group with only some sensors ticked shows a dash, and the arrows that open a group can be seen.
+- **Keyboard**: buttons, options, tick boxes, lists of choices and the menu show a ring when reached with Tab, and fold-outs can be opened from the keyboard.
+- Text boxes have the same height, rounded corners and clearer borders as the other controls. The empty space at the end of some cards is gone, and so is the white square between two scroll bars.
+- **Combine runs** says so when it keeps outliers ticked because too few runs would be left.
+
+## 0.4.0
+
 Fixes from a full review of the code. None of them has been tried on a real PC yet.
 
 ### Results

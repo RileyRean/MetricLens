@@ -177,6 +177,7 @@ namespace MetricLens.Viewer
                 row++;
             }
             _runs.Children.Add(grid);
+            if (tickAll && _all.Any(x => x.Outlier)) _runs.Children.Add(Ui.Note(Loc.T("Without the outliers fewer than two runs would be left to average, so all of them stay ticked.")));
             if (_all.Count < 3) _runs.Children.Add(Ui.Note(Loc.T("With fewer than 3 runs there is no median to judge outliers by.")));
             Rebuild(note);
         }

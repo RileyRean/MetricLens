@@ -112,29 +112,23 @@ namespace MetricLens.Viewer
             image.Click += (s, a) => SaveImage();
             var extras = Extras = new CompareExtras(this);
             var tools = new WrapPanel { Orientation = Orientation.Horizontal };
-            tools.Children.Add(open);
-            tools.Children.Add(live);
-            tools.Children.Add(extras.Combine);
-            tools.Children.Add(Ui.Divider());
-            tools.Children.Add(Ui.Segmented("layout", stacked, overlay));
-            tools.Children.Add(new Border { Width = 8 });
-            tools.Children.Add(fit);
-            tools.Children.Add(zoomOut);
-            tools.Children.Add(extras.Play);
-            tools.Children.Add(extras.Speed);
-            tools.Children.Add(Ui.Divider());
-            tools.Children.Add(marker);
-            tools.Children.Add(_capture);
+            // On a narrow window the tools wrap to a second row group by group, so Play stays next to its speeds.
+            Func<UIElement[], StackPanel> toolGroup = items =>
+            {
+                var g = new StackPanel { Orientation = Orientation.Horizontal, MinHeight = 32 };
+                foreach (var it in items) g.Children.Add(it);
+                return g;
+            };
+            tools.Children.Add(toolGroup(new UIElement[] { open, live, extras.Combine, Ui.Divider() }));
+            tools.Children.Add(toolGroup(new UIElement[] { Ui.Segmented("layout", stacked, overlay), new Border { Width = 8 }, fit, zoomOut }));
+            tools.Children.Add(toolGroup(new UIElement[] { extras.Play, extras.Speed, Ui.Divider() }));
+            tools.Children.Add(toolGroup(new UIElement[] { marker, _capture }));
             var toolbar = new DockPanel { Margin = new Thickness(12, 6, 12, 6) };
             // Export group: Report, Copy (a menu: the graphs as a picture, the results and the range table as text, Markdown or
             // CSV), then Save image.
             var copy = Ui.Tool(Ui.GlyphCopy, Loc.T("Copy"), Loc.T("Copy the graphs as a picture, or the results and the range table as text, Markdown or CSV."));
-            var exportGroup = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Top };
-            exportGroup.Children.Add(_table);
-            exportGroup.Children.Add(Ui.Divider());
-            exportGroup.Children.Add(extras.Report);
-            exportGroup.Children.Add(copy);
-            exportGroup.Children.Add(image);
+            var exportGroup = toolGroup(new UIElement[] { _table, Ui.Divider(), extras.Report, copy, image });
+            exportGroup.VerticalAlignment = VerticalAlignment.Top;
             DockPanel.SetDock(exportGroup, Dock.Right);
             toolbar.Children.Add(exportGroup);
             toolbar.Children.Add(tools);
@@ -421,18 +415,34 @@ namespace MetricLens.Viewer
             Focus();
         }
 
-        // RogControl's left menu: see-through panel, uppercase group headings, one item per page or settings section.
+        // A group heading in the left menu, as in RogControl: bold capitals with a red mark in front and a line after, clearly
+        // above the items listed under it.
+        static FrameworkElement GroupHeading(string group, bool first)
+        {
+            var row = new DockPanel { Margin = new Thickness(4, first ? 4 : 16, 4, 5) };
+            var mark = new Border { Width = 3, Height = 14, CornerRadius = new CornerRadius(1.5), Background = Ui.Br("#E22E3A"), Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
+            var text = new TextBlock
+            {
+                Text = group.ToUpper(System.Globalization.CultureInfo.CurrentCulture), FontSize = 13, FontWeight = FontWeights.Bold, Foreground = Ui.Br("#F4F4F6"),
+                VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0)
+            };
+            System.Windows.Automation.AutomationProperties.SetHeadingLevel(text, System.Windows.Automation.AutomationHeadingLevel.Level2);
+            DockPanel.SetDock(mark, Dock.Left);
+            DockPanel.SetDock(text, Dock.Left);
+            row.Children.Add(mark);
+            row.Children.Add(text);
+            row.Children.Add(new Border { Height = 1, Background = Ui.Br("#3A3B42"), VerticalAlignment = VerticalAlignment.Center });
+            return row;
+        }
+
+        // RogControl's left menu: see-through panel, group headings, one item per page or settings section.
         FrameworkElement BuildNav()
         {
-            var list = new StackPanel { Margin = new Thickness(10) };
+            var list = new StackPanel { Margin = new Thickness(10, 6, 10, 6) };
             var style = Application.Current.TryFindResource("NavItem") as Style;
             foreach (var group in Menu)
             {
-                list.Children.Add(new TextBlock
-                {
-                    Text = Loc.Of(group[0]).ToUpper(System.Globalization.CultureInfo.CurrentCulture), FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = Ui.Muted,
-                    Margin = new Thickness(12, list.Children.Count == 0 ? 4 : 14, 0, 4)
-                });
+                list.Children.Add(GroupHeading(Loc.Of(group[0]), list.Children.Count == 0));
                 for (int i = 1; i < group.Length; i++)
                 {
                     string name = group[i];

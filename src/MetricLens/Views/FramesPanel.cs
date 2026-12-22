@@ -29,7 +29,7 @@ namespace MetricLens.Viewer
         public FramesPanel(Workspace ws)
         {
             _ws = ws;
-            Margin = new Thickness(14, 0, 14, 0);
+            Margin = new Thickness(14, 12, 14, 0);
             Visibility = Visibility.Collapsed;
             _pct.IsChecked = true;
             _pct.Checked += (s, a) => { _chart.Histogram = false; _chart.InvalidateVisual(); };

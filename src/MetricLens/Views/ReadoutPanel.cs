@@ -41,8 +41,8 @@ namespace MetricLens.Viewer
         readonly Workspace _ws;
         readonly TextBlock _head = new TextBlock { FontSize = 14, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap };
         readonly TextBlock _sub = new TextBlock { Foreground = Ui.Muted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 8) };
-        readonly RadioButton _atCursor = new RadioButton { Content = Loc.T("At the cursor"), GroupName = "readout" };
-        readonly RadioButton _range = new RadioButton { Content = Loc.T("Visible range"), GroupName = "readout" };
+        readonly RadioButton _atCursor = new RadioButton { Content = Loc.T("At the cursor") };
+        readonly RadioButton _range = new RadioButton { Content = Loc.T("Visible range") };
         readonly Grid _cursorGrid = new Grid();
         readonly Grid _rangeGrid = new Grid();
         readonly List<CursorRow> _cursorRows = new List<CursorRow>();
@@ -61,7 +61,9 @@ namespace MetricLens.Viewer
             MaxWidth = 1100;
             HorizontalAlignment = HorizontalAlignment.Left;
             var card = new StackPanel();
-            card.Children.Add(Ui.Row(null, _atCursor, _range));
+            var mode = Ui.Segmented("readout", _atCursor, _range);
+            mode.Margin = new Thickness(0, 2, 0, 8);
+            card.Children.Add(mode);
             card.Children.Add(_head);
             card.Children.Add(_sub);
             card.Children.Add(_cursorGrid);

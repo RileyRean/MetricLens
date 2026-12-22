@@ -172,9 +172,13 @@ namespace MetricLens.Viewer
                 TipBack = Ui.Br("#F02B2B2F");
                 // A lane's compact box lets the lines show through a little (the same colour, see-through).
                 var lane = TipBack.Clone();
-                lane.Opacity = 0.8;
+                lane.Opacity = 0.92;
                 lane.Freeze();
                 LaneTipBack = lane;
+                var plate = Ui.Surface.Clone();
+                plate.Opacity = 0.8;
+                plate.Freeze();
+                LabelBack = plate;
                 TipEdge = Frozen(new Pen(Ui.Br("#4A4B55"), 1));
                 ThermalBand = Ui.Br("#26FF6E6E");
                 OtherBand = Ui.Br("#22FFB74D");
@@ -322,7 +326,7 @@ namespace MetricLens.Viewer
 
             dc.PushClip(new RectangleGeometry(new Rect(Left, 0, pw, h)));
             DrawBands(dc, pw, ph);
-            DrawMarkers(dc, pw, ph);
+            var labels = DrawMarkers(dc, pw, ph);
             if (!_geosValid)
             {
                 bool overlay = _only == null && _ws.Runs.Count > 1;
@@ -355,6 +359,12 @@ namespace MetricLens.Viewer
             if (hl != null)
                 foreach (var l in _geos)
                     if (l.Item1.Id == hl) dc.DrawGeometry(null, PenFor(_ws.ColorOf(l.Item1.Id), l.Item3, false, true), l.Item2);
+            // The markers' labels over the lines, each on a plate of the card's colour: under a busy line they were unreadable.
+            foreach (var l in labels)
+            {
+                dc.DrawRoundedRectangle(LabelBack, null, new Rect(l.Item2.X - 2, l.Item2.Y, l.Item1.Width + 4, l.Item1.Height), 2, 2);
+                dc.DrawText(l.Item1, l.Item2);
+            }
             dc.Pop();
         }
 
@@ -369,7 +379,7 @@ namespace MetricLens.Viewer
             if (data) DrawTooltip(dc, h);
         }
 
-        static Brush TipBack, LaneTipBack;
+        static Brush TipBack, LaneTipBack, LabelBack;
         static Pen TipEdge;
 
         // Next to the cursor in every graph (the cursor is shared, so each graph shows its own values at the same moment):
@@ -654,9 +664,10 @@ namespace MetricLens.Viewer
         }
 
         // Each marker's label goes right of its line, or left of it where it would run past the plot's right edge; labels
-        // that would overlap the one before go a row lower.
-        void DrawMarkers(DrawingContext dc, double pw, double ph)
+        // that would overlap the one before go a row lower. Draws the lines and returns the labels with their places.
+        List<Tuple<FormattedText, Point>> DrawMarkers(DrawingContext dc, double pw, double ph)
         {
+            var labels = new List<Tuple<FormattedText, Point>>();
             var rows = new double[3] { double.MinValue, double.MinValue, double.MinValue };
             bool letters = _only == null && _ws.Runs.Count > 1;
             foreach (var r in DrawRuns)
@@ -666,16 +677,17 @@ namespace MetricLens.Viewer
                     if (t < _ws.XMin || t > _ws.XMax) continue;
                     double x = Math.Round(X(t)) + 0.5;
                     dc.DrawLine(MarkerPenOf(m.Kind), new Point(x, Top), new Point(x, Top + ph));
-                    var ft = Text((letters ? r.Letter + ": " : "") + Short(m.Text), MarkerBrush(m.Kind), 10);
+                    var ft = Text((letters ? r.Letter + ": " : "") + (m.Kind == MarkerKind.Whea ? Loc.T("Hardware error") : Short(m.Text)), MarkerBrush(m.Kind), 10);
                     double lx = x + 3 + ft.Width <= Left + pw ? x + 3 : Math.Max(Left + 2, x - 3 - ft.Width);
                     for (int row = 0; row < rows.Length; row++)
                     {
                         if (lx < rows[row] + 6) continue;
-                        dc.DrawText(ft, new Point(lx, Top + row * (ft.Height + 1)));
+                        labels.Add(Tuple.Create(ft, new Point(lx, Top + row * (ft.Height + 1))));
                         rows[row] = lx + ft.Width;
                         break;
                     }
                 }
+            return labels;
         }
 
         static string Short(string s) { return s.Length > 40 ? s.Substring(0, 39) + "…" : s; }

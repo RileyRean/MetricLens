@@ -54,6 +54,9 @@ namespace MetricLens.Viewer
             _serviceState.Text = installed ? Loc.F("Installed ({0}).", svc) : Loc.T("Not installed: nothing is recorded unless MetricLens's collector runs. It starts with Windows, before anyone signs in, and uses little CPU time.");
             _serviceState.Foreground = installed ? Ui.Good : Ui.Warn;
 
+            // Under their tick boxes' texts.
+            _pawnState.Margin = _serviceState.Margin = new Thickness(26, 0, 0, 4);
+
             _drive = new DrivePicker(_s.RecordingsFolder);
             _drive.Changed += () => CheckFolder();
             _moveOld.IsChecked = true;
