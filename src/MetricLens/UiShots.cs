@@ -445,16 +445,12 @@ namespace MetricLens.Viewer
         {
             var v = w.Content as FrameworkElement;
             if (v == null) return;
-            v.Width = 1600;
-            v.Height = 960;
-            v.HorizontalAlignment = HorizontalAlignment.Left;
-            v.VerticalAlignment = VerticalAlignment.Top;
+            // A negative margin, not a width: content wider than its place would be clipped to it.
+            var margin = v.Margin;
+            v.Margin = new Thickness(margin.Left, margin.Top, margin.Right - Math.Max(0, 1600 - v.ActualWidth), margin.Bottom - Math.Max(0, 960 - v.ActualHeight));
             await Task.Delay(800);
             Shot(w, dir, name);
-            v.ClearValue(FrameworkElement.WidthProperty);
-            v.ClearValue(FrameworkElement.HeightProperty);
-            v.ClearValue(FrameworkElement.HorizontalAlignmentProperty);
-            v.ClearValue(FrameworkElement.VerticalAlignmentProperty);
+            v.Margin = margin;
             await Task.Delay(300);
         }
 
