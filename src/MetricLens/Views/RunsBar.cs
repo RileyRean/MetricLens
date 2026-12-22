@@ -175,7 +175,7 @@ namespace MetricLens.Viewer
             AddFrameRows(g, next);
 
             // Lining up: the event that is time 0 and a fine shift. It moves the graphs, so it goes with them.
-            bool graphs = _ws.S.ShowsGraphs();
+            bool graphs = !_ws.S.CompareSummary;
             int align = graphs ? next() : -1;
             if (graphs) Put(g, RowLabel(Loc.T("Aligned at"), Loc.T("The moment of each run that is time 0 on the graphs, and a shift in seconds (+ = later). Pick the same event in every run to line them up.")), align, 0).Margin = new Thickness(0, 2, 0, 6);
             for (int i = 0; graphs && i < _ws.Runs.Count; i++)

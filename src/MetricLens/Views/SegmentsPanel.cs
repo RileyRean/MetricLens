@@ -12,9 +12,9 @@ namespace MetricLens.Viewer
 {
     // Compare page, under the runs' results: the tests inside the benchmark (3DMark's graphics tests, its CPU test, ...),
     // found in the sensors (Segments) and compared run by run (SegmentComparison). On top a sentence per run, then a time
-    // line per run with its tests, then the numbers of each test and in words what changed. A click on a test lines the
-    // runs up at its start and shows it on the graphs. Hidden when the user compares manually, and when run A has no tests
-    // that can be found (with the graphs hidden too, a line says so instead).
+    // line per run with its tests, then the numbers of each test and in words what changed. A click on a test opens
+    // the graphs with the runs lined up at its start. Shown only when Compare is on Summary; when run A has no tests that can
+    // be found, a line says so instead.
     public sealed class SegmentsPanel : StackPanel
     {
         // Narrower than this the table leaves the power columns out.
@@ -54,28 +54,25 @@ namespace MetricLens.Viewer
             _strips.Clear();
             _shown = null;
             _narrow = ActualWidth > 0 && ActualWidth < NarrowBelow;
-            bool graphs = _ws.S.ShowsGraphs();
-            var c = _ws.Runs.Count > 0 && _ws.S.ShowsSummary() ? Compare(_ws) : null;
-            bool none = c != null && !c.Any;
-            Visibility = c != null && (c.Any || !graphs) ? Visibility.Visible : Visibility.Collapsed;
-            if (none && !graphs)
+            var c = _ws.Runs.Count > 0 && _ws.S.CompareSummary ? Compare(_ws) : null;
+            Visibility = c != null ? Visibility.Visible : Visibility.Collapsed;
+            if (c == null) return;
+            if (!c.Any)
+            {
                 Children.Add(Ui.Card(Ui.Stack(Ui.Title(Loc.T("Test by test")),
-                    Ui.Note(Loc.F("No tests could be found in run {0}, so there is no summary. Its averages are above; choose Manual or Both on the toolbar to see the graphs.", _ws.Runs[0].Letter))), 0));
-            if (c == null || none) return;
+                    Ui.Note(Loc.F("No tests could be found in run {0}, so there is no summary. Its averages are above; choose Manual on the toolbar to see the graphs.", _ws.Runs[0].Letter))), 0));
+                return;
+            }
             _shown = c;
             var runs = c.Runs.Select(x => _ws.Runs.First(r => ReferenceEquals(r.Rec, x.Rec))).ToList();
 
-            var whole = Ui.Button(Loc.T("Whole benchmark"), Loc.T("Lines the runs up at their first test again and shows the whole benchmark."));
-            whole.Click += (s, a) => _ws.ShowPart(null);
             var box = new StackPanel();
-            box.Children.Add(graphs ? Ui.Title(Loc.T("Test by test"), whole) : Ui.Title(Loc.T("Test by test")));
+            box.Children.Add(Ui.Title(Loc.T("Test by test")));
             foreach (var line in c.Headlines)
                 box.Children.Add(new TextBlock { Text = line, FontSize = 16, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) });
-            // Without the graphs there is nothing a click could show.
-            if (graphs) box.Children.Add(Ui.Note(c.Runs.Count > 1 ? Loc.T("Click a test to line the runs up at its start and see it on the graphs.")
+            box.Children.Add(Ui.Note(c.Runs.Count > 1 ? Loc.T("Click a test to see it on the graphs, with the runs lined up at its start.")
                 : _ws.Runs.Count > 1 ? Loc.T("Click a test to see it on the graphs.")
                 : Loc.T("Click a test to see it on the graphs. Choose a second run of the same benchmark above to compare them test by test.")));
-            else if (_ws.Runs.Count == 1) box.Children.Add(Ui.Note(Loc.T("Choose a second run of the same benchmark above to compare them test by test.")));
             foreach (var x in c.Skipped)
                 box.Children.Add(Ui.Note(_ws.Runs.Any(r => ReferenceEquals(r.Rec, x.Rec) && r.Live) ? Loc.F("Run {0} is still being recorded, so it is not in this summary.", x.Letter)
                     : Segments.SameTest(c.Runs[0].Rec, x.Rec) ? Loc.F("No tests could be found in run {0}, so it is not in this summary.", x.Letter)
@@ -87,8 +84,7 @@ namespace MetricLens.Viewer
             {
                 var strip = new SegmentStrip(runs, i) { Height = 26 };
                 int run = i;
-                if (graphs) strip.Clicked += part => Show(Row(run, part));
-                else strip.Cursor = Cursors.Arrow;
+                strip.Clicked += part => Show(Row(run, part));
                 _strips.Add(strip);
                 var line = new DockPanel { Margin = new Thickness(0, 2, 0, 2) };
                 var badge = Ui.RunBadge(runs[i].Letter);
@@ -172,8 +168,7 @@ namespace MetricLens.Viewer
                 };
                 AutomationProperties.SetName(name, data.Name);
                 name.Click += (s, a) => Show(at);
-                var plain = new TextBlock { Text = data.Name, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 2, 0, 2) };
-                var left = Ui.Stack(_ws.S.ShowsGraphs() ? (UIElement)name : plain, new TextBlock
+                var left = Ui.Stack(name, new TextBlock
                 {
                     Text = string.Join("  ·  ", c.Runs.Select((x, i) => data.Cells[i] == null ? null : (c.Runs.Count > 1 ? x.Letter + " " : "") + ResultFormat.Duration(data.Cells[i].Part.Seconds)).Where(x => x != null)),
                     Foreground = Ui.Muted, FontSize = 13, TextWrapping = TextWrapping.Wrap

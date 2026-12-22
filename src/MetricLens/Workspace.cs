@@ -271,6 +271,8 @@ namespace MetricLens.Viewer
         public event Action Redraw;
         // Only the cursor, the pin or the dragged range changed: the charts draw just their cursor layer.
         public event Action CursorChanged;
+        // ShowPart put a test on the graphs (Compare scrolls to them).
+        public event Action PartShown;
         public event Action<string> Message;
 
         readonly DispatcherTimer _live = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
@@ -542,28 +544,23 @@ namespace MetricLens.Viewer
             foreach (var r in Runs.Skip(1).Where(r => !r.AlignedByHand))
             {
                 r.Offset = 0;
-                if (!S.ShowsSummary() || first.Parts.Count == 0 || r.Parts.Count == 0 || !Segments.SameTest(first.Rec, r.Rec)) continue;
+                if (!S.CompareSummary || first.Parts.Count == 0 || r.Parts.Count == 0 || !Segments.SameTest(first.Rec, r.Rec)) continue;
                 var map = Segments.Match(first.Parts, r.Parts);
                 int i = Array.FindIndex(map, x => x >= 0);
                 if (i >= 0) r.Offset = PartOffset(first, first.Parts[i], r, r.Parts[map[i]]);
             }
         }
 
-        // The choice on Compare's toolbar: manual, summary or both (ViewerSettings.CompareView), remembered.
-        public void SetCompareView(string view)
+        // The choice on Compare's toolbar, manual or summary, remembered.
+        public void SetCompareSummary(bool summary)
         {
-            if (S.CompareView == view) return;
-            bool summary = S.ShowsSummary();
-            S.CompareView = view;
+            if (S.CompareSummary == summary) return;
+            S.CompareSummary = summary;
             S.Save();
-            // Between summary and both the runs stay where they are (a test may be on the graphs).
-            if (summary != S.ShowsSummary() && Runs.Count > 0)
-            {
-                var before = Runs.Select(r => r.Offset).ToList();
-                AlignParts();
-                // The zoom stays unless the runs moved.
-                if (!before.SequenceEqual(Runs.Select(r => r.Offset))) FitWindow();
-            }
+            var before = Runs.Select(r => r.Offset).ToList();
+            AlignParts();
+            // The zoom stays unless the runs moved.
+            if (!before.SequenceEqual(Runs.Select(r => r.Offset))) FitWindow();
             FireRebuild();
         }
 
@@ -573,29 +570,27 @@ namespace MetricLens.Viewer
             return Math.Round(first.ToView(a.From) - (b.From - r.Anchor), 1);
         }
 
-        // Every run lined up at the start of one test (one part per run of Runs, null for a run without it), and the graphs
-        // zoomed to it. parts null: back to the first test, and the whole benchmark.
+        // A test picked in the summary: the graphs (Manual) with every run lined up at its start, zoomed to it. One part per
+        // run of Runs, null for a run without it. The shift is not the user's own: going back to Summary undoes it.
         public void ShowPart(IList<Segment> parts)
         {
-            if (Runs.Count == 0) return;
-            if (parts == null || parts.Count != Runs.Count || parts[0] == null)
-            {
-                foreach (var r in Runs) r.AlignedByHand = false;
-                AlignParts();
-                FireRebuild();
-                ShowBenchmark();
-                return;
-            }
+            if (Runs.Count == 0 || parts.Count != Runs.Count || parts[0] == null) return;
+            S.CompareSummary = false;
+            S.Save();
             double a = Runs[0].ToView(parts[0].From), b = a + parts[0].Seconds;
             for (int i = 1; i < Runs.Count; i++)
             {
                 if (parts[i] == null) continue;
                 Runs[i].Offset = PartOffset(Runs[0], parts[0], Runs[i], parts[i]);
+                Runs[i].AlignedByHand = false;
                 b = Math.Max(b, a + parts[i].Seconds);
             }
             double pad = Math.Max(2, (b - a) * 0.05);
             SetWindow(a - pad, b + pad);
             FireRebuild();
+            var h = PartShown;
+            if (h != null) h();
+            Say(Runs.Count > 1 ? Loc.F("{0}: the runs are lined up at its start.", parts[0].Name) : parts[0].Name);
         }
 
         // ---------- run notes and analysis ----------

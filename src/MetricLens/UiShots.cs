@@ -250,6 +250,12 @@ namespace MetricLens.Viewer
                 w.Workspace.Choose(1, files[4], false);
                 for (int i = 0; i < 100 && w.Workspace.Runs.Count < 2; i++) await Task.Delay(100);
                 await Task.Delay(1500);
+                var summaryButton = Layout(w.ComparePage, "Summary");
+                var manualButton = Layout(w.ComparePage, "Manual");
+                if (summaryButton == null || manualButton == null) WriteError(outDir, "Compare has no Manual and Summary buttons.");
+                else summaryButton.IsChecked = true;
+                await Task.Delay(800);
+                Shot(w, outDir, "12h-compare-summary");
                 await WideShot(w, outDir, "12c-compare-tests-wide");
                 var tests = FindVisual<SegmentsPanel>(w);
                 if (tests == null || tests.Table() == null || tests.Table().Rows.Count != 6) WriteError(outDir, "Test by test: the two Time Spy runs do not have three tests each.");
@@ -262,36 +268,25 @@ namespace MetricLens.Viewer
                     if (graphsScroll != null) { graphsScroll.ScrollToVerticalOffset(graphsScroll.VerticalOffset + tests.TranslatePoint(new Point(0, 0), graphsScroll).Y - 8); await Task.Delay(500); }
                     Shot(w, outDir, "12e-compare-tests-small");
                     w.Width = 1440;
-                    // The CPU test of both runs, each run's third part.
-                    w.Workspace.ShowPart(w.Workspace.Runs.Select(r => r.Parts[2]).ToList());
-                    await Task.Delay(1000);
-                    if (graphsScroll != null) { graphsScroll.ScrollToVerticalOffset(graphsScroll.VerticalOffset + graphs.TranslatePoint(new Point(0, 0), graphsScroll).Y - 8); await Task.Delay(500); }
-                    Shot(w, outDir, "12f-compare-lined-up-at-cpu-test");
+                    if (graphs.IsVisible || !tests.IsVisible || w.Workspace.Runs[1].Offset == 0) WriteError(outDir, "Summary does not show the summary alone, with the runs lined up.");
                     var testReport = new ReportWindow(w) { ShowActivated = false };
                     testReport.Show();
                     await Task.Delay(1200);
                     Shot(testReport, outDir, "12g-report-tests");
                     testReport.Close();
-                    // The three ways to compare, through the toolbar's buttons.
-                    var summaryOnly = Layout(w.ComparePage, "Summary");
-                    var manualOnly = Layout(w.ComparePage, "Manual");
-                    var both = Layout(w.ComparePage, "Both");
-                    if (summaryOnly == null || manualOnly == null || both == null) WriteError(outDir, "Compare has no Manual, Summary and Both buttons.");
-                    else
-                    {
-                        if (graphsScroll != null) graphsScroll.ScrollToHome();
-                        summaryOnly.IsChecked = true;
-                        await Task.Delay(800);
-                        Shot(w, outDir, "12h-compare-summary-only");
-                        if (graphs.IsVisible || !tests.IsVisible) WriteError(outDir, "Summary only does not show the summary alone.");
-                        manualOnly.IsChecked = true;
-                        await Task.Delay(1000);
-                        Shot(w, outDir, "12i-compare-manual");
-                        if (!graphs.IsVisible || tests.IsVisible || w.Workspace.Runs[1].Offset != 0) WriteError(outDir, "Comparing manually still shows the summary or lines the runs up.");
-                        both.IsChecked = true;
-                        await Task.Delay(1000);
-                        if (!graphs.IsVisible || !tests.IsVisible || w.Workspace.Runs[1].Offset == 0) WriteError(outDir, "Both does not show the summary and the graphs lined up.");
-                    }
+                    // The CPU test of both runs, each run's third part: a click goes to the graphs by itself.
+                    w.Workspace.ShowPart(w.Workspace.Runs.Select(r => r.Parts[2]).ToList());
+                    await Task.Delay(1000);
+                    Shot(w, outDir, "12f-compare-lined-up-at-cpu-test");
+                    if (!graphs.IsVisible || tests.IsVisible || manualButton.IsChecked != true || graphsScroll != null && graphsScroll.VerticalOffset < 100) WriteError(outDir, "A test picked in the summary is not shown on the graphs.");
+                    summaryButton.IsChecked = true;
+                    await Task.Delay(500);
+                    manualButton.IsChecked = true;
+                    await Task.Delay(1000);
+                    if (graphsScroll != null) graphsScroll.ScrollToHome();
+                    await Task.Delay(300);
+                    Shot(w, outDir, "12i-compare-manual");
+                    if (w.Workspace.Runs[1].Offset != 0) WriteError(outDir, "Comparing manually still lines the runs up.");
                     // The other side's run picked for this side: the two change places.
                     w.Workspace.Choose(0, files[4], false);
                     if (w.Workspace.Runs[0].Rec.Path != files[4] || w.Workspace.Runs[1].Rec.Path != files[3]) WriteError(outDir, "Choosing run B for side A did not swap them.");

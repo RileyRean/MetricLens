@@ -13,12 +13,8 @@ namespace MetricLens.Viewer
         // Colour slot per series id, kept so a series keeps its colour when others are switched on or off.
         public Dictionary<string, int> Colors { get; set; } = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         public bool Stacked { get; set; } = true;
-        // How runs are compared on Compare: "manual" (the graphs, lined up by the user), "summary" (test by test, no graphs) or
-        // "both". Everything that asks goes through ShowsGraphs and ShowsSummary.
-        public string CompareView { get; set; } = Both;
-        public const string Manual = "manual", Summary = "summary", Both = "both";
-        public bool ShowsGraphs() { return CompareView != Summary; }
-        public bool ShowsSummary() { return CompareView != Manual; }
+        // How Compare compares: false = manually (the graphs, lined up by the user), true = the test by test summary, no graphs.
+        public bool CompareSummary { get; set; } = false;
         // Graphs folded to their title (by group key).
         public List<string> Collapsed { get; set; } = new List<string>();
         public bool StatsMode { get; set; } = false;
@@ -98,7 +94,6 @@ namespace MetricLens.Viewer
             // Picture mode: what it changed stays in memory (a window made again for a new look sees it).
             if (ReadOnly && _inMemory != null) return _inMemory;
             var s = Json.Read<ViewerSettings>(Paths.ViewerSettings) ?? Legacy() ?? new ViewerSettings();
-            if (s.CompareView != Manual && s.CompareView != Summary) s.CompareView = Both;
             if (s.Selected == null) s.Selected = new List<string>();
             if (s.Collapsed == null) s.Collapsed = new List<string>();
             if (s.RtssValues == null) s.RtssValues = new List<string>(MetricLens.Rtss.RtssText.Default);

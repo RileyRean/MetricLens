@@ -7,9 +7,9 @@ What changed in each version, newest first. The text of a version can be copied 
 ### Compare two runs test by test
 - **Choose the run on each side**: click the name on top of a side of Compare and pick any recording for it. More runs of the same benchmark come first, and there is a search. Picking the run of another side swaps the two, so you decide what is A and what is B. With one run open, the other side offers **Choose run B**.
 - **Test by test**: MetricLens finds the tests inside a benchmark run (3DMark's Graphics test 1, Graphics test 2 and CPU test, and the demo or combined test where there is one) and compares the runs test by test: frame rate, clocks, temperatures and power, with a sentence on what changed. It reads the tests from the GPU's and CPU's load and power; checked with made-up runs only, not with a real 3DMark recording yet.
-- **Lined up by themselves**: runs of the same benchmark now start their first test at the same moment, also when one of them took longer to load. Click a test to line the runs up there and see it on the graphs. A run you lined up yourself stays as it is.
-- **Manual, Summary or Both**: a choice on Compare's toolbar, remembered. **Manual** shows only the graphs and does not line anything up for you, **Summary** shows only the results and the test by test summary, **Both** (at first) shows everything.
-- The summary is in the report too, and can be copied or saved from the Export menu (not when you compare manually).
+- **Lined up by themselves**: in the summary, runs of the same benchmark start their first test at the same moment, also when one of them took longer to load. Click a test to see it on the graphs with the runs lined up there. A run you lined up yourself stays as it is until you click a test.
+- **Manual or Summary**: a choice on Compare's toolbar, remembered. **Manual** (at first) shows the graphs and lines nothing up for you; **Summary** shows the results and the test by test summary without the graphs.
+- With **Summary** chosen, the test by test numbers are in the report too, and can be copied or saved from the Export menu.
 
 ### The new window
 The window is rebuilt after RogControl's new look: fewer places, plainer words, and every setting where it belongs. Checked with the pictures the build takes of each page, not on a real PC yet.

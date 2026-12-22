@@ -96,17 +96,14 @@ namespace MetricLens.Viewer
             overlay.IsChecked = !Workspace.S.Stacked;
             stacked.Checked += (s, a) => { Workspace.S.Stacked = true; Workspace.S.Save(); Workspace.FireRebuild(); };
             overlay.Checked += (s, a) => { Workspace.S.Stacked = false; Workspace.S.Save(); Workspace.FireRebuild(); };
-            // How to compare: the graphs by hand, the test by test summary, or both.
-            Func<string, string, string, RadioButton> viewOption = (view, text, tip) =>
-            {
-                var rb = new RadioButton { Content = text, ToolTip = tip, IsChecked = Workspace.S.CompareView == view };
-                rb.Checked += (s, a) => Workspace.SetCompareView(view);
-                return rb;
-            };
-            var views = Ui.Segmented("compare-view",
-                viewOption(ViewerSettings.Manual, Loc.T("Manual"), Loc.T("Only the graphs, to compare yourself. No summary, and MetricLens does not line the runs up for you.")),
-                viewOption(ViewerSettings.Summary, Loc.T("Summary"), Loc.T("Only the results and the test by test summary, without graphs.")),
-                viewOption(ViewerSettings.Both, Loc.T("Both"), Loc.T("The summary and the graphs, with runs of the same benchmark lined up at their first test.")));
+            // How to compare: the graphs by hand, or the test by test summary.
+            var manual = new RadioButton { Content = Loc.T("Manual"), ToolTip = Loc.T("The graphs, to compare yourself: MetricLens does not line the runs up for you.") };
+            var summary = new RadioButton { Content = Loc.T("Summary"), ToolTip = Loc.T("The results and the test by test summary, without graphs. Click a test there to see it on the graphs.") };
+            manual.IsChecked = !Workspace.S.CompareSummary;
+            summary.IsChecked = Workspace.S.CompareSummary;
+            manual.Checked += (s, a) => Workspace.SetCompareSummary(false);
+            summary.Checked += (s, a) => Workspace.SetCompareSummary(true);
+            var views = Ui.Segmented("compare-view", manual, summary);
             var fit = Ui.Tool(Ui.GlyphFit, Loc.T("All"), Loc.T("Show every run from start to end (or double-click a graph)."));
             var zoomOut = Ui.Tool(Ui.GlyphZoomOut, null, Loc.T("Zoom out (or turn the mouse wheel down over a graph)."));
             _table.ToolTip = Loc.T("Show or hide the values table under the graphs: every run's values at the cursor, or Min, P1, Avg, P99 and Max over the visible range.");
@@ -162,7 +159,7 @@ namespace MetricLens.Viewer
                 var m = new ContextMenu { PlacementTarget = export, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
                 Action<string, Action> add = (text, act) => { var it = new MenuItem { Header = text }; it.Click += (o, e) => act(); m.Items.Add(it); };
                 add(Loc.T("Report…"), extras.OpenReport);
-                bool graphs = Workspace.S.ShowsGraphs();
+                bool graphs = !Workspace.S.CompareSummary;
                 if (graphs) m.Items.Add(new Separator());
                 if (graphs) add(Loc.T("Save the graphs as a picture…"), SaveImage);
                 if (graphs) add(Loc.T("Copy the graphs as a picture"), () => { try { Workspace.Say(_charts.CopyImage()); } catch (Exception ex) { Workspace.Say(Loc.F("Not copied: {0}", ex.Message)); } });
@@ -228,18 +225,24 @@ namespace MetricLens.Viewer
                 Workspace.S.Save();
                 showDrawer();
             };
-            // Summary only: the graphs go, and with them the tools and the table that work on them.
+            // Summary: the graphs go, and with them the tools and the table that work on them.
             bool? graphsShown = null;
             Action showView = () =>
             {
+                // A click on a test in the summary goes to Manual by itself.
+                (Workspace.S.CompareSummary ? summary : manual).IsChecked = true;
                 bool on = GraphsShown;
                 if (graphsShown == on) return;
                 graphsShown = on;
                 if (!on && extras.Replay.Playing) extras.Replay.Stop();
                 foreach (var e in new UIElement[] { graphsBox, layoutTools, playTools, _table }) e.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+                if (!on) chartsCol.ScrollToHome();
                 showDrawer();
                 ShowStatusLine();
             };
+            // The test picked in the summary is on the graphs, which are below the results.
+            Workspace.PartShown += () => Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, new Action(() =>
+                chartsCol.ScrollToVerticalOffset(Math.Max(0, _charts.TranslatePoint(new Point(0, 0), (UIElement)chartsCol.Content).Y - 8))));
             var compare = new DockPanel();
             DockPanel.SetDock(toolbarBox, Dock.Top);
             compare.Children.Add(toolbarBox);
@@ -441,7 +444,7 @@ namespace MetricLens.Viewer
 
         // Whether Compare shows its graphs: not when the user wants the summary only. Without a run they stay, because their
         // empty page is what offers to open one.
-        bool GraphsShown { get { return Workspace.S.ShowsGraphs() || Workspace.Runs.Count == 0; } }
+        bool GraphsShown { get { return !Workspace.S.CompareSummary || Workspace.Runs.Count == 0; } }
 
         // Opens or closes Compare's values table, as the Table button does.
         internal void ShowTable(bool on)
