@@ -67,7 +67,7 @@ namespace MetricLens.Viewer
 
 
         public RecordingsPage(Workspace ws, Action toCompare, Action<List<string>> toMany)
-            : base(Loc.T("Click runs to choose them, then Compare; double-click one to open it. Right-click a run to keep, rename or delete it."))
+            : base(Loc.T("Click runs to choose them, then Compare; double-click one to open it. Its … button (or a right-click) keeps, renames or deletes it."))
         {
             _ws = ws;
             _toCompare = toCompare;
@@ -295,6 +295,13 @@ namespace MetricLens.Viewer
                     e = c;
                 }
                 e.Open.Click += (s, a) => OpenOne(it);
+                var dots = e.More;
+                dots.Click += (s, a) =>
+                {
+                    var m = new ContextMenu { PlacementTarget = dots, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+                    FillMenu(m, it);
+                    m.IsOpen = true;
+                };
                 var meta = MetaOf(it);
                 if (meta != null) e.SetMeta(meta);
                 e.MouseLeftButtonDown += (s, a) => OnEntryClick((Entry)s, a);
@@ -369,7 +376,7 @@ namespace MetricLens.Viewer
                     break;
                 default:
                     title = Loc.T("Nothing kept yet");
-                    text = Loc.T("Right-click a recording and choose Keep to give it a name, for example 'Before repaste'. Kept recordings are never deleted, for comparisons over months.");
+                    text = Loc.T("Press … on a recording and choose Keep to give it a name, for example 'Before repaste'. Kept recordings are never deleted, for comparisons over months.");
                     break;
             }
             var s = new StackPanel { Margin = new Thickness(4, 8, 4, 4) };
@@ -445,6 +452,8 @@ namespace MetricLens.Viewer
         {
             public readonly LibraryItem Item;
             public readonly bool Live;
+            // What a right-click offers, for those who do not think of one.
+            public readonly Button More = Ui.Tool("\uE712", null, Loc.T("Notes and score, keep, rename, delete and more"));
             public readonly Button Open = ActionButton(Loc.T("Open"), Loc.T("Open this recording on the Compare page (or double-click it)"));
             protected readonly CheckBox Box = new CheckBox { IsHitTestVisible = false, Focusable = false, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) };
             bool _sel;
@@ -556,8 +565,10 @@ namespace MetricLens.Viewer
                     ComparePrevious = ActionButton(Loc.T("vs previous"), Loc.F("Open this run and the {0} run before it ({1}) side by side", it.Benchmark, previous.Started.ToString("d MMM, HH:mm", CultureInfo.CurrentCulture)));
                     acts.Children.Add(ComparePrevious);
                 }
-                Open.HorizontalAlignment = HorizontalAlignment.Right;
-                acts.Children.Add(Open);
+                var last = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+                last.Children.Add(Open);
+                last.Children.Add(More);
+                acts.Children.Add(last);
                 Grid.SetColumn(acts, 3);
                 grid.Children.Add(acts);
                 Child = grid;
@@ -671,8 +682,11 @@ namespace MetricLens.Viewer
                 row.Children.Add(_notes);
                 Grid.SetColumn(row, 1);
                 grid.Children.Add(row);
-                Grid.SetColumn(Open, 2);
-                grid.Children.Add(Open);
+                var acts = new StackPanel { Orientation = Orientation.Horizontal };
+                acts.Children.Add(Open);
+                acts.Children.Add(More);
+                Grid.SetColumn(acts, 2);
+                grid.Children.Add(acts);
                 Child = grid;
             }
         }
@@ -955,7 +969,7 @@ namespace MetricLens.Viewer
         bool _stale = true;
 
         public SensorsPage(Workspace ws)
-            : base(Loc.T("What the graphs show, for every run that has the sensor. Essentials picks temperatures, loads, powers, fans and average clocks."))
+            : base(Loc.T("What the graphs show. Essentials picks temperatures, loads, powers, fans and average clocks. A sensor that is not here was not recorded: turn it on in Collector, Recorded sensors."))
         {
             _ws = ws;
             var ess = Ui.Button(Loc.T("Essentials"));

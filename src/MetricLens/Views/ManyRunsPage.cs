@@ -25,8 +25,11 @@ namespace MetricLens.Viewer
         readonly MainWindow _main;
         readonly Workspace _ws;
         readonly ComboBox _source = new ComboBox { MinWidth = 240, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0) };
+        // The run the others are compared with (_data's runs by index, newest first).
+        readonly ComboBox _against = new ComboBox { MinWidth = 260, MaxDropDownHeight = 420, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0) };
+        readonly TextBlock _chartNote = Ui.Note("");
         readonly Button _open, _export;
-        readonly StackPanel _content = new StackPanel();
+        readonly StackPanel _content = new StackPanel(), _empty = new StackPanel { Visibility = Visibility.Collapsed };
         readonly TextBlock _status = Ui.Status();
         readonly ManyRunsChart _chart = new ManyRunsChart { Margin = new Thickness(0, 8, 0, 0) };
         readonly TextBlock _chartTitle = new TextBlock { FontSize = 17, FontWeight = FontWeights.SemiBold };
@@ -43,14 +46,15 @@ namespace MetricLens.Viewer
         int _gen, _limit = Batch;
 
         public ManyRunsPage(MainWindow main)
-            : base(Loc.F("Any number of runs in one table. Click a heading to sort by it and see it on the chart; tick up to {0} runs to open their graphs.", Workspace.MaxRuns))
+            : base(Loc.F("Which settings were best? 1. Choose a benchmark. 2. Click a heading, such as Score or GPU temp, to rank its runs by it. 3. Tick up to {0} runs and press Open graphs.", Workspace.MaxRuns))
         {
             _main = main;
             _ws = main.Workspace;
             _source.ToolTip = Loc.T("Which runs: all of one benchmark, or the ones chosen on Recordings");
             AutomationProperties.SetName(_source, Loc.T("Which runs"));
-            DockPanel.SetDock(_source, Dock.Left);
-            TitleRow.Children.Add(_source);
+            var which = Ui.Row(Loc.T("Benchmark"), _source);
+            DockPanel.SetDock(which, Dock.Left);
+            TitleRow.Children.Add(which);
             _open = Ui.Primary(Ui.Button(Loc.T("Open graphs"), Loc.F("Open the ticked runs with their graphs, in place of the ones open now. Tick 1 to {0} runs.", Workspace.MaxRuns)));
             ToolTipService.SetShowOnDisabled(_open, true);
             _open.Click += (s, a) => OpenGraphs();
@@ -64,10 +68,21 @@ namespace MetricLens.Viewer
             _source.SelectionChanged += (s, a) => { if (_filling) return; Forget(); Read(); };
             SetDock(_status, Dock.Bottom);
             Children.Add(_status);
-            Children.Add(new ScrollViewer { Content = _content, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false });
+            Children.Add(new ScrollViewer { Content = Ui.Stack(_empty, _content), VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false });
             _chart.Clicked += r => Tick(r, !_ticked.Contains(r.Item.Path));
-            _content.Children.Add(Ui.Card(Ui.Stack(_chartTitle, _chart)));
-            _content.Children.Add(Ui.Card(_table, 0));
+            _content.Children.Add(Ui.Card(Ui.Stack(_chartTitle, _chartNote, _chart)));
+            AutomationProperties.SetName(_against, Loc.T("Compare every run with"));
+            _against.ToolTip = Loc.T("The baseline: the small numbers in the table are each run's difference to it.");
+            _against.SelectionChanged += (s, a) =>
+            {
+                var it = _against.SelectedItem as ComboBoxItem;
+                if (_filling || it == null || _data == null) return;
+                _data.Baseline = (ManyRun)it.Tag;
+                _baseline = _data.Baseline.Item.Path;
+                Show();
+            };
+            var with = new TextBlock { Text = Loc.T("The small numbers are the difference to it."), Foreground = Ui.Muted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
+            _content.Children.Add(Ui.Card(Ui.Stack(Ui.Row(Loc.T("Compare every run with"), _against, with), _table), 0));
             _content.Visibility = Visibility.Collapsed;
             UpdateButtons();
             // Listed again each time the page is shown: a benchmark may have run since (known numbers come from the cache).
@@ -133,7 +148,8 @@ namespace MetricLens.Viewer
             {
                 _data = null;
                 _content.Visibility = Visibility.Collapsed;
-                _status.Text = OfChoice ? Loc.T("The chosen recordings are no longer there.") : Loc.T("No benchmark runs yet. Each run of a benchmark is saved as a capture and shows up here.");
+                _status.Text = "";
+                ShowEmpty(OfChoice);
                 UpdateButtons();
                 return;
             }
@@ -168,11 +184,43 @@ namespace MetricLens.Viewer
                 _down = _metric == null || !_data.Columns[0].LowFirst;
             }
             _content.Visibility = Visibility.Visible;
+            _empty.Visibility = Visibility.Collapsed;
+            FillAgainst();
             int empty = runs.Count(r => r.Summary.Items.Count == 0);
             _status.Text = (runs.Count == 1 ? Loc.T("1 run.") : Loc.F("{0} runs.", runs.Count))
                 + (_data.Mixed ? " " + Loc.T("They are of different benchmarks: scores and frame rates are compared only within the same one.") : "")
                 + (empty > 0 ? " " + Loc.F("{0} without sensor numbers (not readable, or too large to read here).", empty) : "");
             Show();
+        }
+
+        // Nothing to compare: said where the table would be, with what to do.
+        void ShowEmpty(bool gone)
+        {
+            _empty.Children.Clear();
+            var go = Ui.Button(Loc.T("Choose recordings"));
+            go.Click += (s, a) => _main.ShowPage("Recordings");
+            _empty.Children.Add(Ui.Card(Ui.Stack(
+                Ui.Title(gone ? Loc.T("The chosen recordings are no longer there") : Loc.T("No benchmark runs yet"), go),
+                Ui.Note(Loc.T("This page ranks the runs of a benchmark: which settings gave the best score, the lowest temperature or the least power. Each run of a benchmark is saved by itself and shows here.")))));
+            _empty.Visibility = Visibility.Visible;
+        }
+
+        void FillAgainst()
+        {
+            _filling = true;
+            _against.Items.Clear();
+            foreach (var r in _data.Runs.AsEnumerable().Reverse())
+            {
+                var it = new ComboBoxItem { Content = r.Name + "  ·  " + When(r), Tag = r };
+                _against.Items.Add(it);
+                if (ReferenceEquals(r, _data.Baseline)) _against.SelectedItem = it;
+            }
+            _filling = false;
+        }
+
+        static string When(ManyRun r)
+        {
+            return r.Item.Started.ToString(r.Item.Started.Year == DateTime.Now.Year ? "d MMM, HH:mm" : "d MMM yyyy, HH:mm", CultureInfo.CurrentCulture);
         }
 
         void Show()
@@ -196,7 +244,10 @@ namespace MetricLens.Viewer
         {
             var c = _data.Columns.FirstOrDefault(x => x.Key == _metric);
             _chartTitle.Text = c == null ? Loc.T("No run has numbers to compare") : c.Label;
-            _chart.Visibility = c == null ? Visibility.Collapsed : Visibility.Visible;
+            _chart.Visibility = _chartNote.Visibility = c == null ? Visibility.Collapsed : Visibility.Visible;
+            if (c != null)
+                _chartNote.Text = Loc.T("Each dot is a run, in the table's order. Point at one for its name, click it to tick it.")
+                    + (_data.Baseline != null && !double.IsNaN(ManyRuns.Value(_data.Baseline, c.Key)) ? " " + Loc.F("The dashed line is {0}, the run they are compared with.", _data.Baseline.Name) : "");
             if (c != null) _chart.Show(_data, c, _order, r => _ticked.Contains(r.Item.Path));
         }
 
@@ -208,7 +259,6 @@ namespace MetricLens.Viewer
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(34) });
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(2.4, GridUnitType.Star), MinWidth = 130 });
             foreach (var c in _data.Columns) g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(76) });
             return g;
         }
 
@@ -226,8 +276,6 @@ namespace MetricLens.Viewer
                 var c = _data.Columns[i];
                 Put(g, Sorter(c.Key, c.Label, c.Unit, !c.LowFirst, true), i + 2);
             }
-            Put(g, new TextBlock { Text = Loc.T("Baseline"), Foreground = Ui.Muted, FontSize = 13, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 3),
-                ToolTip = Loc.T("The run every other run is compared with") }, _data.Columns.Count + 2);
             return g;
         }
 
@@ -237,8 +285,11 @@ namespace MetricLens.Viewer
             bool on = _sort == key;
             // Two words of a heading go below each other when the column is narrow ("GPU temp").
             var t = new TextBlock { TextAlignment = number ? TextAlignment.Right : TextAlignment.Left, FontSize = 13, TextWrapping = TextWrapping.Wrap, Foreground = on ? Ui.Text : Ui.Muted };
-            t.Inlines.Add(text + (on ? _down ? " ▾" : " ▴" : ""));
-            if (number) { t.Inlines.Add(new System.Windows.Documents.LineBreak()); t.Inlines.Add(unit.Length > 0 ? unit : " "); }
+            string arrow = on ? _down ? " ▾" : " ▴" : "";
+            // The arrow of a number stands by its unit, which leaves room for it in a narrow column; "points" does not fit there.
+            if (unit == "points") unit = "pts"; else if (unit == "points/W") unit = "pts/W";
+            t.Inlines.Add(number ? text : text + arrow);
+            if (number) { t.Inlines.Add(new System.Windows.Documents.LineBreak()); t.Inlines.Add((unit.Length > 0 ? unit : " ") + arrow); }
             var b = new Button
             {
                 Content = t, Style = (Style)Application.Current.FindResource("Tool"), Padding = number ? new Thickness(0, 2, 4, 2) : new Thickness(4, 2, 4, 2), Margin = new Thickness(0),
@@ -270,7 +321,8 @@ namespace MetricLens.Viewer
             who.Children.Add(new TextBlock { Text = r.Name, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
             var sub = Fmt.Tabular(new TextBlock { Foreground = Ui.Muted, FontSize = 13, TextTrimming = TextTrimming.CharacterEllipsis });
             sub.Inlines.Add((_data.Mixed && r.Item.Benchmark.Length > 0 && r.Name != r.Item.Benchmark ? r.Item.Benchmark + "  ·  " : "")
-                + r.Item.Started.ToString(r.Item.Started.Year == DateTime.Now.Year ? "d MMM, HH:mm" : "d MMM yyyy, HH:mm", CultureInfo.CurrentCulture));
+                + When(r));
+            if (isBase) sub.Inlines.Add(new System.Windows.Documents.Run("  ·  " + Loc.T("baseline")) { Foreground = Ui.Text, FontWeight = FontWeights.SemiBold });
             if (r.Summary.HardwareErrors > 0) sub.Inlines.Add(new System.Windows.Documents.Run("  ·  " + RunSummary.ErrorsText(r.Summary.HardwareErrors)) { Foreground = Ui.Bad });
             who.Children.Add(sub);
             var tip = new List<string> { r.Name };
@@ -290,11 +342,6 @@ namespace MetricLens.Viewer
                 cell.Children.Add(Fmt.Tabular(new TextBlock { Text = diff.Length > 0 ? diff : _data.OwnUnit(r, c), TextAlignment = TextAlignment.Right, TextTrimming = TextTrimming.CharacterEllipsis, Foreground = Ui.Muted, FontSize = 12.5 }));
                 Put(g, cell, i + 2);
             }
-
-            var pick = new RadioButton { IsChecked = isBase, GroupName = "many-baseline", HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0), ToolTip = Loc.T("Compare every run with this one") };
-            AutomationProperties.SetName(pick, Loc.F("Compare every run with {0}", r.Name));
-            pick.Click += (s, a) => { _baseline = r.Item.Path; _data.Baseline = r; Show(); };
-            Put(g, pick, _data.Columns.Count + 2);
 
             // The whole row ticks it.
             var box = new Border { Child = g, Background = isBase ? Ui.Inset : Brushes.Transparent, CornerRadius = new CornerRadius(6), Cursor = Cursors.Hand };

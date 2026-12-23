@@ -572,7 +572,7 @@ namespace MetricLens.Viewer
             return Math.Round(first.ToView(a.From) - (b.From - r.Anchor), 1);
         }
 
-        // A test picked in the summary: the graphs (Manual) with every run lined up at its start, zoomed to it. One part per
+        // A test picked in the summary: the graphs with every run lined up at its start, zoomed to it. One part per
         // run of Runs, null for a run without it. The shift is not the user's own: going back to Summary undoes it.
         public void ShowPart(IList<Segment> parts)
         {

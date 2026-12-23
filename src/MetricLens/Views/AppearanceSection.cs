@@ -42,15 +42,14 @@ namespace MetricLens.Viewer
                 vs.Save();
                 Later(() => App.Restyle("App"));
             };
-            string languages = langs.Count > 1
-                ? Loc.T("The window is made again in the chosen language at once. Numbers, dates and times always follow Windows' regional format.")
-                : Loc.T("MetricLens is in English so far; more languages come as files in a later version. Numbers, dates and times always follow Windows' regional format.");
+            // With English alone there is nothing to choose.
+            bool choice = langs.Count > 1;
             return Ui.Card(Ui.Stack(
                 Ui.Title(Loc.T("Appearance")),
                 Ui.Row(null, Ui.Segmented("theme", dark, light, system)),
-                Ui.Section(Loc.T("Language")),
-                Ui.Row(null, pick),
-                Ui.Note(languages)));
+                choice ? Ui.Section(Loc.T("Language")) : null,
+                choice ? Ui.Row(null, pick) : null,
+                choice ? Ui.Note(Loc.T("The window is made again in the chosen language at once. Numbers, dates and times always follow Windows' regional format.")) : null));
         }
 
         // After the click has finished (the window that owns the button is closed by the rebuild).

@@ -8,7 +8,7 @@ using MetricLens.Data;
 
 namespace MetricLens.Viewer
 {
-    // "Copy diagnostics" (Settings > Collector and Home's checklist): a plain text report for a bug report, put on the
+    // "Copy diagnostics" (Settings, When something is wrong): a plain text report for a bug report, put on the
     // clipboard. Everything is read on a worker thread (sc.exe, the registry, the sensor list, the end of both logs);
     // Core's Diagnostics formats it.
     public static class DiagnosticsReport

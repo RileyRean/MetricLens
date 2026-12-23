@@ -270,8 +270,8 @@ namespace MetricLens.Viewer
                 for (int i = 0; i < 100 && w.Workspace.Runs.Count < 2; i++) await Task.Delay(100);
                 await Task.Delay(1500);
                 var summaryButton = Layout(w.ComparePage, "Summary");
-                var manualButton = Layout(w.ComparePage, "Manual");
-                if (summaryButton == null || manualButton == null) WriteError(outDir, "Compare has no Manual and Summary buttons.");
+                var manualButton = Layout(w.ComparePage, "Graphs");
+                if (summaryButton == null || manualButton == null) WriteError(outDir, "Compare has no Graphs and Summary buttons.");
                 else summaryButton.IsChecked = true;
                 await Task.Delay(800);
                 Shot(w, outDir, "12h-compare-summary");
@@ -449,6 +449,10 @@ namespace MetricLens.Viewer
                 w.ShowPage("Home");
                 await Task.Delay(2000);
                 Shot(w, outDir, "7-home-empty");
+                // Compare's two pages without anything to show.
+                foreach (var r in w.Workspace.Runs.ToList()) w.Workspace.RemoveRun(r);
+                await Page(w, outDir, "Compare", "7b-compare-empty");
+                await Page(w, outDir, "Many runs", "7c-many-runs-empty", 1500);
             }
             catch (Exception ex)
             {

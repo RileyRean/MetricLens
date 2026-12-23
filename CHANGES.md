@@ -4,6 +4,17 @@ What changed in each version, newest first. The text of a version can be copied 
 
 ## Unreleased
 
+### Easier to use, from a review of every page
+Checked with the pictures the build takes of each page, not on a real PC yet.
+- **Compare's tabs are in two groups**: the comparisons (**Up to 4 runs**, before: Graphs, and **Many runs**), then **Options** for what they show (Shown sensors, Custom sensors, Limits).
+- **Many runs** says what it is for and what to do, in three steps. The run all others are compared with is a list above the table, **Compare every run with**, instead of a column of round buttons at the far right, and its row says "baseline". The chart explains its dots and its dashed line. Without runs, the page says so in its middle, not only at its bottom edge.
+- **Compare's toolbar shows only what can be used now**: nothing about graphs before a run is open, Combine from two runs on, and Marker and Capture only with a live run (they belong to the recording, and are always on Home). **Manual** is now called **Graphs**, next to **Summary**.
+- **Compare without runs** explains itself in three short steps.
+- **Recordings**: every recording has a **…** button with what only a right-click offered before: notes and score, keep, rename, show in folder, delete.
+- **Limits** and **Alerts** each say what the other one is for, and Shown sensors says where to turn on a sensor that was not recorded.
+- **Copy diagnostics** is only in Settings, When something is wrong, no longer in Getting started on Home. The language list is hidden while English is the only language.
+- **Fixed**: with no sensor chosen, Compare pointed to a "Sensors tab on the left" that no longer exists. In a small window, Many runs' headings broke "points" in two.
+
 ### A README for newcomers
 - The README now shows the app in pictures (made-up sample data), says why it exists and how it works, and has first steps, a list of which page does what, and an FAQ. The detailed description of every page, setting and file moved to [docs/GUIDE.md](docs/GUIDE.md).
 
