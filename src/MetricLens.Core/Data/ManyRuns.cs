@@ -104,10 +104,11 @@ namespace MetricLens.Data
         public string Text(ManyRun r, ManyColumn c, CultureInfo culture = null)
         {
             double v = Value(r, c.Key);
-            if (c.Type != "Score") return ResultFormat.Value(v, c.Type, culture);
-            // Scores in different units say which they are.
-            return Scores.Format(v) + (c.Key == Score && c.Unit.Length == 0 && r.ScoreUnit.Length > 0 ? " " + r.ScoreUnit : "");
+            return c.Type == "Score" ? Scores.Format(v) : ResultFormat.Value(v, c.Type, culture);
         }
+
+        // The unit of a score when the heading has none, because the runs' scores are in different units; else "".
+        public string OwnUnit(ManyRun r, ManyColumn c) { return c.Key == Score && c.Unit.Length == 0 ? r.ScoreUnit : ""; }
 
         // The runs in the order of a number, of their time or of their name; runs without the number come last either way.
         public List<ManyRun> Sorted(string key, bool descending)
@@ -128,7 +129,9 @@ namespace MetricLens.Data
         {
             double v = Value(r, c.Key);
             if (double.IsNaN(v)) return "";
-            return c.Type == "Score" && (c.Key != Score || c.Unit.Length > 0) ? v.ToString("0.##", culture ?? CultureInfo.CurrentCulture) : Text(r, c, culture);
+            if (c.Type != "Score") return Text(r, c, culture);
+            string unit = OwnUnit(r, c);
+            return v.ToString("0.##", culture ?? CultureInfo.CurrentCulture) + (unit.Length > 0 ? " " + unit : "");
         }
 
         // The table for the clipboard and for files, in the order shown: each number, then its difference to the baseline.

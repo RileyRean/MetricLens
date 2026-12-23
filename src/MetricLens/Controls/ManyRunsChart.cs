@@ -123,7 +123,7 @@ namespace MetricLens.Viewer
         string Tip(ManyRun r)
         {
             string diff = _data.DifferenceText(r, _column);
-            return r.Name + "\n" + r.Item.Started.ToString("f", CultureInfo.CurrentCulture) + "\n" + _column.Label + ": " + _data.Text(r, _column) + (_column.Unit.Length > 0 ? " " + _column.Unit : "")
+            return r.Name + "\n" + r.Item.Started.ToString("f", CultureInfo.CurrentCulture) + "\n" + _column.Label + ": " + _data.Text(r, _column) + " " + (_column.Unit.Length > 0 ? _column.Unit : _data.OwnUnit(r, _column))
                 + (ReferenceEquals(r, _data.Baseline) ? "  ·  " + Loc.T("the baseline") : diff.Length > 0 ? "  ·  " + diff : "");
         }
 

@@ -78,7 +78,8 @@ namespace MetricLens.Tests
             Assert.Equal(10, m.Difference(other, Col(m, "fps")), 6);
             // No common unit for the heading: each score says its own.
             Assert.Equal("", Col(m, "score").Unit);
-            Assert.EndsWith(" pts", m.Text(cb, Col(m, "score")));
+            Assert.Equal("pts", m.OwnUnit(cb, Col(m, "score")));
+            Assert.Contains(",28000 pts,", m.Table(m.Runs, CultureInfo.InvariantCulture).ToCsv());
         }
 
         [Fact]

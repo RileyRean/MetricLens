@@ -226,7 +226,7 @@ namespace MetricLens.Viewer
                 var c = _data.Columns[i];
                 Put(g, Sorter(c.Key, c.Label, c.Unit, !c.LowFirst, true), i + 2);
             }
-            Put(g, new TextBlock { Text = Loc.T("Baseline"), Foreground = Ui.Muted, FontSize = 13, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 3, 0, 0),
+            Put(g, new TextBlock { Text = Loc.T("Baseline"), Foreground = Ui.Muted, FontSize = 13, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 3),
                 ToolTip = Loc.T("The run every other run is compared with") }, _data.Columns.Count + 2);
             return g;
         }
@@ -235,13 +235,14 @@ namespace MetricLens.Viewer
         Button Sorter(string key, string text, string unit, bool down, bool number)
         {
             bool on = _sort == key;
-            var t = new TextBlock { TextAlignment = number ? TextAlignment.Right : TextAlignment.Left, FontSize = 13, TextTrimming = TextTrimming.CharacterEllipsis, Foreground = on ? Ui.Text : Ui.Muted };
+            // Two words of a heading go below each other when the column is narrow ("GPU temp").
+            var t = new TextBlock { TextAlignment = number ? TextAlignment.Right : TextAlignment.Left, FontSize = 13, TextWrapping = TextWrapping.Wrap, Foreground = on ? Ui.Text : Ui.Muted };
             t.Inlines.Add(text + (on ? _down ? " ▾" : " ▴" : ""));
             if (number) { t.Inlines.Add(new System.Windows.Documents.LineBreak()); t.Inlines.Add(unit.Length > 0 ? unit : " "); }
             var b = new Button
             {
-                Content = t, Style = (Style)Application.Current.FindResource("Tool"), Padding = new Thickness(4, 2, 4, 2), Margin = new Thickness(0),
-                HorizontalAlignment = number ? HorizontalAlignment.Right : HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
+                Content = t, Style = (Style)Application.Current.FindResource("Tool"), Padding = number ? new Thickness(0, 2, 4, 2) : new Thickness(4, 2, 4, 2), Margin = new Thickness(0),
+                HorizontalAlignment = number ? HorizontalAlignment.Right : HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom,
                 ToolTip = number ? Loc.F("{0}: sort by it and show it on the chart (again: turn the order around)", text) : Loc.F("{0}: sort by it (again: turn the order around)", text)
             };
             AutomationProperties.SetName(b, text);
@@ -285,7 +286,8 @@ namespace MetricLens.Viewer
                 var c = _data.Columns[i];
                 var cell = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(2, 0, 4, 0) };
                 cell.Children.Add(Fmt.Tabular(new TextBlock { Text = _data.Text(r, c), TextAlignment = TextAlignment.Right, TextTrimming = TextTrimming.CharacterEllipsis, FontWeight = c.Key == _metric ? FontWeights.SemiBold : FontWeights.Normal }));
-                cell.Children.Add(Fmt.Tabular(new TextBlock { Text = _data.DifferenceText(r, c), TextAlignment = TextAlignment.Right, TextTrimming = TextTrimming.CharacterEllipsis, Foreground = Ui.Muted, FontSize = 12.5 }));
+                string diff = _data.DifferenceText(r, c);
+                cell.Children.Add(Fmt.Tabular(new TextBlock { Text = diff.Length > 0 ? diff : _data.OwnUnit(r, c), TextAlignment = TextAlignment.Right, TextTrimming = TextTrimming.CharacterEllipsis, Foreground = Ui.Muted, FontSize = 12.5 }));
                 Put(g, cell, i + 2);
             }
 
