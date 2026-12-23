@@ -4,6 +4,12 @@ What changed in each version, newest first. The text of a version can be copied 
 
 ## Unreleased
 
+### A README for newcomers
+- The README now shows the app in pictures (made-up sample data), says why it exists and how it works, and has first steps, a list of which page does what, and an FAQ. The detailed description of every page, setting and file moved to [docs/GUIDE.md](docs/GUIDE.md).
+
+### Fixed
+- **Graphs**: after the window changed its size, a pinned cursor stayed at its old place on some graphs until you moved it. It now stays at its moment.
+
 ### Compare two runs test by test
 - **Choose the run on each side**: click the name on top of a side of Compare and pick any recording for it. More runs of the same benchmark come first, and there is a search. Picking the run of another side swaps the two, so you decide what is A and what is B. With one run open, the other side offers **Choose run B**.
 - **Test by test**: MetricLens finds the tests inside a benchmark run (3DMark's Graphics test 1, Graphics test 2 and CPU test, and the demo or combined test where there is one) and compares the runs test by test: frame rate, clocks, temperatures and power, with a sentence on what changed. It reads the tests from the GPU's and CPU's load and power; checked with made-up runs only, not with a real 3DMark recording yet.

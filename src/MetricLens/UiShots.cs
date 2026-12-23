@@ -192,8 +192,13 @@ namespace MetricLens.Viewer
                 }
                 await Task.Delay(1200);
                 Shot(w, outDir, "2c-compare-cursor-every-graph");
-                // For the README: the CPU's graphs of both runs on a large window, scrolled there once it is laid out large.
+                // For the README: the CPU's graphs of both runs on a large window, scrolled there once it is laid out large. The
+                // older run is A, as Compare with previous run opens them; the two change back after.
+                w.Workspace.Choose(0, files[1], false);
+                await Task.Delay(800);
                 await WideShot(w, outDir, "readme-compare-graphs", () => ScrollToHeading(w, "CPU  ·  Temperatures (°C)"));
+                w.Workspace.Choose(0, files[0], false);
+                await Task.Delay(800);
                 // The smallest window: nothing may be cut off.
                 w.Width = w.MinWidth;
                 w.Height = w.MinHeight;
