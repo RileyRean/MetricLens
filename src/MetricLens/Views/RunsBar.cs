@@ -54,11 +54,20 @@ namespace MetricLens.Viewer
             Fill();
         }
 
+        // Two sides at least: with one run open, the other side offers a list to choose the run to compare it with.
+        int Sides { get { return Math.Max(2, _ws.Runs.Count); } }
+
+        // The free side with one run open: A when only B is left.
+        int FreeSide { get { return _ws.Runs.Count != 1 ? -1 : _ws.Runs[0].Slot == 0 ? 1 : 0; } }
+
+        // The column of the i-th run.
+        int Col(int i) { return i + (FreeSide == 0 ? 2 : 1); }
+
         // The width of one run's column (an estimate before the first layout).
         double Column()
         {
             double w = ActualWidth > 0 ? ActualWidth : 480;
-            return (w - 32 - LabelColumn) / Math.Max(1, _ws.Runs.Count);
+            return (w - 32 - LabelColumn) / Sides;
         }
 
         bool Narrow() { return Column() < WideColumn; }
@@ -91,7 +100,7 @@ namespace MetricLens.Viewer
 
             var g = new Grid();
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto, MinWidth = LabelColumn - 8 });
-            foreach (var r in _ws.Runs) g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            for (int i = 0; i < Sides; i++) g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             int row = 0;
             Func<int> next = () => { g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); return row++; };
 
@@ -109,10 +118,10 @@ namespace MetricLens.Viewer
             for (int i = 0; i < _ws.Runs.Count; i++)
             {
                 var r = _ws.Runs[i];
-                cards.Add(Put(g, RunCard(), 0, i + 1));
-                Put(g, Identity(r), who, i + 1).Margin = new Thickness(16, 6, 2, 0);
-                Put(g, Meta(r), when, i + 1).Margin = Pad(0, 4);
-                Put(g, NotesLine(r), notes, i + 1).Margin = Pad(0, 4);
+                cards.Add(Put(g, RunCard(), 0, Col(i)));
+                Put(g, Identity(r), who, Col(i)).Margin = new Thickness(16, 6, 2, 0);
+                Put(g, Meta(r), when, Col(i)).Margin = Pad(0, 4);
+                Put(g, NotesLine(r), notes, Col(i)).Margin = Pad(0, 4);
             }
 
             // The benchmark's score (when a run has one) with score per watt; the others' difference to the first run.
@@ -120,7 +129,7 @@ namespace MetricLens.Viewer
             {
                 int y = next();
                 Put(g, RowLabel(Loc.T("Score"), Loc.F("The benchmark's own result (typed in Notes and score, or imported from 3DMark's result file or PresentMon). The small line: score per watt (over the average CPU + GPU power during the benchmark), or the difference to run {0}.", _ws.Runs[0].Letter)), y, 0);
-                for (int i = 0; i < _ws.Runs.Count; i++) Put(g, ScoreCell(_ws.Runs[i]), y, i + 1).Margin = Pad(1, 3);
+                for (int i = 0; i < _ws.Runs.Count; i++) Put(g, ScoreCell(_ws.Runs[i]), y, Col(i)).Margin = Pad(1, 3);
             }
             AddExtras(g, next);
 
@@ -137,7 +146,7 @@ namespace MetricLens.Viewer
                 for (int i = 0; i < _ws.Runs.Count; i++)
                 {
                     var c = NumberCell(_ws.Runs[i], key);
-                    Put(g, c.Box, y, i + 1).Margin = Pad(1, 1);
+                    Put(g, c.Box, y, Col(i)).Margin = Pad(1, 1);
                     _cells.Add(c);
                 }
             }
@@ -165,10 +174,11 @@ namespace MetricLens.Viewer
             // Frame rate rows (captures with frame times; RunsBar.Frames.cs).
             AddFrameRows(g, next);
 
-            // Lining up: the event that is time 0 and a fine shift.
-            int align = next();
-            Put(g, RowLabel(Loc.T("Aligned at"), Loc.T("The moment of each run that is time 0 on the graphs, and a shift in seconds (+ = later). Pick the same event in every run to line them up.")), align, 0).Margin = new Thickness(0, 2, 0, 6);
-            for (int i = 0; i < _ws.Runs.Count; i++)
+            // Lining up: the event that is time 0 and a fine shift. It moves the graphs, so it goes with them.
+            bool graphs = !_ws.S.CompareSummary;
+            int align = graphs ? next() : -1;
+            if (graphs) Put(g, RowLabel(Loc.T("Aligned at"), Loc.T("The moment of each run that is time 0 on the graphs, and a shift in seconds (+ = later). Pick the same event in every run to line them up.")), align, 0).Margin = new Thickness(0, 2, 0, 6);
+            for (int i = 0; graphs && i < _ws.Runs.Count; i++)
             {
                 var r = _ws.Runs[i];
                 var right = new StackPanel { Orientation = Orientation.Horizontal };
@@ -177,7 +187,7 @@ namespace MetricLens.Viewer
                     // Three or four runs in a narrow window: the shift below the event.
                     right.Margin = new Thickness(0, 4, 0, 0);
                     right.Children.Add(ShiftBox(r));
-                    Put(g, Ui.Stack(AnchorBox(r), right), align, i + 1).Margin = new Thickness(16, 2, 4, 6);
+                    Put(g, Ui.Stack(AnchorBox(r), right), align, Col(i)).Margin = new Thickness(16, 2, 4, 6);
                     continue;
                 }
                 var line = new DockPanel();
@@ -186,7 +196,14 @@ namespace MetricLens.Viewer
                 DockPanel.SetDock(right, Dock.Right);
                 line.Children.Add(right);
                 line.Children.Add(AnchorBox(r));
-                Put(g, line, align, i + 1).Margin = new Thickness(16, 2, 4, 6);
+                Put(g, line, align, Col(i)).Margin = new Thickness(16, 2, 4, 6);
+            }
+            if (FreeSide >= 0)
+            {
+                int side = FreeSide == 0 ? 1 : 2;
+                cards.Add(Put(g, RunCard(), 0, side));
+                var free = ChooseSide(FreeSide);
+                Put(g, free, 0, side, row).Margin = new Thickness(16, 6, 8, 6);
             }
             foreach (var c in cards) Grid.SetRowSpan(c, row);
             UpdateNumbers();
@@ -216,7 +233,7 @@ namespace MetricLens.Viewer
                     if (t.Inlines.Count == 0) t.Inlines.Add(new System.Windows.Documents.Run(Loc.T("none")) { Foreground = Ui.Muted });
                     t.ToolTip = string.Join("\n", _ws.Runs[i].Rec.Markers.Where(m => m.Kind == MarkerKind.Whea || m.Kind == MarkerKind.Alert).Take(12).Select(m => Ui.Dur(m.T) + "  " + m.Text));
                     if (string.IsNullOrEmpty((string)t.ToolTip)) t.ToolTip = null;
-                    Put(g, t, y, i + 1).Margin = Pad(2, 2);
+                    Put(g, t, y, Col(i)).Margin = Pad(2, 2);
                 }
             }
             if (_ws.Runs.Any(r => r.Summary.RogControl.Count > 0))
@@ -229,7 +246,7 @@ namespace MetricLens.Viewer
                     var t = new TextBlock { FontSize = 14, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap, Foreground = rog.Count > 0 ? Ui.Text : Ui.Muted };
                     t.Text = rog.Count > 0 ? string.Join("  ·  ", rog.Select(kv => kv.Key + " " + kv.Value)) : "–";
                     if (rog.Count > 0) t.ToolTip = string.Join("\n", rog.Select(kv => kv.Key + ": " + kv.Value));
-                    Put(g, t, y, i + 1).Margin = Pad(2, 2);
+                    Put(g, t, y, Col(i)).Margin = Pad(2, 2);
                 }
             }
         }
@@ -317,7 +334,7 @@ namespace MetricLens.Viewer
             for (int i = 0; i < _ws.Runs.Count; i++)
             {
                 var t = Fmt.Tabular(new TextBlock { Foreground = Ui.Text, FontSize = 14, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center });
-                Put(g, t, y, i + 1).Margin = Pad(1, 1);
+                Put(g, t, y, Col(i)).Margin = Pad(1, 1);
                 _analysisCells.Add(Tuple.Create(_ws.Runs[i], kind, t));
             }
         }
@@ -421,7 +438,20 @@ namespace MetricLens.Viewer
             return r.Rec.Benchmark.Length > 0 ? r.Rec.Benchmark : r.Rec.Title;
         }
 
-        // Letter, name and a button that removes the run.
+        // The free side next to a single run: what to do with it, and the list.
+        FrameworkElement ChooseSide(int slot)
+        {
+            string letter = ((char)('A' + slot)).ToString();
+            var badge = Ui.RunBadge(letter);
+            badge.HorizontalAlignment = HorizontalAlignment.Left;
+            var pick = Ui.Primary(Ui.Button(Loc.F("Choose run {0}  ▾", letter), Loc.F("Choose the recording to show on side {0}", letter)));
+            pick.HorizontalAlignment = HorizontalAlignment.Left;
+            pick.Margin = new Thickness(0, 8, 0, 4);
+            pick.Click += (s, a) => RunPicker.Open(_ws, slot, pick);
+            return Ui.Stack(badge, pick, Ui.Note(Loc.T("Pick a second run to see both side by side.")));
+        }
+
+        // Letter, name (a click opens the list of recordings for this side) and a button that removes the run.
         FrameworkElement Identity(Run r)
         {
             var line = new DockPanel();
@@ -439,7 +469,6 @@ namespace MetricLens.Viewer
             var name = new TextBlock
             {
                 FontSize = 16, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center,
-                ToolTip = (r.Label.Length > 0 ? r.Label + "\n" : "") + r.Rec.Title + "\n" + r.Rec.Path
             };
             string label = r.Label;
             if (label.Length > 0 && label != RunName(r))
@@ -448,7 +477,19 @@ namespace MetricLens.Viewer
                 name.Inlines.Add(new System.Windows.Documents.Run("  ·  " + RunName(r)) { Foreground = Ui.Muted, FontWeight = FontWeights.Normal, FontSize = 14 });
             }
             else name.Text = RunName(r);
-            line.Children.Add(name);
+            var inside = new DockPanel();
+            var arrow = new TextBlock { Text = "▾", Foreground = Ui.Muted, Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+            DockPanel.SetDock(arrow, Dock.Right);
+            inside.Children.Add(arrow);
+            inside.Children.Add(name);
+            var pick = new Button
+            {
+                Content = inside, Style = (Style)Application.Current.FindResource("Tool"), HorizontalAlignment = HorizontalAlignment.Left, Padding = new Thickness(6, 2, 6, 2), Margin = new Thickness(-6, 0, 4, 0),
+                ToolTip = Loc.F("Choose which recording is on side {0}, or swap it with another side", r.Letter) + "\n\n" + (r.Label.Length > 0 ? r.Label + "\n" : "") + r.Rec.Title + "\n" + r.Rec.Path
+            };
+            System.Windows.Automation.AutomationProperties.SetName(pick, Loc.F("Run {0}: {1}. Choose another recording", r.Letter, RunName(r)));
+            pick.Click += (s, a) => RunPicker.Open(_ws, r.Slot, pick);
+            line.Children.Add(pick);
             return line;
         }
 

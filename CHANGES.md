@@ -4,6 +4,26 @@ What changed in each version, newest first. The text of a version can be copied 
 
 ## Unreleased
 
+### A README for newcomers
+- The README now shows the app in pictures (made-up sample data), says why it exists and how it works, and has first steps, a list of which page does what, and an FAQ. The detailed description of every page, setting and file moved to [docs/GUIDE.md](docs/GUIDE.md).
+
+### Fixed
+- **Graphs**: after the window changed its size, a pinned cursor stayed at its old place on some graphs until you moved it. It now stays at its moment.
+
+### Compare two runs test by test
+- **Choose the run on each side**: click the name on top of a side of Compare and pick any recording for it. More runs of the same benchmark come first, and there is a search. Picking the run of another side swaps the two, so you decide what is A and what is B. With one run open, the other side offers **Choose run B**.
+- **Test by test**: MetricLens finds the tests inside a benchmark run (3DMark's Graphics test 1, Graphics test 2 and CPU test, and the demo or combined test where there is one) and compares the runs test by test: frame rate, clocks, temperatures and power, with a sentence on what changed. It reads the tests from the GPU's and CPU's load and power; checked with made-up runs only, not with a real 3DMark recording yet.
+- **Lined up by themselves**: in the summary, runs of the same benchmark start their first test at the same moment, also when one of them took longer to load. Click a test to see it on the graphs with the runs lined up there. A run you lined up yourself stays as it is until you click a test.
+- **Manual or Summary**: a choice on Compare's toolbar, remembered. **Manual** (at first) shows the graphs and lines nothing up for you; **Summary** shows the results and the test by test summary without the graphs.
+- With **Summary** chosen, the test by test numbers are in the report too, and can be copied or saved from the Export menu.
+
+### Compare many runs
+- **Compare, Many runs**: any number of runs in one table, 20 or 200. Each run is a row with its score, frame rate, temperatures, power and clocks, and the difference to one run you pick as the **baseline** (the oldest at first).
+- Click a heading to sort by it and see that number of every run on the chart above the table.
+- Tick up to four runs and press **Open graphs** to see them on Compare. Graphs stay at four runs, because more do not fit on a screen.
+- On Recordings, **Compare** now works with more than four chosen runs too: they open in this table. Copy it as text or Markdown, or save it as CSV, from its Export menu.
+
+### The new window
 The window is rebuilt after RogControl's new look: fewer places, plainer words, and every setting where it belongs. Checked with the pictures the build takes of each page, not on a real PC yet.
 
 ### New look

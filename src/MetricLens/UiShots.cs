@@ -82,10 +82,21 @@ namespace MetricLens.Viewer
                     Shot(w, outDir, "0-home-end");
                     homeScroll.ScrollToHome();
                     await WideShot(w, outDir, "0-home-wide");
+                    // For the README: Home as it looks once the setup is done, without the list of things still missing.
+                    var checklist = FindVisual<ChecklistCard>(w);
+                    if (checklist != null)
+                    {
+                        w.Workspace.S.ChecklistHidden = true;
+                        checklist.Visibility = Visibility.Collapsed;
+                        await WideShot(w, outDir, "readme-home");
+                        w.Workspace.S.ChecklistHidden = false;
+                        checklist.Visibility = Visibility.Visible;
+                    }
                 }
                 w.ShowPage("Recordings");
                 await Task.Delay(1500);
                 Shot(w, outDir, "1-recordings");
+                await WideShot(w, outDir, "readme-recordings");
                 var rec = Find<RecordingsPage>(w);
                 if (rec != null)
                 {
@@ -119,6 +130,7 @@ namespace MetricLens.Viewer
                 var histPage = Find<HistoryPage>(w);
                 if (histPage != null) { histPage.Choose("Cinebench R23"); await Task.Delay(1500); }
                 Shot(w, outDir, "1g-history");
+                await WideShot(w, outDir, "readme-history");
 
                 // A custom sensor (Compare, Custom sensors), computed for the runs opened below.
                 w.Workspace.S.CustomSensors.Add(new CustomSensorDef { Name = "CPU + GPU power", Unit = "W", Expression = "{/intelcpu/0/power/0} + {/gpu-nvidia/0/power/0}" });
@@ -180,6 +192,13 @@ namespace MetricLens.Viewer
                 }
                 await Task.Delay(1200);
                 Shot(w, outDir, "2c-compare-cursor-every-graph");
+                // For the README: the CPU's graphs of both runs on a large window, scrolled there once it is laid out large. The
+                // older run is A, as Compare with previous run opens them; the two change back after.
+                w.Workspace.Choose(0, files[1], false);
+                await Task.Delay(800);
+                await WideShot(w, outDir, "readme-compare-graphs", () => ScrollToHeading(w, "CPU  ·  Temperatures (°C)"));
+                w.Workspace.Choose(0, files[0], false);
+                await Task.Delay(800);
                 // The smallest window: nothing may be cut off.
                 w.Width = w.MinWidth;
                 w.Height = w.MinHeight;
@@ -232,6 +251,99 @@ namespace MetricLens.Viewer
                 var back = Layout(w.ComparePage, "Side by side");
                 if (back != null) back.IsChecked = true;
                 w.Workspace.S.Stacked = true;
+
+                // Two Time Spy runs: the tests found in them and compared, then lined up at the CPU test. One is opened first
+                // (the other side asks for a run), the second one through the picker's own way.
+                foreach (var r in w.Workspace.Runs.ToList()) w.Workspace.RemoveRun(r);
+                w.Workspace.OpenFile(files[3]);
+                for (int i = 0; i < 100 && w.Workspace.Runs.Count < 1; i++) await Task.Delay(100);
+                await Task.Delay(1000);
+                Shot(w, outDir, "12-compare-one-run");
+                var pickList = await RunPicker.ForShot(w.Workspace, 1);
+                var pickHost = new Window { Owner = w, Content = pickList, SizeToContent = SizeToContent.WidthAndHeight, WindowStyle = WindowStyle.None, ShowActivated = false, Background = Ui.Page };
+                Ui.SetFont(pickHost);
+                pickHost.Show();
+                await Task.Delay(500);
+                Shot(pickHost, outDir, "12b-compare-run-picker");
+                pickHost.Close();
+                w.Workspace.Choose(1, files[4], false);
+                for (int i = 0; i < 100 && w.Workspace.Runs.Count < 2; i++) await Task.Delay(100);
+                await Task.Delay(1500);
+                var summaryButton = Layout(w.ComparePage, "Summary");
+                var manualButton = Layout(w.ComparePage, "Manual");
+                if (summaryButton == null || manualButton == null) WriteError(outDir, "Compare has no Manual and Summary buttons.");
+                else summaryButton.IsChecked = true;
+                await Task.Delay(800);
+                Shot(w, outDir, "12h-compare-summary");
+                await WideShot(w, outDir, "12c-compare-tests-wide");
+                var tests = FindVisual<SegmentsPanel>(w);
+                if (tests == null || tests.Table() == null || tests.Table().Rows.Count != 6) WriteError(outDir, "Test by test: the two Time Spy runs do not have three tests each.");
+                else
+                {
+                    if (graphsScroll != null) { graphsScroll.ScrollToVerticalOffset(graphsScroll.VerticalOffset + tests.TranslatePoint(new Point(0, 0), graphsScroll).Y - 8); await Task.Delay(500); }
+                    Shot(w, outDir, "12d-compare-tests");
+                    w.Width = w.MinWidth;
+                    await Task.Delay(700);
+                    if (graphsScroll != null) { graphsScroll.ScrollToVerticalOffset(graphsScroll.VerticalOffset + tests.TranslatePoint(new Point(0, 0), graphsScroll).Y - 8); await Task.Delay(500); }
+                    Shot(w, outDir, "12e-compare-tests-small");
+                    w.Width = 1440;
+                    if (graphs.IsVisible || !tests.IsVisible || w.Workspace.Runs[1].Offset == 0) WriteError(outDir, "Summary does not show the summary alone, with the runs lined up.");
+                    var testReport = new ReportWindow(w) { ShowActivated = false };
+                    testReport.Show();
+                    await Task.Delay(1200);
+                    Shot(testReport, outDir, "12g-report-tests");
+                    testReport.Close();
+                    // The CPU test of both runs, each run's third part: a click goes to the graphs by itself.
+                    w.Workspace.ShowPart(w.Workspace.Runs.Select(r => r.Parts[2]).ToList());
+                    await Task.Delay(1000);
+                    Shot(w, outDir, "12f-compare-lined-up-at-cpu-test");
+                    if (!graphs.IsVisible || tests.IsVisible || manualButton.IsChecked != true || graphsScroll != null && graphsScroll.VerticalOffset < 100) WriteError(outDir, "A test picked in the summary is not shown on the graphs.");
+                    summaryButton.IsChecked = true;
+                    await Task.Delay(500);
+                    manualButton.IsChecked = true;
+                    await Task.Delay(1000);
+                    if (graphsScroll != null) graphsScroll.ScrollToHome();
+                    await Task.Delay(300);
+                    Shot(w, outDir, "12i-compare-manual");
+                    if (w.Workspace.Runs[1].Offset != 0) WriteError(outDir, "Comparing manually still lines the runs up.");
+                    // The other side's run picked for this side: the two change places.
+                    w.Workspace.Choose(0, files[4], false);
+                    if (w.Workspace.Runs[0].Rec.Path != files[4] || w.Workspace.Runs[1].Rec.Path != files[3]) WriteError(outDir, "Choosing run B for side A did not swap them.");
+                }
+                if (graphsScroll != null) graphsScroll.ScrollToHome();
+
+                // Many runs: 24 runs of one benchmark, sorted by the frame rate, three of them opened with their graphs. Then a
+                // choice of runs of different benchmarks. The two runs open before come back after.
+                var many = await Task.Run(() => MakeMany());
+                w.ShowPage("Many runs");
+                await Task.Delay(500);
+                var manyPage = FindVisual<ManyRunsPage>(w);
+                for (int i = 0; i < 150 && (manyPage.Data == null || manyPage.Data.Runs.Count != many.Count); i++) await Task.Delay(100);
+                if (manyPage.Data == null || manyPage.Data.Runs.Count != many.Count || manyPage.Data.Mixed) WriteError(outDir, "Many runs does not show the 24 runs of the benchmark with most runs.");
+                else
+                {
+                    await Task.Delay(500);
+                    Shot(w, outDir, "13-compare-many-runs");
+                    manyPage.ForShot(ManyRuns.Fps, true, 3);
+                    await WideShot(w, outDir, "13b-compare-many-runs-wide");
+                    manyPage.OpenForShot();
+                    for (int i = 0; i < 100 && w.Workspace.Runs.Count < 3; i++) await Task.Delay(100);
+                    await Task.Delay(1000);
+                    if (w.Workspace.Runs.Count != 3 || w.CurrentPage != "Compare") WriteError(outDir, "The three ticked runs did not open on Compare.");
+                    Shot(w, outDir, "13c-compare-many-runs-opened");
+                }
+                manyPage.Choose(files.Take(5).ToList());
+                w.ShowPage("Many runs");
+                for (int i = 0; i < 100 && (manyPage.Data == null || manyPage.Data.Runs.Count != 5); i++) await Task.Delay(100);
+                await Task.Delay(500);
+                Shot(w, outDir, "13d-compare-many-runs-chosen");
+                if (manyPage.Data == null || !manyPage.Data.Mixed) WriteError(outDir, "Many runs does not show the five chosen runs.");
+                w.ShowPage("Compare");
+                foreach (var r in w.Workspace.Runs.ToList()) w.Workspace.RemoveRun(r);
+                foreach (var f in new[] { files[4], files[3] }) w.Workspace.OpenFile(f);
+                for (int i = 0; i < 100 && w.Workspace.Runs.Count < 2; i++) await Task.Delay(100);
+                await Task.Delay(800);
+                foreach (var f in many) foreach (var part in new[] { f, FrameLog.PathFor(f), RunMeta.PathFor(f) }) File.Delete(part);
 
                 // The empty Compare page offers the comparison just closed.
                 foreach (var r in w.Workspace.Runs.ToList()) w.Workspace.RemoveRun(r);
@@ -441,7 +553,7 @@ namespace MetricLens.Viewer
 
         // The page as on a large window: the build's screen is small and Windows does not let the window get larger than it,
         // so the content is laid out by hand and put back afterwards.
-        static async Task WideShot(Window w, string dir, string name)
+        static async Task WideShot(Window w, string dir, string name, Action ready = null)
         {
             var v = w.Content as FrameworkElement;
             if (v == null) return;
@@ -449,6 +561,7 @@ namespace MetricLens.Viewer
             var margin = v.Margin;
             v.Margin = new Thickness(margin.Left, margin.Top, margin.Right - Math.Max(0, 1600 - v.ActualWidth), margin.Bottom - Math.Max(0, 960 - v.ActualHeight));
             await Task.Delay(800);
+            if (ready != null) { ready(); await Task.Delay(500); }
             Shot(w, dir, name);
             v.Margin = margin;
             await Task.Delay(300);
@@ -464,6 +577,12 @@ namespace MetricLens.Viewer
             string b = Capture(caps, day.AddMinutes(-1440 * 2), "Cinebench R23", "Cinebench", cols, 0, 0, 60);
             string a = Capture(caps, day.AddMinutes(-30), "Cinebench R23", "Cinebench", cols, -6, 250, 68);
             string ts = Capture(caps, day.AddMinutes(-1440 * 3), "3DMark Time Spy", "3DMarkTimeSpy", cols, 2, 0);
+            // Two Time Spy runs with their tests (graphics 1, graphics 2, CPU): the newer one cooler and a little faster, on a
+            // slower disk, so its tests start later.
+            string spyOld = Capture(caps, day.AddMinutes(-1440 * 6), "3DMark", "3DMarkTimeSpy", cols, 0, 0, 100, new[] { 'L', 14, 'G', 62, 'L', 11, 'g', 64, 'L', 9, 'C', 32, 'L', 5 });
+            string spyNew = Capture(caps, day.AddMinutes(-1440 * 5), "3DMark", "3DMarkTimeSpy", cols, -5, 80, 104, new[] { 'L', 23, 'G', 62, 'L', 17, 'g', 64, 'L', 13, 'C', 32, 'L', 5 });
+            RunMeta.Save(spyOld, new RunMeta { Label = "Stock curve", Score = 18234, ScoreUnit = "points", ScoreSource = "3dmark" });
+            RunMeta.Save(spyNew, new RunMeta { Label = "GPU undervolt", Score = 18790, ScoreUnit = "points", ScoreSource = "3dmark" });
             // A third, older Cinebench run with a low clock (an outlier when the three are combined).
             string c = Capture(caps, day.AddMinutes(-1440 * 4), "Cinebench R23", "Cinebench", cols, 3, -700);
             // Notes, tags and scores (RunMeta side files) for the result cards, the Compare header and History.
@@ -482,7 +601,23 @@ namespace MetricLens.Viewer
                 Running = true, Pid = Environment.ProcessId, Version = "0.0.2", AsService = true, Started = DateTime.Now.AddHours(-3), Updated = DateTime.Now.AddHours(1),
                 IntervalMs = 1000, Columns = Sensors.Length, SessionPath = session, RecordingsBase = Paths.Root
             });
-            return new List<string> { a, b, c };
+            return new List<string> { a, b, c, spyOld, spyNew };
+        }
+
+        // 24 short runs of one benchmark with different settings, for Many runs. Deleted again after its pictures.
+        static List<string> MakeMany()
+        {
+            var cols = Sensors.Select(x => x.ToSeries()).ToList();
+            var names = new[] { "Stock", "CO -10", "CO -20", "CO -30", "GPU -50 mV", "GPU -75 mV", "GPU -100 mV", "Fans turbo" };
+            var list = new List<string>();
+            for (int i = 0; i < 24; i++)
+            {
+                double gain = i % 8 * 0.6 + i / 8 * 1.5 + i * 7 % 5 * 0.3;
+                string f = Capture(Paths.CapturesIn(Paths.Root), DateTime.Today.AddDays(-40 + i).AddHours(19), "3DMark Speed Way", "3DMarkSpeedWay", cols, -gain, gain * 12, 80 + gain, new[] { 'L', 8, 'G', 40, 'L', 4 });
+                RunMeta.Save(f, new RunMeta { Label = names[i % 8] + (i < 8 ? "" : i < 16 ? ", new paste" : ", new driver"), Score = Math.Round(5900 + gain * 45), ScoreUnit = "points", ScoreSource = "3dmark" });
+                list.Add(f);
+            }
+            return list;
         }
 
         static float Idle(SensorInfo s, Random r)
@@ -499,8 +634,17 @@ namespace MetricLens.Viewer
         }
 
         // pre-roll 60 s idle, benchmark 600 s, post-roll 60 s, one sample a second.
-        static string Capture(string dir, DateTime start, string bench, string process, IList<SeriesInfo> cols, double tempShift, double clockShift, double fps = 0)
+        static string Capture(string dir, DateTime start, string bench, string process, IList<SeriesInfo> cols, double tempShift, double clockShift, double fps = 0, int[] plan = null)
         {
+            // plan: the parts of a 3DMark run as pairs of what and seconds: L loading, G and g the two graphics tests, C the
+            // CPU test. Without one: ten minutes of CPU load.
+            int end = 660;
+            var parts = new List<char>();
+            if (plan != null)
+            {
+                for (int i = 0; i + 1 < plan.Length; i += 2) parts.AddRange(Enumerable.Repeat((char)plan[i], plan[i + 1]));
+                end = 60 + parts.Count;
+            }
             var sensorCols = cols;
             if (fps > 0) cols = cols.Concat(FrameSeries.All()).ToList();
             var frameTimes = new List<float>();
@@ -522,22 +666,33 @@ namespace MetricLens.Viewer
             using (var w = new RecordingWriter(path, "capture", cols, meta, 0))
             {
                 var row = new float[cols.Count];
-                for (int t = 0; t < 720; t++)
+                for (int t = 0; t < end + 60; t++)
                 {
                     if (t == 60) w.Event(start.AddSeconds(t), "start: " + bench + " (" + process + ")");
-                    if (t == 660) w.Event(start.AddSeconds(t), "end: " + bench);
+                    if (t == end) w.Event(start.AddSeconds(t), "end: " + bench);
                     // The undervolted run: corrected hardware errors and an alert, drawn red and orange.
                     if (tempShift < 0 && (t == 320 || t == 470)) w.Event(start.AddSeconds(t), "whea: 19 Corrected hardware error, Processor Core");
                     if (tempShift > 0 && t == 200) w.Event(start.AddSeconds(t), "alert: CPU temperature above 95 °C for 10 s (97.4 °C)");
-                    bool run = t >= 60 && t < 660;
-                    double inRun = run ? t - 60 : 0, after = t >= 660 ? t - 660 : 0;
+                    bool run = t >= 60 && t < end;
+                    char part = run && plan != null ? parts[t - 60] : ' ';
+                    bool gpuTest = part == 'G' || part == 'g';
+                    double inRun = run ? t - 60 : 0, after = t >= end ? t - end : 0;
                     // Turbo for 56 s, then the long-term power limit; heat follows with a lag; cooling after the end.
                     double cpuPower = run ? (inRun < 56 ? 157 : 115) : 8;
                     double heat = run ? 1 - Math.Exp(-inRun / 35.0) : 0;
-                    double cool = t >= 660 ? Math.Exp(-after / 12.0) : 1;
-                    double cpuTemp = run ? 48 + (inRun < 56 ? 50 * heat : 42 + 6 * Math.Exp(-(inRun - 56) / 20.0)) : (t >= 660 ? 48 + 42 * cool : 47);
+                    double cool = t >= end ? Math.Exp(-after / 12.0) : 1;
+                    double cpuTemp = run ? 48 + (inRun < 56 ? 50 * heat : 42 + 6 * Math.Exp(-(inRun - 56) / 20.0)) : (t >= end ? 48 + 42 * cool : 47);
                     cpuTemp += tempShift * (run ? 1 : 0.2);
                     double gpuLoad = run ? 18 : 1;
+                    double gpuTemp = 45 + (run ? 9 * heat : 0) + tempShift * 0.3, target = fps;
+                    if (part != ' ')
+                    {
+                        cpuPower = part == 'C' ? 142 : gpuTest ? 58 : 46;
+                        cpuTemp = (part == 'C' ? 86 : gpuTest ? 68 : 60) + tempShift * 0.4;
+                        gpuLoad = gpuTest ? 97 : part == 'C' ? 21 : 12;
+                        gpuTemp = (gpuTest ? 71 : 56) + tempShift;
+                        target = part == 'G' ? fps * 1.08 : part == 'g' ? fps * 0.93 : part == 'C' ? 41 : 60;
+                    }
                     for (int c = 0; c < sensorCols.Count; c++)
                     {
                         var s = Sensors[c];
@@ -547,16 +702,16 @@ namespace MetricLens.Viewer
                             case "/intelcpu/0/temperature/0": v = cpuTemp + n * 1.5; break;
                             case "/intelcpu/0/temperature/1": v = cpuTemp - 2 + n * 2.5; break;
                             case "/intelcpu/0/temperature/2": v = cpuTemp - 3.5 + n * 2.5; break;
-                            case "/intelcpu/0/load/0": v = run ? 99 + n : 3 + n * 2; break;
+                            case "/intelcpu/0/load/0": v = gpuTest ? 24 + n * 8 : part == 'L' ? 31 + n * 14 : run ? 99 + n : 3 + n * 2; break;
                             case "/intelcpu/0/power/0": v = cpuPower + n * 4; break;
                             case "/intelcpu/0/clock/1": v = (run ? (inRun < 56 ? 4900 : 4300) + clockShift : 1400) + n * 120; break;
-                            case "/gpu-nvidia/0/temperature/0": v = 45 + (run ? 9 * heat : 0) + tempShift * 0.3 + n; break;
+                            case "/gpu-nvidia/0/temperature/0": v = gpuTemp + n; break;
                             case "/gpu-nvidia/0/load/0": v = gpuLoad + n * 3; break;
-                            case "/gpu-nvidia/0/clock/0": v = run ? 1200 + n * 60 : 210; break;
-                            case "/gpu-nvidia/0/power/0": v = run ? 22 + n * 2 : 9 + n; break;
+                            case "/gpu-nvidia/0/clock/0": v = gpuTest ? 2520 + clockShift + n * 40 : run ? 1200 + n * 60 : 210; break;
+                            case "/gpu-nvidia/0/power/0": v = gpuTest ? 285 + tempShift * 3 + n * 30 : run ? (plan != null ? 48 : 22) + n * 2 : 9 + n; break;
                             case "/ram/load/0": v = (run ? 46 : 38) + n; break;
                             case "/nvme/0/temperature/0": v = 38 + (run ? 3 * heat : 0) + n * 0.4; break;
-                            case "/lpc/nct6798d/0/fan/0": v = run ? 1450 + 3100 * heat + tempShift * -60 : (t >= 660 ? 1450 + 3100 * cool : 1450); break;
+                            case "/lpc/nct6798d/0/fan/0": v = run ? 1450 + 3100 * heat + tempShift * -60 : (t >= end ? 1450 + 3100 * cool : 1450); break;
                             default: v = 0; break;
                         }
                         row[c] = (float)v;
@@ -568,7 +723,7 @@ namespace MetricLens.Viewer
                         double sum = 0, max = 0, lat = 0;
                         for (double ms = 0; ms < 1000;)
                         {
-                            double ft = 1000.0 / fps * (0.9 + 0.2 * fr.NextDouble());
+                            double ft = 1000.0 / target * (0.9 + 0.2 * fr.NextDouble());
                             if (fr.NextDouble() < 0.004) ft *= 3.5;
                             frames.Add(t + ms / 1000.0, ft, ft * 1.6, ft * 2.4);
                             frameTimes.Add((float)ft);
@@ -591,7 +746,7 @@ namespace MetricLens.Viewer
                     foreach (var kv in FrameCapture.SummaryMeta(st, 1.6 * st.AvgMs, 2.4 * st.AvgMs)) w.Meta(kv.Key, kv.Value);
                 }
             }
-            File.SetLastWriteTime(path, start.AddSeconds(720));
+            File.SetLastWriteTime(path, start.AddSeconds(end + 60));
             return path;
         }
 

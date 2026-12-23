@@ -110,6 +110,7 @@ namespace MetricLens.Viewer
 
         // The runs with their notes (label, score), read once when the window opens.
         List<ReportRunInput> _inputs;
+        SegmentComparison _tests;
 
         List<ReportRunInput> Inputs()
         {
@@ -135,6 +136,8 @@ namespace MetricLens.Viewer
             {
                 _model = Report.Build(Inputs(), Chosen(), _ws.XMin, _ws.XMax, ColorOf);
                 _model.Title = _title.Text.Trim().Length > 0 ? _title.Text.Trim() : Loc.T("MetricLens report");
+                // Comparing manually, the report has no summary either.
+                _model.Tests = _ws.S.CompareSummary ? _tests ?? (_tests = SegmentsPanel.Compare(_ws)) : null;
                 Render(_model);
                 _status.Text = Loc.F("{0} runs, {1} sensors.", _model.Runs.Count, _model.Metrics.Count);
             }
@@ -172,6 +175,29 @@ namespace MetricLens.Viewer
                 row++;
             }
             _doc.Children.Add(Ui.Card(Ui.Stack(Ui.Title(Loc.T("Runs")), runs)));
+
+            // The benchmark's tests, run by run
+            if (m.Tests != null && m.Tests.Any)
+            {
+                var data = m.Tests.Table();
+                // What changed goes under the table, a line per test: as a column it would make the page too wide.
+                int columns = data.Columns.Count - (m.Tests.Runs.Count > 1 ? 1 : 0);
+                var t = Table(data.Columns.Take(columns).ToArray());
+                row = 1;
+                foreach (var line in data.Rows)
+                {
+                    t.RowDefinitions.Add(new RowDefinition());
+                    for (int i = 0; i < columns; i++) Cell(t, row, i, line[i], Ui.Text, i > 1);
+                    row++;
+                }
+                var box = Ui.Stack(Ui.Title(Loc.T("Test by test")));
+                foreach (var line in m.Tests.Headlines) box.Children.Add(new TextBlock { Text = line, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) });
+                box.Children.Add(t);
+                foreach (var r in m.Tests.Rows)
+                    for (int i = 1; i < m.Tests.Runs.Count; i++)
+                        if (r.Findings[i].Length > 0) box.Children.Add(new TextBlock { Text = r.Name + ", " + m.Tests.Runs[i].Letter + ": " + r.Findings[i], Foreground = Ui.Muted, TextWrapping = TextWrapping.Wrap, MaxWidth = 900, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 6, 0, 0) });
+                _doc.Children.Add(Ui.Card(box));
+            }
 
             // Sensors: average and peak per run
             if (m.Metrics.Count > 0)

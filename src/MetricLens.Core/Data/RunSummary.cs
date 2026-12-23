@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 
 namespace MetricLens.Data
@@ -29,6 +30,8 @@ namespace MetricLens.Data
         // Hardware errors (WHEA markers) and alerts in the whole recording, and RogControl's settings when the capture
         // started (its rog.* meta lines, labelled: RogControlState.Describe).
         public int HardwareErrors, Alerts;
+        // From the summary lines of a capture with frame times ("# frames.avg_fps,..."); NaN without.
+        public double AvgFps = double.NaN, Low1Fps = double.NaN;
         public List<KeyValuePair<string, string>> RogControl = new List<KeyValuePair<string, string>>();
 
         public double Seconds { get { return Math.Max(0, To - From); } }
@@ -60,9 +63,15 @@ namespace MetricLens.Data
         // the most load over the last `recent` seconds. Stats stays empty; Last gives the newest value of each.
         public static List<Headline> Series(Recording rec, bool loads = false, double recent = 120)
         {
+            if (rec == null || rec.Count == 0) return new List<Headline>();
+            double to = rec.Duration;
+            return SeriesOver(rec, loads, Math.Max(0, to - recent), to);
+        }
+
+        // The same with the GPU that had the most load between two times of the recording.
+        internal static List<Headline> SeriesOver(Recording rec, bool loads, double from, double to)
+        {
             var list = new List<Headline>();
-            if (rec == null || rec.Count == 0) return list;
-            double to = rec.Duration, from = Math.Max(0, to - recent);
             string gpuHw = BusiestGpu(rec, from, to);
             foreach (var slot in loads ? Slots.Concat(LoadSlots) : Slots)
             {
@@ -90,6 +99,8 @@ namespace MetricLens.Data
             r.HardwareErrors = Count(rec, MarkerKind.Whea);
             r.Alerts = Count(rec, MarkerKind.Alert);
             r.RogControl = RogControlState.Describe(rec.Meta);
+            r.AvgFps = Number(rec, "frames.avg_fps");
+            r.Low1Fps = Number(rec, "frames.low1");
             if (rec.Count == 0) return r;
             Window(rec, out r.From, out r.To, out r.HasBenchmark, out r.Benchmark);
             // No sample between the markers (a start marker at the very end, or start and end with nothing between):
@@ -106,6 +117,13 @@ namespace MetricLens.Data
                 r.Items.Add(new Headline { Key = slot[0], Label = slot[3], Short = slot[4], Unit = s.Info.Unit ?? "", Type = slot[2], SeriesId = s.Info.Id, Stats = st });
             }
             return r;
+        }
+
+        static double Number(Recording rec, string key)
+        {
+            string v;
+            double d;
+            return rec.Meta.TryGetValue(key, out v) && double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out d) && !double.IsInfinity(d) ? d : double.NaN;
         }
 
         // How many markers of this kind a recording has ("whea: 5 more hardware errors ..." counts as 5).
@@ -159,6 +177,9 @@ namespace MetricLens.Data
         // The text after "start:" or "end:", and the same without a "(process)" or "(collector stopped)" at its end.
         static string NameOf(Marker m) { string t = m.Text ?? ""; return t.Substring(t.IndexOf(':') + 1).Trim(); }
         static string Bare(string name) { int p = name.LastIndexOf(" (", StringComparison.Ordinal); return p > 0 ? name.Substring(0, p) : name; }
+
+        // "start: 3DMark (3DMarkTimeSpy)" -> "3DMark".
+        internal static string BareName(Marker m) { return Bare(NameOf(m)); }
 
         static bool SameName(Marker start, Marker end)
         {

@@ -32,7 +32,7 @@ namespace MetricLens.Viewer
 
         static string Signature(IEnumerable<ViewerSettings.LastRun> runs)
         {
-            return string.Join("\n", runs.Select(r => r.Path + "|" + r.AnchorText + "|" + r.AnchorT.ToString("R") + "|" + r.Offset.ToString("R")));
+            return string.Join("\n", runs.Select(r => r.Path + "|" + r.AnchorText + "|" + r.AnchorT.ToString("R") + "|" + r.Offset.ToString("R") + "|" + r.ByHand));
         }
 
         static void Remember()
@@ -43,7 +43,8 @@ namespace MetricLens.Viewer
                 Path = r.Rec.Path,
                 AnchorText = r.AnchorAtStart ? "" : r.AnchorText,
                 AnchorT = r.Anchor,
-                Offset = r.Offset
+                Offset = r.Offset,
+                ByHand = r.AlignedByHand
             }).ToList();
             // Closing every run keeps the last comparison to reopen.
             if (list.Count == 0) return;
@@ -105,6 +106,8 @@ namespace MetricLens.Viewer
                 ViewerSettings.LastRun want;
                 if (!Pending.TryGetValue(full, out want)) continue;
                 Pending.Remove(full);
+                // Lined up by itself then: opening it did that again.
+                if (want.ByHand == false) continue;
                 Marker m = null;
                 if (want.AnchorText.Length > 0)
                     m = run.Rec.Markers.FirstOrDefault(x => x.Text == want.AnchorText && Math.Abs(x.T - want.AnchorT) < 0.01)

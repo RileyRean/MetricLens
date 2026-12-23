@@ -57,6 +57,8 @@ namespace MetricLens.Data
         public List<ReportRun> Runs = new List<ReportRun>();
         public List<ReportMetric> Metrics = new List<ReportMetric>();
         public List<ReportGraph> Graphs = new List<ReportGraph>();
+        // The benchmark's tests compared run by run; null or empty when none were found.
+        public SegmentComparison Tests;
     }
 
     // A side-by-side summary of chosen runs and sensors: the model (shared by the viewer's picture and the HTML file) and
@@ -295,6 +297,19 @@ namespace MetricLens.Data
                     .Append("</td></tr>\n");
             }
             h.Append("</table>\n");
+
+            // Test by test
+            if (m.Tests != null && m.Tests.Any)
+            {
+                h.Append("<h2>Test by test</h2>\n");
+                foreach (var line in m.Tests.Headlines) h.Append("<p>").Append(Esc(line)).Append("</p>\n");
+                var t = m.Tests.Table(CultureInfo.InvariantCulture);
+                bool words = m.Tests.Runs.Count > 1;
+                h.Append("<table class=\"tests\">\n<tr>").Append(string.Concat(t.Columns.Select(x => "<th>" + Esc(x) + "</th>"))).Append("</tr>\n");
+                foreach (var row in t.Rows)
+                    h.Append("<tr>").Append(string.Concat(row.Select((x, i) => (i < 2 || (words && i == row.Length - 1) ? "<td>" : "<td class=\"n\">") + Esc(x) + "</td>"))).Append("</tr>\n");
+                h.Append("</table>\n");
+            }
 
             // Metrics
             if (m.Metrics.Count > 0)

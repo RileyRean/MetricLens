@@ -107,6 +107,14 @@ namespace MetricLens.Viewer
             return finalSize;
         }
 
+        // The layer is arranged, and drawn, before this chart has its new width: drawn again now, or a pinned cursor would
+        // stay where it was in the old width.
+        protected override void OnRenderSizeChanged(SizeChangedInfo info)
+        {
+            base.OnRenderSizeChanged(info);
+            _layer.InvalidateVisual();
+        }
+
         // Called by the charts panel: lines = the window or the data changed (else only the cursor or the dragged range).
         public void Invalidate(bool lines)
         {

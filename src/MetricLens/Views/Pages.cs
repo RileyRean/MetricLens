@@ -42,6 +42,8 @@ namespace MetricLens.Viewer
 
         readonly Workspace _ws;
         readonly Action _toCompare;
+        // More runs than the graphs take: Compare, Many runs.
+        readonly Action<List<string>> _toMany;
         readonly StackPanel _list = new StackPanel { Background = Brushes.Transparent };
         readonly ScrollViewer _scroll;
         readonly TextBlock _libStatus = Ui.Status();
@@ -64,11 +66,12 @@ namespace MetricLens.Viewer
         bool _listed;
 
 
-        public RecordingsPage(Workspace ws, Action toCompare)
+        public RecordingsPage(Workspace ws, Action toCompare, Action<List<string>> toMany)
             : base(Loc.T("Click runs to choose them, then Compare; double-click one to open it. Right-click a run to keep, rename or delete it."))
         {
             _ws = ws;
             _toCompare = toCompare;
+            _toMany = toMany;
             _filters = new[] { Loc.T("Benchmarks"), Loc.T("Sessions"), Loc.T("Kept"), Loc.T("All") }.Select(n => new RadioButton { Content = n }).ToArray();
             _filters[Benchmarks].ToolTip = Loc.T("Benchmark runs and captures, with their headline numbers");
             _filters[Sessions].ToolTip = Loc.T("Everyday recordings: everything since a start of Windows");
@@ -98,7 +101,7 @@ namespace MetricLens.Viewer
                 foreach (var e in _shown.Where(x => string.Equals(x.Item.Path, path, StringComparison.OrdinalIgnoreCase))) e.SetMeta(m);
             };
 
-            _compare = Ui.Primary(Ui.Button(Loc.T("Compare"), Loc.T("Open the chosen runs side by side on the Compare page (click 2 to 4 runs to choose them).")));
+            _compare = Ui.Primary(Ui.Button(Loc.T("Compare"), null));
             var folder = Ui.Button(Loc.T("Open folder"), Loc.T("Show the recordings folder in Explorer."));
             _clear = new Button { Content = Loc.T("Clear"), Style = (Style)Application.Current.FindResource("Tool"), ToolTip = Loc.T("Choose none (Esc)"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
             _compare.Click += (s, a) => AddSelected();
@@ -713,8 +716,8 @@ namespace MetricLens.Viewer
             int n = _selected.Count;
             _selText.Text = n == 0 ? "" : Loc.F("{0} selected", n);
             _clear.Visibility = n > 0 ? Visibility.Visible : Visibility.Collapsed;
-            _compare.IsEnabled = n >= 2 && n <= Workspace.MaxRuns;
-            _compare.ToolTip = n > Workspace.MaxRuns ? Loc.F("Up to {0} runs can be compared.", Workspace.MaxRuns) : Loc.F("Open the chosen runs side by side on the Compare page (click 2 to {0} runs to choose them).", Workspace.MaxRuns);
+            _compare.IsEnabled = n >= 2;
+            _compare.ToolTip = n > Workspace.MaxRuns ? Loc.F("Compare the {0} chosen runs in one table (Compare, Many runs).", n) : Loc.F("Click the runs to compare. 2 to {0} open side by side with their graphs, more in one table.", Workspace.MaxRuns);
         }
 
         void OnKey(object sender, KeyEventArgs a)
@@ -790,11 +793,19 @@ namespace MetricLens.Viewer
             _toCompare();
         }
 
-        // Opens every chosen recording, newest first as on the list, up to four runs; the choice is cleared after.
+        // Opens every chosen recording, newest first as on the list; more than four go to the table of Many runs. The choice
+        // is cleared after.
         void AddSelected()
         {
             var paths = _items.Where(i => _selected.Contains(i.Path)).Select(i => i.Path).ToList();
             if (paths.Count == 0) { _ws.Say(Loc.T("Choose recordings first: click the runs to compare.")); return; }
+            if (paths.Count > Workspace.MaxRuns)
+            {
+                _selected.Clear();
+                UpdateSelection();
+                _toMany(paths);
+                return;
+            }
             var st = CollectorState.Load();
             var fresh = paths.Where(p => !_ws.IsOpen(p)).ToList();
             int room = _ws.Room;

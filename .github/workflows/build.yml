@@ -107,7 +107,13 @@ jobs:
           foreach ($f in 'MetricLens.exe', 'MetricLensStart.exe', 'MetricLens.Collector.exe', 'MetricLens.Core.dll', 'LibreHardwareMonitorLib.dll') {
             if (-not (Test-Path "publish\$f")) { Write-Error "$f is missing from the build"; exit 1 }
           }
-          Copy-Item README.md, LICENSE, CREDITS.md publish\
+          Copy-Item LICENSE, CREDITS.md publish\
+          # The README next to the program has no docs\ or assets\ beside it: its pictures and links go to GitHub.
+          $raw = 'https://raw.githubusercontent.com/RileyRean/MetricLens/main/'
+          $blob = 'https://github.com/RileyRean/MetricLens/blob/main/'
+          $readme = Get-Content README.md -Raw -Encoding utf8
+          $readme = $readme -replace '\]\((docs/images/)', "]($raw`$1" -replace 'src="(docs/|assets/)', "src=`"$raw`$1" -replace '\]\((docs/|CHANGES\.md)', "]($blob`$1"
+          Set-Content publish\README.md $readme -NoNewline -Encoding utf8
 
       - uses: actions/upload-artifact@v7
         with:

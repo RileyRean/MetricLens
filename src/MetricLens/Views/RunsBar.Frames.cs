@@ -67,7 +67,7 @@ namespace MetricLens.Viewer
                     var box = new WrapPanel { ToolTip = tip };
                     box.Children.Add(value);
                     box.Children.Add(sub);
-                    Put(g, box, y, i + 1).Margin = Pad(1, 1);
+                    Put(g, box, y, Col(i)).Margin = Pad(1, 1);
                 }
             }
         }

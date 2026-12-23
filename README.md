@@ -1,223 +1,228 @@
+<div align="center">
+
+<img src="assets/logo-256.png" width="96" alt="MetricLens logo">
+
 # MetricLens
 
-*Formerly BenchLens (the first test builds). Recordings from those builds still open.*
+**Record your PC while it runs benchmarks and games, then see exactly what your tweak changed.**
 
-MetricLens records your PC's sensors from every start of Windows, saves each benchmark run on its own, and lets you open those logs again to **compare runs side by side**. When you point at one graph, the cursor moves to the same moment in every run and the values of all runs at that moment are shown next to each other. It works like NVIDIA ICAT, but for sensor graphs instead of screenshots.
+Temperatures, clocks, power, fans and FPS. Recorded by themselves, compared side by side.
 
-It is written in C# with WPF on .NET 10. The graphs, the recording format and the sensor reading come from [RogControl](https://github.com/RileyRean/RogControl), but MetricLens is not tied to one laptop: it records whatever LibreHardwareMonitor finds (Intel or AMD CPUs, NVIDIA, AMD or Intel GPUs, memory, battery, and optionally motherboard, drives and network).
+[**Download**](https://github.com/RileyRean/MetricLens/releases/latest) · [First steps](#first-steps) · [How it works](#how-it-works) · [FAQ](#faq) · [Full guide](docs/GUIDE.md)
 
-> This is a new project. It builds and its tests pass, but **it has not been started on Windows yet**. Expect rough edges on the first run, and please report what you see.
+Windows 10 and 11, 64-bit · Intel and AMD CPUs · NVIDIA, AMD and Intel GPUs · GPL-3.0
 
-## The window
-MetricLens looks like RogControl: calm greys, a menu on the left with six places, and tabs inside a place where it has more than one page.
-- **Home**: what the collector does now, large and in its colour (green: recording, orange: capturing a benchmark, grey: not recording), with buttons to start a capture or add a marker. Below it the live values, your hardware, the latest benchmark and the recent results.
-- **Results**: **Recordings** (every benchmark run as a result card, and the everyday sessions) and **History** (every run of one benchmark over time).
-- **Compare**: **Graphs** (each run's result on top, then the graphs and the values table), and what decides what they show: **Shown sensors**, **Custom sensors** and **Limits**.
-- **Stress test**.
-- **Collector**, everything the recording service does: **Status** (service and PawnIO driver), **Recorded sensors** (how often, which hardware and sensors), **Captures** (benchmarks, games, frame times, RogControl), **Alerts** (rules, notifications, hardware errors) and **Storage** (drive and clean-up).
-- **Settings**, only about the window: **App** (theme, language, startup and tray), **In-game overlay**, **Updates** and **When something is wrong** (setup again, diagnostics, logs).
+</div>
 
-Around the pages:
-- The box on top (**Ctrl+F**) finds any page or setting by its text, opens it and marks it for a moment.
-- Changes to the collector's settings are listed in a **bar at the bottom**, old value and new, until you press **Save** or **Discard**. The window's own settings are saved at once.
-- At the end of the menu you see what the collector does; the **Record** switch there pauses and resumes recording.
-- A click on the **tray icon** opens a small panel with the state, the CPU's and GPU's temperature, power and load, and buttons for capture, marker and pause. A right-click opens the menu. Recording does not need the window or the tray icon: the collector service records on its own from every start of Windows.
-- **Start MetricLens when I sign in** (Settings, App) works only when MetricLens is in a folder only administrators can change, such as `C:\Program Files\MetricLens`.
+![Two Cinebench runs side by side: the same moment in both, with each run's values next to the cursor](docs/images/compare-graphs.png)
 
-## What it does
+<sub>All pictures on this page show made-up sample data. They are taken from the real app by its Windows build.</sub>
 
-### 1. Collects from boot, crash-safe
-- The **collector** (`MetricLens.Collector.exe`) runs as a Windows service. It starts with Windows, before anyone signs in, and reads the sensors you chose at a fixed interval (default once a second).
-- Each start writes a **session** file. Every sample is handed to Windows at once, and every 2 seconds the file is forced to the disk. A crash of the collector loses nothing, and a blue screen or power loss loses at most the last 2 seconds.
-- A file closed properly ends with an end line. At the next start the collector marks a file left open as **ended unexpectedly**, and the viewer shows that in orange. A crash log is still readable up to its last sample.
+> [!NOTE]
+> MetricLens is a young project. Every build starts the window on Windows and runs the tests, but the recording service, the sensor driver and the frame times have not been fully tested on a real PC yet. If something looks wrong, please [open an issue](https://github.com/RileyRean/MetricLens/issues).
 
-### 2. Catches benchmarks by itself
-- When a listed program starts (3DMark, PCMark, Cinebench, Geekbench, Unigine, FurMark, OCCT, Prime95, y-cruncher, Corona, and AIDA64 if you turn it on), the collector saves a **capture**. A capture holds the minute before the start (kept in memory), the whole run and the minute after it ends. Start and end are marked in the file.
-- Runs shorter than 10 seconds, like a launcher opened and closed, are discarded.
-- **Start capture** in the viewer records a test that no rule catches, until you stop it. **Add marker** writes a note into the recording at that moment, for example "side panel off".
-- The list is editable: `Name = process, process`. A `*` matches any text, and a name starting with `!` excludes a process. For example, `3DMark = 3DMark*, !3DMark` skips the launcher and keeps only the workloads.
-- **Games** are captured too (Collector, Captures, **Game captures**, on by default). A game listed under **Games by name** (same format as the benchmark list) is captured as soon as its process runs. A program from a game folder (Steam's `steamapps\common`, Epic Games, GOG, XboxGames, Riot Games, Ubisoft, EA, Battle.net, Rockstar Games, and your own such as `D:\Games\` under **Game folders and exceptions**) counts as a game when it started shortly before the GPU load stayed at or above 60 % for 60 s. Its capture runs until the GPU load stays below that for 60 s, or the game closes; a game listed by name ends only when it closes. Launchers, crash reporters, anti-cheat programs, installers and launcher background services are ignored. The capture is named after the game's folder ("Cyberpunk 2077"). The collector is a Windows service: it sees which programs run, not which window is in front, and a game that was already running when the collector started is only found by name.
+## Why MetricLens?
 
-### 3. Opens logs again and compares them
-- Open up to **four runs** at once (A, B, C, D): double-click a recording, select several (Ctrl+click) and press **Compare**, use **Open** in the toolbar, or drop files on the window. Right-click a benchmark capture for **Compare with the previous run** of the same benchmark.
-- **Home** shows live CPU and GPU temperature, power and load, your hardware, and the **latest benchmark** in big numbers (average over the benchmark, the peak below, and the difference to the previous run of the same benchmark), with **Compare with previous run**, and the recent results.
-- The **Recordings** page shows each benchmark run as a card with its name, time, length and average CPU and GPU temperature and power, under day headings (Today, Yesterday, ...). Filter Benchmarks, Sessions, Kept or All; click cards to choose them and press **Compare** (or Enter); Shift+click picks a range, Delete deletes, Esc clears.
-- On **Compare**, each run (A to D) gets a result column on top: its benchmark, date and length, and the average of its main sensors over the benchmark, with the peak for A and the difference to A for the others. The run's alignment (**Aligned at**, **Shift**) and its remove button sit in that column; the time ranges (Benchmark, 5 min, 30 min, 2 h, All) sit right above the graphs.
-- Each run has an **anchor**, the moment that counts as time 0. A capture starts at its benchmark start, so two Time Spy runs line up even if they were recorded weeks apart. Any event in the file can be the anchor, and **Shift** moves a run by seconds for fine alignment (up to a million seconds either way).
-- **Side by side**: one column per run, run A on the left and B to its right (then C and D), each with its own lane of every graph, on the same time window and scales. **Overlay**: all runs in one graph, told apart by line style (A solid, B dashed, C dotted, D dash-dot).
-- **Point at any graph** and the cursor moves in every graph and every run at the same time. Every graph shows a box next to the cursor with its own sensors' values at that moment (side by side, each column for its own run in a compact see-through box: colour and value, the legend names the colours), so all rows can be read at once. The graphs take the whole width; the **Table** button on the toolbar opens the values table in a drawer under them (closed at first, drag its top edge to resize; both remembered). **At the cursor** has one line per sensor: a column per run, and a column per run B to D with its difference to A (▲ higher, ▼ lower). **Click** pins the cursor, the **arrow keys** move it one sample at a time, and **Esc** or a right click frees it.
-- **Visible range** switches the table to **Min / Avg / Max** per sensor, with a row per run and a "B vs A" row of differences (the average also in percent). It covers exactly the time shown in the graphs.
-- **Mouse wheel** over a graph: up zooms in at the pointer, down zooms out, and the visible range follows. **Shift + wheel** scrolls the page. Dragging over a graph zooms to that range, a **right-button drag** moves in time, and a **double-click** shows everything.
-- Quick ranges above the graphs: **Benchmark** (from the start to the end of the benchmark in every run), **5 min**, **30 min**, **2 h** and **All**.
-- **Click a legend entry** to hide or show its line. Graphs show eight colours; more lines are grey and listed under **+N more**. **Click a graph's title** to fold it.
-- **Export** (toolbar) has it all in one menu: the report (below), the graphs saved as a PNG with a line on top naming the runs or copied as a picture, and the results or the range table copied as plain text or a Markdown table or saved as CSV (UTF-8, Excel-safe). Right-click the results or the table for the same.
-- **Run labels**: a run's label (from its notes) or the name it was kept under is shown next to its letter everywhere on Compare: results, graph lanes, the run legend of the overlay layout, the cursor tooltip, the tables and saved pictures.
-- **Limits, energy and heat soak**: stretches where a run was held back are shaded on the graphs (red: thermal; amber: power, current or another limit). LibreHardwareMonitor has no throttle flags of its own, so for MetricLens recordings this comes from CPU and GPU temperatures at or above the thresholds in Compare, **Limits** (CPU 95 °C, GPU 83 °C, GPU hot spot and memory junction 100 °C); HWiNFO logs also bring their Yes/No limit flags (Thermal Throttling, Power Limit Exceeded, Performance Limit, PROCHOT). Each run's results add **At limit** (how long, and why), **Energy** (CPU package plus GPU power over the benchmark, in Wh) and **Heat soak** (how clock, power and temperature changed from the first to the last minute of the benchmark).
-- **Visible range** also shows **P1** and **P99**, and **Above**: how long each sensor was above a value you type under the graph's title (per unit; 95 °C for temperatures at first; an empty box turns it off).
-- **Replay**: the play button on the toolbar moves the cursor through the runs at 1×, 5×, 20× or 60× real time, with the values table following and the graphs scrolling on. Pause, **Esc** or a right click on a graph stops it.
-- **Combine runs**: select several runs of one benchmark on the Recordings page, right-click and choose **Combine runs…** (or press **Combine** on Compare for the open runs). MetricLens lines the runs up at their benchmark start, puts them on one time step and averages every sensor over the runs that have a reading at each moment, over the time at least half of the runs cover. With three runs or more, a run whose benchmark average of CPU or GPU temperature, power or clock, or whose score, is more than 5 % from the median is marked as an **outlier** and left out until you tick it. **Stability** is the worst run divided by the best, like 3DMark's stress test (97 % or more passes): of the score when every run has one, else the average FPS, else the average CPU and GPU clock. **Open in Compare** shows the average as a run ("Average of N runs"), optionally with the min and max of the runs as two more runs; **Save to kept…** saves it as a recording in the kept folder. Saved averages are not counted as runs in History or Compare with previous run.
-- **Export, Report…** (toolbar): the open runs side by side with the sensors you tick: names and labels, dates, benchmark, score, average and peak over each benchmark, and a small graph per sensor over the time shown. **Save PNG…** saves a picture, **Save HTML…** one web page with everything inside (graphs as SVG, no scripts, nothing loaded from the internet), **Save CSV…** its numbers with one column per run. To share a result, send one of these files: MetricLens uploads nothing.
-- **Reopen last comparison** (Home and the empty Compare page) opens the runs of the last comparison again, lined up as they were.
+You repaste your laptop, undervolt the GPU or install a new driver. Was it worth it?
 
-### 4. You choose what is collected and what is shown
-- **Collected** (Collector, Recorded sensors): which hardware to read, which sensor types are recorded automatically (temperatures, load, clocks, power, fans, fan control and levels by default), single sensors on or off, and how often to measure. Changes take effect at the next poll and start a new session file.
-- **Shown** (Compare, Shown sensors): tick any sensor of the open runs. **Essentials** picks package temperatures, total loads, package powers, fans and average clocks. A sensor has the same id in every recording, so it shows in every run that has it, and it keeps its colour when you switch others on or off.
-- One graph per kind of hardware and sensor type: **CPU · Load**, **GPU · Temperatures**, **Drives · Load** and so on. CPU threads, GPU engines and drive activity are never mixed in one graph, legends use short names, and a graph never has two y axes.
-- **How often to measure** (Collector, Recorded sensors): Light (every 2 s), Normal (1 s), Detailed (0.5 s) or Custom (250 ms to 60 s). The page shows about how much disk space a day takes with your sensors.
-- Network "adapters" that are only filter layers of a real one (Npcap, WFP, QoS, Wi-Fi Direct) are not recorded, and they are hidden in older recordings.
-- **Custom sensors** (Compare, Custom sensors): a name, a unit and an expression of two or more sensors with `+ - * /` and parentheses, such as `{/intelcpu/0/power/0} + {/gpu-nvidia/0/power/0}` for CPU + GPU power. Pick sensors from the list and press Insert. A custom sensor is computed for every run you open that has its sensors (no reading where one of them has none, or on a division by zero), with the id `/derived/custom/<name>`, so it compares across runs like any sensor. Recordings are not changed.
+A benchmark score alone does not tell you. Maybe the score went up by 2 %, but did the CPU also run 6 °C cooler? Did it hold its clock to the end, or only for the first minute? To find out you would have to start a logging tool before every run, remember which file was which, and line the graphs up by hand.
 
-### 5. Where recordings go and how long they stay
-- Recordings go to the standard folder or to a `MetricLens` folder at the top of another local drive (for example `D:\MetricLens`), chosen from a list of your drives. MetricLens creates that folder locked, so only administrators can change it: the collector runs with full system rights, and no other program may slip other files into its way. An existing folder that MetricLens did not make is refused.
-- On the first start a short **setup** installs what MetricLens needs (the PawnIO driver and the collector service) and asks **where to keep the recordings** and **for how long**. From then on everything is automatic: recording starts with every start of Windows. **Run setup** (Collector, Status) shows it again. If something cannot be installed, the setup stays open and says what failed.
-- Everyday recordings (sessions) are deleted after 30 days, and benchmark captures after 90 days. Both limits can be changed, and the oldest sessions also go once they take more than 4 GB together.
-- **Keep** (right-click a recording) moves it into a `kept` folder under a name you choose, for example "Before repaste". Kept recordings are never deleted automatically, so you can compare against them months later. **Rename** and **Stop keeping** are on the same menu.
-- A recording's notes and frame times (its side files) go with it: they are kept, renamed, moved and deleted together with it, and count toward the size limits.
+MetricLens does that part for you:
 
-### 6. Frame times
-MetricLens can record the frame times of a game or benchmark during a capture with Intel's PresentMon (MIT license). PresentMon is not part of MetricLens: in Collector, Captures, press **Get PresentMon** once. MetricLens downloads exactly PresentMon 2.6.0 from its GitHub release into `%ProgramData%\MetricLens\tools\PresentMon-2.6.0\` (only administrators can change that folder), checks its size and SHA-256 against the values built into MetricLens, and only then puts it there. The collector checks the file again before every start and runs nothing else.
-With **Record frame times during captures** on, every capture whose program is known gets frame times: benchmark captures (the program the rule matched), game captures, and manual captures (the Capture button then asks for the program, for example `game.exe`). Home and the end of the menu show how many frames were recorded.
-- Graphs (group **Frames**): frame rate (FPS), average and slowest frame time per sample, display latency (ms).
-- Results: average FPS = frames / seconds; **1% low** = the slowest 1% of the frames, their frame times averaged and turned into FPS (as CapFrameX counts it; at least one frame); **0.1% low** the same with 0.1%. Compare shows them with the difference to run A.
-- Every frame is kept next to the capture in `<capture>.csv.frames.csv` (time since the capture start, frame time, display latency).
-- The **Frame times** card on Compare shows the distribution of each run's frame times: percentiles (P99 = 99% of the frames were this fast or faster) or a histogram.
+1. **It is always recording**, so you never forget to press a button.
+2. **It notices when a benchmark or game starts** and saves that run on its own.
+3. **It lines two runs up** and shows the difference in numbers.
 
-### 7. Hardware errors and alerts
-- **Hardware errors**: Windows logs hardware errors that the CPU, memory or PCI Express corrected (or could not correct) as WHEA-Logger events in the System event log. An unstable undervolt or curve optimizer, tight memory timings or failing hardware often show up there first, sometimes without any crash. The collector watches for these events and writes each one into the recording at the moment Windows logged it, as `whea: <event id> <what>`. Event 19 means a corrected CPU core or cache error, 47 a corrected memory error, 17 a corrected PCI Express error, and 18 or 20 a fatal error, which Windows logs after the restart; those are added at the collector's next start (at most 50 from the last day). On the graphs they are solid red lines. The Compare page and the Recordings cards show how many a run had. Turn it off under Collector, Alerts.
-- **Alerts**: Collector, Alerts lists the conditions the collector checks at every reading, for example CPU temperature above 95 °C for 10 s, GPU hot spot above 105 °C for 10 s, or any hardware error. "CPU temperature", "GPU temperature", "GPU hot spot", "CPU power" and "GPU power" find the right sensor on any PC; any other recorded sensor can be chosen too, with "below" for things like a fan that stops. When a rule fires, the recording gets a dashed amber `alert: ...` marker, and MetricLens's tray icon shows a Windows notification while MetricLens runs, with the window open or hidden in the tray. A rule fires again only after its "again after" time while the condition lasts. Notifications can be turned off on the same page.
+## What it looks like
 
-### 8. Notes, tags, scores and History
-- Right-click a run on Recordings and choose **Notes and score…** (or click the notes line on Compare, or the button on Home's latest benchmark). Give it a label ("CO -20"), tags, a note and its score. They are saved in a small file next to the recording (`<recording>.csv.meta.json`); the recording itself is never changed. MetricLens writes notes only in its own recordings folders (the data folder or a folder it created); for recordings in other folders they are shown read-only: move the recordings to change them.
-- **Search** the Recordings page (Ctrl+F) by name, benchmark, label, note or tag. Every word must match, `#word` looks only at tags, and "quoted words" stay together.
-- **Scores** are read by themselves where possible: 3DMark's score from the result 3DMark saves in `Documents\3DMark` during the capture, and the average FPS when PresentMon recorded the frames. Cinebench keeps no score file: type the score, or **Import from file…** a console log (`Cinebench.exe g_CinebenchCpuXTest=true > cb.txt`, which has a `CB <score>` line). An imported score never replaces one that is already there. **Score per watt** is the score divided by the average CPU + GPU power during the benchmark.
-- **History** shows every run of one benchmark over time with its score (or average clocks when no run has a score), score per watt, temperatures and power, and your labels next to the points. Click a point or a row to open that run on Compare.
+### Home: what is happening now, and your latest result
+The large bar is green while MetricLens is recording. Below it are the live values, your hardware and your latest benchmark.
 
-### 9. Stress test and in-game overlay
-- The **Stress test** page runs a CPU stress test for 5, 10, 30 or 60 minutes and records it as a capture named "Stress <tool> <n> min". **y-cruncher** (Alexander J. Yee, free for non-commercial use): press **Get y-cruncher** once; MetricLens downloads the pinned v0.8.7.9547b zip, checks it and every program in it, and keeps it in `%ProgramData%\MetricLens\tools\`. **Cinebench**: choose your installed `Cinebench.exe`. MetricLens runs as administrator, so it starts Cinebench only from a folder only administrators can change (Program Files); a Cinebench in Downloads is refused with a message. The test program opens its own window. **Stop** ends it (and everything it started) at once; it also ends when the time is up or MetricLens quits. Quitting MetricLens during a test asks whether to stop it.
-- **In-game overlay** (Settings, In-game overlay): MetricLens writes one line (for example `MetricLens  CPU 72°C 88 W  GPU 65°C 220 W  144 FPS`) into RivaTuner Statistics Server's on-screen display about once a second. RTSS must be installed and running (it comes with MSI Afterburner). Choose the values; the frame rate is there while a capture records frame times. The line is removed when you switch it off or quit MetricLens. The viewer does this (it runs in your session; the collector service cannot reach RTSS), and it writes only into RTSS's own shared memory; the page says why when it cannot.
+![Home, with the green Recording bar, live CPU and GPU values, the PC's hardware and the latest benchmark](docs/images/home.png)
 
-### 10. Looks, languages and help
-- **Appearance** (Settings, App): **Dark** (the default, like RogControl), **Light**, or **Follow Windows** (Windows' app mode, Settings > Personalization > Colors; MetricLens switches when it changes). The language list has Windows' display language, English, and every language built into this version. A change applies at once: the window is made again, with the open runs. Numbers, dates and times always use Windows' regional format.
-- **Getting started**: Home shows a checklist while something is missing (service installed and running, PawnIO, CPU temperature, recordings folder, a first capture), each with its next step as a button.
-- **Copy diagnostics** (Settings, When something is wrong, or the checklist) puts versions, states, folders with their free space and the end of both logs on the clipboard for a bug report. It includes folder paths, which may contain your user name.
-- **Keyboard**: Ctrl+1 to Ctrl+6 open the places in the menu's order (Home, Results, Compare, Stress test, Collector, Settings), F9 starts or stops a capture, M or Ctrl+M adds a marker, Ctrl+F finds a setting (on Recordings, a recording), Ctrl+O opens log files, F1 lists all shortcuts. Keys without Ctrl are left alone while you type in a box or pick from a list.
+### Results: every run, saved for you
+Each benchmark or game becomes a card with its score, temperatures and power. **vs previous** compares it with the run before it.
 
-### Works next to RogControl
-Both programs read the hardware through LibreHardwareMonitor and the PawnIO driver. They can run at the same time: they share the driver and take turns through LibreHardwareMonitor's global locks. MetricLens only reads sensors and never writes to the hardware.
+![The Recordings page with a card for each benchmark run](docs/images/recordings.png)
 
-**RogControl settings in captures.** RogControl can publish its current settings in `%ProgramData%\RogControl\state.json`. When a capture starts and that file was updated in the last 10 minutes, MetricLens writes RogControl's profile, power mode, fan mode, GPU mode, curve optimizer, CPU boost and power limits into the capture as `# rog.<field>,<value>` lines, and Compare and the Recordings cards show them as a "RogControl" line. Turn it off in Collector, Captures. The file format for RogControl:
-- Folder `%ProgramData%\RogControl`, created with a protected access list: owner Administrators; SYSTEM and Administrators full control; Users read and execute; nothing inherited from ProgramData. MetricLens refuses the file when anyone but Administrators, SYSTEM or TrustedInstaller may change it or its folder, because its values end up in recordings every user can read.
-- RogControl (elevated) writes the whole file to `state.json.tmp` in that folder and moves it over `state.json`. No links or second names (hard links); under 64 KB. Written when a value changes and at least every 5 minutes while RogControl runs. A file older than 10 minutes, or more than 2 minutes in the future, is ignored.
-- UTF-8 JSON, one object; names are matched without case and unknown fields are ignored:
-```json
-{
-  "version": 1,
-  "updated": "2026-12-17T19:30:00Z",
-  "profile": "Performance",
-  "powerMode": "Turbo",
-  "fanMode": "Turbo",
-  "gpuMode": "Ultimate",
-  "curveOptimizer": [-20, -20, -15, -15, -10, -10, -10, -10],
-  "cpuBoost": true,
-  "cpuPowerLimitW": 65,
-  "gpuPowerLimitW": 80
-}
-```
-- `updated` (required): ISO 8601 time of the last write, best in UTC with `Z` or an offset (a time without an offset counts as UTC). `version` is reserved (1). `curveOptimizer` is one number for all cores or an array with one number per core (an array with the same value everywhere is shown as that value). `cpuBoost` is written as on or off; the power limits are watts. Values may be strings, numbers, booleans, or an array of numbers (curve optimizer only); anything else leaves the field out. Each value is cut to 64 characters (an array to 64 entries); commas, quotes, semicolons and control characters become spaces; nesting deeper than 4 levels makes the whole file invalid.
+### Compare, Summary: the difference in words
+For benchmarks with several tests, such as 3DMark, **Summary** finds each test in both runs and says what changed: *4.4 % faster, GPU 5 °C cooler, GPU draws 13 W less*.
 
-### Logs it reads
-| Format | Notes |
+![The summary of two 3DMark runs, test by test](docs/images/compare-summary.png)
+
+### Compare, Many runs: when two are not enough
+Tried ten settings? Put all the runs in one table. Every number shows its difference to one run you pick, the **baseline**. Click a heading to sort by it and see it on the chart.
+
+![24 runs of one benchmark in a table, sorted by average FPS, with a chart above](docs/images/many-runs.png)
+
+### History: one benchmark over time
+See whether your PC got faster, or slowly hotter, over the months.
+
+![The score and score per watt of three Cinebench runs over time](docs/images/history.png)
+
+### And there is more
+
+| | |
 |---|---|
-| MetricLens sessions and captures | Sensor ids, events, crash state. A last line cut off by a crash is left out. |
-| [RogControl](https://github.com/RileyRean/RogControl) statistics recordings | Game and heavy-work changes become start and end markers, so RogControl's automatic game recordings line up too. |
-| HWiNFO CSV logs | `Date,Time` columns, `Name [unit]` headers, ANSI text, footer lines skipped, Yes/No as 1/0. |
-| Any CSV | The first column is a time (or seconds, or a time of day that may pass midnight), with units in headers as `Name [unit]` or `Name (unit)`. Semicolon files (`sep=;` or a semicolon header) may use decimal commas. |
+| <img src="docs/images/stress-test.png" alt="The stress test page while y-cruncher runs"> | **Stress test**<br>Load the CPU for 5 to 60 minutes and record it, to check cooling and stability. |
+| <img src="docs/images/light.png" alt="Home in the light theme"> | **Light and dark**<br>Choose one, or let it follow Windows. |
+| <img src="docs/images/tray-panel.png" width="300" alt="The tray panel with live values and buttons"> | **Tray panel**<br>Click the tray icon for the live values and to start a capture. |
 
-Recordings are plain CSV and also open in Excel.
+Also inside: alerts when something gets too hot, hardware errors marked on the graphs, an in-game overlay, averages of several runs, notes and tags, and reports you can send to a friend. The [full guide](docs/GUIDE.md) covers all of it.
 
-## Translating MetricLens
-Every text of the viewer is in `src/MetricLens/lang/template.json`. To add a language:
-1. Copy `template.json` to `src/MetricLens/lang/<code>.json` (`de.json`, `fr.json`, `pt-BR.json`: the code is the Windows culture name or its two-letter language; Windows' display language de-DE or de-AT picks `de`).
-2. Put the language's own name in `"@language"` (shown in the list, for example "Deutsch") and the translations in the values. An empty value shows the English text, so a file can be partial. Keep `{0}`, `{1}` ... (the tests check this), `\n` line breaks, and the `|*.csv` parts of file-dialog filters (`"CSV file (*.csv)|*.csv"`: translate only the first part). The `@about` entry may be dropped.
-3. Build. The file is embedded by itself (`lang\*.json`), and the tests check that it has no unknown keys and the same placeholders. Nothing else to register.
+## First steps
 
-Some keys are parts of sentences joined with values or other parts; they start with a space, a comma or a semicolon (`" (over the benchmark)"`): keep that. Short keys like `"Benchmark"` or `"All"` appear in several places, and one translation serves all of them. Texts made by the collector or MetricLens's core (recording events, chart group titles, limit reasons, collector notices, the HTML report) and the diagnostics text stay English for now.
+### Install
+1. Download `MetricLens.zip` from the [latest release](https://github.com/RileyRean/MetricLens/releases/latest).
+2. Unzip it to **`C:\Program Files\MetricLens`**. Other folders do not work for the recording service ([why?](#why-does-it-have-to-be-in-program-files)).
+3. Start `MetricLens.exe` and press **Set up**. It installs the sensor driver (PawnIO) and the recording service, and asks where to keep the recordings and for how long.
 
-## Requirements
-- Windows 10 or 11, 64-bit. .NET is included in the download, so there is nothing to install first.
-- The **PawnIO** driver, the same one RogControl uses. LibreHardwareMonitor reads the CPU's registers and the motherboard's sensor chip through it, so CPU temperatures, core clocks, CPU power and motherboard fans and voltages need it. GPU, load, battery and drive sensors don't. If PawnIO is missing, the setup installs it with winget (or run `winget install namazso.PawnIO`). The collector notices a new install within a minute, reopens the sensors and starts a new session file, so no restart is needed. If RogControl is already set up, PawnIO is already there.
-- Administrator rights. The service runs as SYSTEM, and the viewer asks for administrator rights so it can control the service and save its settings.
-- Optional, downloaded only when you ask: **PresentMon 2.6.0** for frame times (**Get PresentMon**) and **y-cruncher v0.8.7.9547b** for the stress test (**Get y-cruncher**). MetricLens accepts only these exact versions: their sizes and SHA-256 are built into MetricLens and checked before they are put in place and again before every start.
-- Optional, installed by you: **RivaTuner Statistics Server** (with MSI Afterburner) for the in-game overlay, **Cinebench** in Program Files for the stress test, **3DMark** for automatic scores, **RogControl** for its settings in captures.
+Home should now show a green **Recording** bar. .NET is included, so there is nothing else to install.
 
-## Install
-1. Download `MetricLens.zip` from the Releases page and unzip it to **`C:\Program Files\MetricLens`**. The service runs with full system rights, so keep its program files where only administrators can change them. The collector service is only installed from such a folder; the viewer tells you when it is somewhere else.
-2. Start `MetricLens.exe`. The setup installs PawnIO and the collector service and asks where to keep the recordings. The collector starts right away and with every start of Windows after that.
-3. Use the PC or run a benchmark. Captures appear under **Results**, and **Live** follows the current session. Starting MetricLens a second time brings the open window to the front.
+### Your first comparison
+1. **Run a benchmark**, for example Cinebench or 3DMark. You do not have to press anything in MetricLens.
+2. **Change one thing**: the fan profile, an undervolt, the thermal paste, a driver.
+3. **Run the same benchmark again.**
+4. Wait a minute after it ends (MetricLens records the cool-down too), then open **Home** and press **Compare with previous run**.
+5. The older run is **A** on the left, the new one is **B** on the right. The small numbers next to B are its difference to A: ▲ is higher, ▼ is lower.
+6. Scroll down and **point at any graph**. Every graph shows its values at that same moment, in both runs.
 
-To try the collector without installing the service, run `MetricLens.Collector.exe` in an administrator terminal. It collects until you press Ctrl+C.
+> [!TIP]
+> Give each run a name while you still remember what you changed: **Notes and score…** on Home, or right-click the run in Results. "Undervolt -75 mV" says more than a date.
 
-## Updates
-MetricLens looks for a new release on GitHub once a day (or weekly, or never: Settings, **Updates**). When one is out, an **Update to v…** button appears at the top of the window. The updater works like RogControl's:
-1. It downloads `MetricLens.zip` and checks it against the release's `MetricLens.zip.sha256`. A release without a checksum is refused.
-2. It checks that the program folder holds only MetricLens, because the update replaces everything in it.
-3. MetricLens closes. A small script stops the collector service, so its session file closes properly, and keeps the old version in `%ProgramData%\MetricLens Update\previous`. It then copies the new files and starts the service and the viewer again.
-4. If copying fails, the old version is put back, and the reason is shown at the next start.
+### Which page do I need?
 
-The download is staged in `%ProgramData%\MetricLens Update`, which only administrators can change, because the script runs with administrator rights.
-
-## Where things are
-| Path | What |
+| I want to... | Go to |
 |---|---|
-| `<recordings folder>\sessions\` | One file per collector start, and a new one each day (the recordings folder is `%ProgramData%\MetricLens` unless you chose another). |
-| `<recordings folder>\captures\` | Benchmark captures, named after the time and the benchmark. |
-| `<recordings folder>\kept\` | Recordings you keep, under the names you gave them. Never deleted automatically. Saved averages of runs go here too. |
-| `<recording>.csv.meta.json` | Notes, label, tags and score of a run, next to its recording. |
-| `<capture>.csv.frames.csv` | Every frame of a capture with frame times, next to it. |
-| `%ProgramData%\MetricLens\tools\` | PresentMon and y-cruncher, when you downloaded them (`tools\download\` while a download is checked). Only administrators can change it. |
-| `%ProgramData%\RogControl\state.json` | Written by RogControl, read by the collector when a capture starts. |
-| `%ProgramData%\MetricLens\settings.json` | What the collector records and where (written by the Collector pages), including alert rules, games, frame times and RogControl. |
-| `%ProgramData%\MetricLens\sensors.json` | Every sensor the collector found, with its last value. |
-| `%ProgramData%\MetricLens\state.json`, `collector.log` | Collector status (with the latest alerts and hardware errors for notifications) and log. |
-| `%ProgramData%\MetricLens\users\<account id>\viewer.json`, `viewer.log` | The viewer's choices (shown sensors, colours, layout, startup and tray, notifications, overlay, analysis thresholds, custom sensors, theme and language, the last comparison) and its log. Before 0.2 these were in `%APPDATA%\MetricLens`; the choices are taken over once. |
-| Task Scheduler, `MetricLens viewer <account id>` | Only with **Start with Windows**: starts `MetricLensStart.exe` at your sign-in, which starts MetricLens. |
+| see what my last tweak did | **Home**, Compare with previous run |
+| compare any two to four runs | **Results**: click the runs, then **Compare** |
+| get a short answer instead of graphs | **Compare**, then **Summary** at the top |
+| compare more than four runs | **Compare**, **Many runs** |
+| see one benchmark over months | **Results**, **History** |
+| record something MetricLens does not notice | **Home**, **Start capture** (or F9) |
+| keep a run forever | **Results**: right-click it, **Keep…** |
+| find a setting | press **Ctrl+F** |
 
-Recordings go to the folder chosen in the setup (`%ProgramData%\MetricLens` unless you pick another), in `sessions`, `captures` and `kept`. Sessions are deleted after 30 days (or earlier when they take more than 4 GB together), captures after 90 days (or earlier when they take more than 2 GB together; captures you keep until you delete them never are), and kept recordings never. All of this can be changed under **Storage** in the menu, which can also move the existing recordings to a new folder.
+## How it works
 
-## Recording format
+MetricLens has two parts. The **collector** is a small Windows service that does the recording. The **window** is what you see; it only reads the recordings and can be closed at any time.
+
+```mermaid
+flowchart LR
+    S["Sensors<br>CPU, GPU, fans, power"] --> C["Collector<br>starts with Windows"]
+    F["Frame times<br>PresentMon, optional"] --> C
+    C -->|all the time| E["Session<br>everyday recording"]
+    C -->|benchmark or game starts| K["Capture<br>one run, with the minute<br>before and after"]
+    E --> W["MetricLens window<br>Results, Compare, History"]
+    K --> W
 ```
-sep=,
-# MetricLens recording,1
-# kind,capture
-# started,2026-12-14T13:45:10.123+01:00
-# benchmark,3DMark
-# series,2,/amdcpu/0/temperature/2,AMD Ryzen 9 9955HX,Temperature,°C,Core (Tctl/Tdie)
-time,event,AMD Ryzen 9 9955HX / Core (Tctl/Tdie) [°C]
-2026-12-14 13:45:10.123,,45.1
-2026-12-14 13:46:10.130,start: 3DMark (3DMarkTimeSpy),
-2026-12-14 13:46:10.130,,71.4
-# end,clean
-```
-An empty cell means no reading. The `sep=,` line makes Excel split the columns in every locale. Times are the PC clock's, so they go back when daylight saving ends; the viewer then keeps the samples in order. A file without the `# end` line ended in a crash; the collector adds `# end,unexpected...` at its next start, after `# cut,1` when the crash cut the last line short (that row is then not read). Event and metadata text is one line (line breaks become spaces), and a text Excel would take for a formula (starting with `=`, `+`, `-` or `@`) starts with `'`.
 
-Newer lines, which older versions of MetricLens simply ignore:
-- Events `whea: <id> <description>[, <component>][ (logged HH:mm)]` for a hardware error, and `whea: <n> more hardware errors not listed (too many at once)` (counted as n). Events `alert: <rule> (<value> <unit>)` or `alert: Hardware error (WHEA): <whea text>` when an alert fired.
-- `# source,game` in a game capture. `# rog.profile`, `# rog.powerMode`, `# rog.fanMode`, `# rog.gpuMode`, `# rog.curveOptimizer`, `# rog.cpuBoost`, `# rog.cpuPowerLimitW`, `# rog.gpuPowerLimitW` with RogControl's settings at the capture start (a value starting with `-` is stored as `'-20`, like any formula-like text).
-- `# frames,<file name>` at the start of a capture that records frame times, and at its end, after the samples, `# frames.count`, `# frames.avg_fps`, `# frames.low1`, `# frames.low01`, `# frames.latency_avg_ms` and `# frames.source` (`PresentMon 2.6.0`). Metadata lines may come anywhere in the file.
-- The frames side file `<capture>.csv.frames.csv`: the line `# MetricLens frames,1`, the header `t_s,frametime_ms,latency_ms,input_latency_ms`, then one line per frame (seconds since the capture started, frame time, display latency and input latency in ms, the last two empty when unknown; files made before 0.3.0 have no input latency). Its frame series in the recording use ids `/derived/frames/fps`, `/derived/frames/frametime_avg`, `/derived/frames/frametime_max`, `/derived/frames/latency_avg` and `/derived/frames/input_latency_avg`.
-- `# kind,aggregate`, `# aggregate,<runs>` and `# sources,<file names separated by ;>` mark an average of runs saved by Combine runs.
-- The notes side file `<recording>.csv.meta.json`: JSON with `Label`, `Note`, `Tags`, `Score`, `ScoreUnit` and `ScoreSource` (`manual`, `3dmark`, `cinebench`, `presentmon` or `aggregate`). The recording itself is never changed for notes.
+- **Why a service?** It starts before you sign in and does not need the window. So a run is recorded even if you forgot about MetricLens.
+- **Why the minute before and after?** You see how warm the PC was at the start and how fast it cools down. That often explains why two runs differ.
+- **Why do the runs line up?** Each capture marks the moment the benchmark started, and Compare uses it as time 0. Runs from different months still start together.
+- **What if the PC crashes?** Readings are written as they happen and forced to the disk every 2 seconds. A blue screen loses about the last 2 seconds, so you can see what the PC was doing right before it.
+- **What are the files?** Plain CSV. They open in Excel, and no other program is needed to read them.
 
-## Building
-```bash
-dotnet build MetricLens.sln
-```
-```bash
-dotnet test tests/MetricLens.Tests
-```
-`MetricLensStart.exe`, the small native program that **Start with Windows** runs, is C (`src/MetricLensStart/start.c`) and is built with Visual Studio's C compiler in GitHub Actions: `cl /O1 /MT /DUNICODE /D_UNICODE start.c /link /SUBSYSTEM:WINDOWS`.
+### Words you will meet
 
-The Windows projects also build on Linux and macOS (`EnableWindowsTargeting`), and the tests run anywhere. Release builds come from GitHub Actions: publishing a release (or running the workflow with a tag) attaches `MetricLens.zip` and its SHA-256.
+| Word | Meaning |
+|---|---|
+| **Session** | The everyday recording, from one start of Windows. Deleted after 30 days unless you change that. |
+| **Capture** or **run** | One benchmark or game, saved on its own. Deleted after 90 days unless you change that. |
+| **Kept** | A run you chose to keep. Never deleted automatically. |
+| **A, B, C, D** | The runs open on Compare. The others are compared with A. |
+| **Baseline** | The same idea in Many runs: the run all others are compared with. |
+| **1% low** | The FPS of the slowest 1 % of frames. A low number means stutter, even when the average is high. |
+
+## FAQ
+
+**Getting started:**
+[Keep the window open?](#do-i-have-to-keep-the-window-open) · [Why Program Files?](#why-does-it-have-to-be-in-program-files) · [Why administrator?](#why-does-it-ask-for-administrator-rights) · [Windows warns me](#windows-warns-me-about-the-download-is-that-normal)
+**Something is missing:**
+[My run](#my-benchmark-or-game-was-not-saved-why) · [CPU temperature](#why-is-there-no-cpu-temperature) · [FPS](#why-is-there-no-fps) · [Score](#why-is-there-no-score)
+**Comparing:**
+[Pick A and B](#how-do-i-choose-which-run-is-a-and-which-is-b) · [Is it real?](#how-do-i-know-a-difference-is-real) · [Test by test](#summary-does-not-find-the-tests-why)
+**Safety and space:**
+[Does it change my PC?](#does-metriclens-change-anything-on-my-hardware) · [Privacy](#does-it-send-my-data-anywhere) · [Anti-cheat](#is-it-safe-with-anti-cheat) · [Disk space](#how-much-disk-space-does-it-take) · [Remove it](#how-do-i-remove-it)
+
+#### Do I have to keep the window open?
+No. The collector records on its own from every start of Windows. The in-game overlay, notifications and the tray icon do need MetricLens to run, but it can stay hidden in the tray.
+
+#### Why does it have to be in Program Files?
+The recording service runs with full system rights. If its files were in Downloads, any program could replace them and get those rights too. Only administrators can change Program Files, so MetricLens refuses to install the service from a folder that others can change.
+
+#### Why does it ask for administrator rights?
+To control the service and save its settings.
+
+#### Windows warns me about the download. Is that normal?
+It can happen: MetricLens is not signed with a paid certificate, so Windows does not know its publisher. Download it only from [this page's releases](https://github.com/RileyRean/MetricLens/releases). Each one comes with a SHA-256 file to check the download against, and the source is all here.
+
+#### My benchmark or game was not saved. Why?
+- **It is still finishing.** A capture ends one minute after the benchmark does.
+- **It was very short.** Runs under 10 seconds are left out.
+- **MetricLens does not know the program.** It knows 3DMark, PCMark, Cinebench, Geekbench, Unigine, FurMark, OCCT, Prime95, y-cruncher and Corona. Add others under **Collector**, **Captures**.
+- **The game is not in a known folder, or hardly loads the GPU.** Games are noticed in the usual Steam, Epic, GOG, Xbox, Riot, Ubisoft, EA, Battle.net and Rockstar folders, once the GPU is at 60 % load for a minute. You can add a game by name or a folder on the same page.
+
+**Start capture** (F9) records anything, until you stop it.
+
+#### Why is there no CPU temperature?
+The PawnIO driver is missing. Home shows an **Install PawnIO** button then. GPU values and loads work without it.
+
+#### Why is there no FPS?
+Frame times come from Intel's PresentMon, which is a separate download. Press **Get PresentMon** once under **Collector**, **Captures**. Runs recorded before that have no FPS.
+
+#### Why is there no score?
+3DMark's score is read from the result it saves in your Documents folder. Cinebench saves none, so type it in under **Notes and score…**.
+
+#### How do I choose which run is A and which is B?
+Click the name on top of a side and pick a run from the list. Picking the run that is on the other side swaps the two.
+
+#### How do I know a difference is real?
+Two runs of the same benchmark are never exactly equal, so a difference of 1 % may mean nothing. Change one thing at a time, start with the PC about equally warm, and do three runs of each. Then select the three in Results, right-click and choose **Combine runs…**: it averages them and points out a run that does not fit.
+
+#### Summary does not find the tests. Why?
+Benchmarks do not tell other programs when a test starts, so MetricLens works it out from the CPU and GPU load. A test that loads the PC only a little is not found, for example 3DMark CPU Profile with few threads. This part has only been checked with made-up runs so far. **Manual** always shows the full graphs.
+
+#### Does MetricLens change anything on my hardware?
+No. It only reads sensors. It does not set clocks, voltages, fans or power limits.
+
+#### Does it send my data anywhere?
+No. Recordings stay on your PC, and there is no account. MetricLens contacts GitHub to look for updates, which you can turn off under **Settings**, **Updates**. It also goes online when you let it download PawnIO, PresentMon or y-cruncher.
+
+#### Is it safe with anti-cheat?
+MetricLens does not put any code into games. PresentMon reads frame times from Windows, and the overlay is drawn by RivaTuner Statistics Server, not by MetricLens. Every anti-cheat has its own rules though, and it has not been tested with them, so check your game's rules if you are unsure.
+
+#### How much disk space does it take?
+Usually tens of megabytes a day. **Collector**, **Recorded sensors** shows an estimate for your PC. Old recordings are deleted by themselves: sessions after 30 days or above 4 GB, captures after 90 days or above 2 GB. You can change all of these under **Collector**, **Storage**.
+
+#### Can it open logs from other programs?
+Yes: HWiNFO logs, [RogControl](https://github.com/RileyRean/RogControl) recordings and most CSV files that have a time column. Drop the file on the window.
+
+#### Do I need RogControl or an ASUS laptop?
+No. MetricLens works on its own. If you do use RogControl, its profile and power settings are saved with each capture, once RogControl publishes them.
+
+#### How do I send a comparison to a friend?
+On Compare, choose **Export**, then **Report…**, and save it as a picture, a web page or CSV. It is one file, and nothing is uploaded.
+
+#### How do I remove it?
+1. Under **Collector**, **Status**, press **Remove service**.
+2. Under **Settings**, **App**, turn off **Start MetricLens when I sign in** if you use it.
+3. Quit MetricLens from the tray icon and delete its folder in Program Files.
+4. Your recordings are still in `C:\ProgramData\MetricLens`, or on the drive you chose. Delete that folder too if you do not want them.
+
+PawnIO stays installed because other tools may use it. You can remove it in Windows' list of installed apps.
+
+#### Something is wrong. How do I report it?
+Under **Settings**, **When something is wrong**, press **Copy diagnostics** and paste it into a [new issue](https://github.com/RileyRean/MetricLens/issues). It contains folder paths, which may include your Windows user name, so read it first.
+
+## More
+
+- [**Full guide**](docs/GUIDE.md): every page and setting, the file format, and how updates work
+- [**Changes**](CHANGES.md): what is new in each version
+- [**Building and translating**](docs/GUIDE.md#building): `dotnet build MetricLens.sln`, with .NET 10
+- [**Credits**](CREDITS.md): the projects MetricLens is built on, first of all [RogControl](https://github.com/RileyRean/RogControl) and [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor)
+
+MetricLens was called BenchLens in its first test builds. Recordings from those builds still open.
 
 ## License
-GPL-3.0-or-later, like RogControl. See [LICENSE](LICENSE) and [CREDITS.md](CREDITS.md).
+GPL-3.0-or-later. See [LICENSE](LICENSE).

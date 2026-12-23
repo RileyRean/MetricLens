@@ -13,6 +13,8 @@ namespace MetricLens.Viewer
         // Colour slot per series id, kept so a series keeps its colour when others are switched on or off.
         public Dictionary<string, int> Colors { get; set; } = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         public bool Stacked { get; set; } = true;
+        // How Compare compares: false = manually (the graphs, lined up by the user), true = the test by test summary, no graphs.
+        public bool CompareSummary { get; set; } = false;
         // Graphs folded to their title (by group key).
         public List<string> Collapsed { get; set; } = new List<string>();
         public bool StatsMode { get; set; } = false;
@@ -74,6 +76,8 @@ namespace MetricLens.Viewer
             public string AnchorText { get; set; } = "";
             public double AnchorT { get; set; }
             public double Offset { get; set; }
+            // Whether the user lined the run up; null in settings saved before runs were lined up by themselves.
+            public bool? ByHand { get; set; }
         }
         // Custom sensors (Compare, Custom sensors): sums, differences, ratios and products of other sensors, computed when a
         // run is opened and shown as /derived/custom/<slug> series (MetricLens.Data.CustomSensors).
