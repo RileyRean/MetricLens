@@ -82,10 +82,21 @@ namespace MetricLens.Viewer
                     Shot(w, outDir, "0-home-end");
                     homeScroll.ScrollToHome();
                     await WideShot(w, outDir, "0-home-wide");
+                    // For the README: Home as it looks once the setup is done, without the list of things still missing.
+                    var checklist = FindVisual<ChecklistCard>(w);
+                    if (checklist != null)
+                    {
+                        w.Workspace.S.ChecklistHidden = true;
+                        checklist.Visibility = Visibility.Collapsed;
+                        await WideShot(w, outDir, "readme-home");
+                        w.Workspace.S.ChecklistHidden = false;
+                        checklist.Visibility = Visibility.Visible;
+                    }
                 }
                 w.ShowPage("Recordings");
                 await Task.Delay(1500);
                 Shot(w, outDir, "1-recordings");
+                await WideShot(w, outDir, "readme-recordings");
                 var rec = Find<RecordingsPage>(w);
                 if (rec != null)
                 {
@@ -119,6 +130,7 @@ namespace MetricLens.Viewer
                 var histPage = Find<HistoryPage>(w);
                 if (histPage != null) { histPage.Choose("Cinebench R23"); await Task.Delay(1500); }
                 Shot(w, outDir, "1g-history");
+                await WideShot(w, outDir, "readme-history");
 
                 // A custom sensor (Compare, Custom sensors), computed for the runs opened below.
                 w.Workspace.S.CustomSensors.Add(new CustomSensorDef { Name = "CPU + GPU power", Unit = "W", Expression = "{/intelcpu/0/power/0} + {/gpu-nvidia/0/power/0}" });
@@ -180,6 +192,8 @@ namespace MetricLens.Viewer
                 }
                 await Task.Delay(1200);
                 Shot(w, outDir, "2c-compare-cursor-every-graph");
+                // For the README: the CPU's graphs of both runs on a large window, scrolled there once it is laid out large.
+                await WideShot(w, outDir, "readme-compare-graphs", () => ScrollToHeading(w, "CPU  ·  Temperatures (°C)"));
                 // The smallest window: nothing may be cut off.
                 w.Width = w.MinWidth;
                 w.Height = w.MinHeight;
@@ -534,7 +548,7 @@ namespace MetricLens.Viewer
 
         // The page as on a large window: the build's screen is small and Windows does not let the window get larger than it,
         // so the content is laid out by hand and put back afterwards.
-        static async Task WideShot(Window w, string dir, string name)
+        static async Task WideShot(Window w, string dir, string name, Action ready = null)
         {
             var v = w.Content as FrameworkElement;
             if (v == null) return;
@@ -542,6 +556,7 @@ namespace MetricLens.Viewer
             var margin = v.Margin;
             v.Margin = new Thickness(margin.Left, margin.Top, margin.Right - Math.Max(0, 1600 - v.ActualWidth), margin.Bottom - Math.Max(0, 960 - v.ActualHeight));
             await Task.Delay(800);
+            if (ready != null) { ready(); await Task.Delay(500); }
             Shot(w, dir, name);
             v.Margin = margin;
             await Task.Delay(300);
