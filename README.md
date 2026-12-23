@@ -74,7 +74,7 @@ Also inside: alerts when something gets too hot, hardware errors marked on the g
 
 ### Install
 1. Download `MetricLens.zip` from the [latest release](https://github.com/RileyRean/MetricLens/releases/latest).
-2. Unzip it to **`C:\Program Files\MetricLens`**. Other folders do not work for the recording service ([why?](#why-does-it-have-to-be-in-program-files)).
+2. Unzip it to **`C:\Program Files\MetricLens`**. The recording service needs a folder that only administrators can change ([why?](#why-does-it-have-to-be-in-program-files)).
 3. Start `MetricLens.exe` and press **Set up**. It installs the sensor driver (PawnIO) and the recording service, and asks where to keep the recordings and for how long.
 
 Home should now show a green **Recording** bar. .NET is included, so there is nothing else to install.
