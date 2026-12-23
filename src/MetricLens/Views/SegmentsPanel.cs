@@ -60,7 +60,7 @@ namespace MetricLens.Viewer
             if (!c.Any)
             {
                 Children.Add(Ui.Card(Ui.Stack(Ui.Title(Loc.T("Test by test")),
-                    Ui.Note(Loc.F("No tests could be found in run {0}, so there is no summary. Its averages are above; choose Manual on the toolbar to see the graphs.", _ws.Runs[0].Letter))), 0));
+                    Ui.Note(Loc.F("No tests could be found in run {0}, so there is no summary. Its averages are above; choose Graphs on the toolbar to see its graphs.", _ws.Runs[0].Letter))), 0));
                 return;
             }
             _shown = c;

@@ -410,7 +410,7 @@ namespace MetricLens.Viewer
             Func<string, TextBlock> unit = t => new TextBlock { Text = t, Foreground = Ui.Muted, VerticalAlignment = VerticalAlignment.Center };
             Add("Limits", Ui.Card(Ui.Stack(
                 Ui.Title(Loc.T("When a run counts as held back")),
-                Ui.Note(Loc.T("The graphs shade the time a run spent at a limit (red: temperature, amber: power, current or other), and its results show how long it was.")),
+                Ui.Note(Loc.T("The graphs shade the time a run spent at a limit (red: temperature, amber: power, current or other), and its results show how long it was. For a warning while the PC runs, use Collector, Alerts.")),
                 temps,
                 Ui.Row(Loc.T("CPU at or above"), cpu, unit(Loc.T("°C (most CPUs throttle from 95 to 105 °C)"))),
                 Ui.Row(Loc.T("GPU at or above"), gpu, unit(Loc.T("°C (NVIDIA GPUs lower their clocks from about 83 °C)"))),
@@ -740,7 +740,7 @@ namespace MetricLens.Viewer
             _alertsEd = new AlertsEditor(_s.Alerts, _cat, _s);
             return Ui.Card(Ui.Stack(
                 Ui.Title(Loc.T("Alert rules")),
-                Ui.Note(Loc.T("A value past its threshold for the time given puts an orange line on the graphs and shows a notification.")),
+                Ui.Note(Loc.T("A value past its threshold for the time given puts an orange line on the graphs and shows a notification. When a finished run counts as held back is set in Compare, Limits.")),
                 _alertsEd,
                 Ui.More(Loc.T("The collector checks the rules at every poll. A rule fires again only after its 'again after' time. \"Hardware error (WHEA)\" fires on every hardware error Windows logs. CPU and GPU entries find the right sensor on any PC; other sensors must be recorded to be watched."))));
         }

@@ -51,7 +51,7 @@ For benchmarks with several tests, such as 3DMark, **Summary** finds each test i
 ![The summary of two 3DMark runs, test by test](docs/images/compare-summary.png)
 
 ### Compare, Many runs: when two are not enough
-Tried ten settings? Put all the runs in one table. Every number shows its difference to one run you pick, the **baseline**. Click a heading to sort by it and see it on the chart.
+Tried ten settings? Put all the runs in one table. Every number shows its difference to one run you pick under **Compare every run with**, the **baseline**. Click a heading to sort by it and see it on the chart.
 
 ![24 runs of one benchmark in a table, sorted by average FPS, with a chart above](docs/images/many-runs.png)
 
@@ -97,10 +97,10 @@ Home should now show a green **Recording** bar. .NET is included, so there is no
 | see what my last tweak did | **Home**, Compare with previous run |
 | compare any two to four runs | **Results**: click the runs, then **Compare** |
 | get a short answer instead of graphs | **Compare**, then **Summary** at the top |
-| compare more than four runs | **Compare**, **Many runs** |
+| see which of many settings was best | **Compare**, **Many runs** |
 | see one benchmark over months | **Results**, **History** |
 | record something MetricLens does not notice | **Home**, **Start capture** (or F9) |
-| keep a run forever | **Results**: right-click it, **Keep…** |
+| keep a run forever | **Results**: its **…** button, **Keep…** |
 | find a setting | press **Ctrl+F** |
 
 ## How it works
@@ -181,7 +181,7 @@ Click the name on top of a side and pick a run from the list. Picking the run th
 Two runs of the same benchmark are never exactly equal, so a difference of 1 % may mean nothing. Change one thing at a time, start with the PC about equally warm, and do three runs of each. Then select the three in Results, right-click and choose **Combine runs…**: it averages them and points out a run that does not fit.
 
 #### Summary does not find the tests. Why?
-Benchmarks do not tell other programs when a test starts, so MetricLens works it out from the CPU and GPU load. A test that loads the PC only a little is not found, for example 3DMark CPU Profile with few threads. This part has only been checked with made-up runs so far. **Manual** always shows the full graphs.
+Benchmarks do not tell other programs when a test starts, so MetricLens works it out from the CPU and GPU load. A test that loads the PC only a little is not found, for example 3DMark CPU Profile with few threads. This part has only been checked with made-up runs so far. **Graphs**, next to Summary, always shows the full graphs.
 
 #### Does MetricLens change anything on my hardware?
 No. It only reads sensors. It does not set clocks, voltages, fans or power limits.

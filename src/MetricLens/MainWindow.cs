@@ -98,8 +98,8 @@ namespace MetricLens.Viewer
             overlay.IsChecked = !Workspace.S.Stacked;
             stacked.Checked += (s, a) => { Workspace.S.Stacked = true; Workspace.S.Save(); Workspace.FireRebuild(); };
             overlay.Checked += (s, a) => { Workspace.S.Stacked = false; Workspace.S.Save(); Workspace.FireRebuild(); };
-            // How to compare: the graphs by hand, or the test by test summary.
-            var manual = new RadioButton { Content = Loc.T("Manual"), ToolTip = Loc.T("The graphs, to compare yourself: MetricLens does not line the runs up for you.") };
+            // How to compare: by hand on the graphs, or the test by test summary.
+            var manual = new RadioButton { Content = Loc.T("Graphs"), ToolTip = Loc.T("The graphs, to compare yourself: MetricLens does not line the runs up for you.") };
             var summary = new RadioButton { Content = Loc.T("Summary"), ToolTip = Loc.T("The results and the test by test summary, without graphs. Click a test there to see it on the graphs.") };
             manual.IsChecked = !Workspace.S.CompareSummary;
             summary.IsChecked = Workspace.S.CompareSummary;
@@ -126,10 +126,13 @@ namespace MetricLens.Viewer
                 foreach (var it in items) g.Children.Add(it);
                 return g;
             };
-            tools.Children.Add(toolGroup(new UIElement[] { open, live, extras.Combine, Ui.Divider() }));
-            tools.Children.Add(toolGroup(new UIElement[] { views, Ui.Divider() }));
+            tools.Children.Add(toolGroup(new UIElement[] { open, live, extras.Combine }));
+            var viewTools = toolGroup(new UIElement[] { Ui.Divider(), views, new Border { Width = 8 } });
+            tools.Children.Add(viewTools);
             // The graphs' own tools come last: on a small window they are the second row, and with the summary only they go.
-            tools.Children.Add(toolGroup(new UIElement[] { marker, _capture, new Border { Width = 8 } }));
+            // Marker and Capture act on what is recorded now, so they are here only while a live run is open (always on Home).
+            var liveTools = toolGroup(new UIElement[] { Ui.Divider(), marker, _capture, new Border { Width = 8 } });
+            tools.Children.Add(liveTools);
             var layoutTools = toolGroup(new UIElement[] { Ui.Segmented("layout", stacked, overlay), new Border { Width = 8 }, fit, zoomOut });
             var playTools = toolGroup(new UIElement[] { extras.Play, extras.Speed });
             tools.Children.Add(layoutTools);
@@ -142,11 +145,13 @@ namespace MetricLens.Viewer
             DockPanel.SetDock(exportGroup, Dock.Right);
             toolbar.Children.Add(exportGroup);
             toolbar.Children.Add(tools);
-            // Without a run there is nothing to play or export: those buttons wait for one.
+            // Only what can be used now: without a run there is nothing to view or export, and one run cannot be combined.
             Action needRuns = () =>
             {
-                bool any = Workspace.Runs.Count > 0;
-                foreach (var b in new UIElement[] { extras.Play, extras.Speed, export }) b.IsEnabled = any;
+                Func<bool, Visibility> when = on => on ? Visibility.Visible : Visibility.Collapsed;
+                viewTools.Visibility = export.Visibility = when(Workspace.Runs.Count > 0);
+                extras.Combine.Visibility = when(Workspace.Runs.Count > 1);
+                liveTools.Visibility = when(Workspace.Runs.Any(r => r.Live));
             };
             Workspace.Rebuild += needRuns;
             needRuns();
@@ -210,7 +215,7 @@ namespace MetricLens.Viewer
             grid.SizeChanged += (s, a) => drawerRow.MaxHeight = Math.Max(120, grid.ActualHeight - 170);
             Action showDrawer = () =>
             {
-                bool on = Workspace.S.TableOpen && GraphsShown;
+                bool on = Workspace.S.TableOpen && GraphsShown && Workspace.Runs.Count > 0;
                 drawer.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
                 splitter.Visibility = drawer.Visibility;
                 drawerRow.MinHeight = on ? 120 : 0;
@@ -228,16 +233,18 @@ namespace MetricLens.Viewer
                 showDrawer();
             };
             // Summary: the graphs go, and with them the tools and the table that work on them.
-            bool? graphsShown = null;
+            bool? graphsShown = null, toolsShown = null;
             Action showView = () =>
             {
-                // A click on a test in the summary goes to Manual by itself.
+                // A click on a test in the summary goes to the graphs by itself.
                 (Workspace.S.CompareSummary ? summary : manual).IsChecked = true;
-                bool on = GraphsShown;
-                if (graphsShown == on) return;
+                bool on = GraphsShown, use = on && Workspace.Runs.Count > 0;
+                if (graphsShown == on && toolsShown == use) return;
                 graphsShown = on;
+                toolsShown = use;
                 if (!on && extras.Replay.Playing) extras.Replay.Stop();
-                foreach (var e in new UIElement[] { graphsBox, layoutTools, playTools, _table }) e.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+                graphsBox.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+                foreach (var e in new UIElement[] { layoutTools, playTools, _table }) e.Visibility = use ? Visibility.Visible : Visibility.Collapsed;
                 if (!on) chartsCol.ScrollToHome();
                 showDrawer();
                 ShowStatusLine();
@@ -490,7 +497,7 @@ namespace MetricLens.Viewer
 
         void ShowStatusLine()
         {
-            _hint.Visibility = _page == "Compare" && GraphsShown ? Visibility.Visible : Visibility.Collapsed;
+            _hint.Visibility = _page == "Compare" && GraphsShown && Workspace.Runs.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
             _statusLine.Visibility = _page == "Compare" || _message.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         }
 

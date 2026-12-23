@@ -14,6 +14,8 @@ namespace MetricLens.Viewer
     {
         public readonly string Key, Label;
         public readonly bool FromSettings;
+        // Not something to look at but a choice of what the tabs before it show: set apart from them, after "Options".
+        public bool Option;
         public TabDef(string key, string label, bool fromSettings = false) { Key = key; Label = label; FromSettings = fromSettings; }
     }
 
@@ -28,7 +30,7 @@ namespace MetricLens.Viewer
     // The window's map, laid out like RogControl's: six places, some with tabs. What belongs together is in one place:
     //   Home
     //   Results:     the recordings, a benchmark over time
-    //   Compare:     the graphs (up to four runs), many runs in a table, and everything that decides what they show (sensors, custom sensors, limits)
+    //   Compare:     up to four runs with their graphs, many runs in a table; apart from them, under Options, what decides what they show (sensors, custom sensors, limits)
     //   Stress test
     //   Collector:   everything the recording service does (its state, sensors, captures, alerts, storage)
     //   Settings:    the MetricLens window itself (look and startup, in-game overlay, updates, help with problems)
@@ -41,8 +43,8 @@ namespace MetricLens.Viewer
             new PlaceDef(Loc.K("Results"), "M4,3 H16 V17 H4 Z M7,7 H13 M7,10 H13 M7,13 H10", null,
                 new TabDef("Recordings", Loc.K("Recordings")), new TabDef("History", Loc.K("History"))),
             new PlaceDef(Loc.K("Compare"), "M3,3 V17 H17 M6,13 L9,8 L12,11 L16,5", null,
-                new TabDef("Compare", Loc.K("Graphs")), new TabDef("Many runs", Loc.K("Many runs")), new TabDef("Shown sensors", Loc.K("Shown sensors")),
-                new TabDef("Custom sensors", Loc.K("Custom sensors"), true), new TabDef("Limits", Loc.K("Limits"), true)),
+                new TabDef("Compare", Loc.K("Up to 4 runs")), new TabDef("Many runs", Loc.K("Many runs")), new TabDef("Shown sensors", Loc.K("Shown sensors")) { Option = true },
+                new TabDef("Custom sensors", Loc.K("Custom sensors"), true) { Option = true }, new TabDef("Limits", Loc.K("Limits"), true) { Option = true }),
             new PlaceDef(Loc.K("Stress test"), "M11,2 L4,11 H9 L8,18 L16,8 H11 Z", Loc.K("Load the PC for a fixed time and record it, to check temperatures, clocks and stability."), new TabDef("Stress test", "")),
             new PlaceDef(Loc.K("Collector"), "M10,3 A7,7 0 1 0 10,17 A7,7 0 1 0 10,3 M10,8 A2,2 0 1 0 10,12 A2,2 0 1 0 10,8", null,
                 new TabDef("Collector", Loc.K("Status"), true), new TabDef("Recorded sensors", Loc.K("Recorded sensors"), true),
@@ -104,7 +106,16 @@ namespace MetricLens.Viewer
                         tab.Pick = new RadioButton { Content = Loc.Of(tab.Def.Label) };
                         tab.Pick.Click += (s, a) => pick(tab);
                     }
-                    row.Children.Add(Ui.Segmented("tabs " + def.Name, Tabs.Select(t => t.Pick).ToArray()));
+                    row.Children.Add(Ui.Segmented("tabs " + def.Name, Tabs.Where(t => !t.Def.Option).Select(t => t.Pick).ToArray()));
+                    var options = Tabs.Where(t => t.Def.Option).Select(t => t.Pick).ToArray();
+                    if (options.Length > 0)
+                    {
+                        // The label and its tabs wrap together. Show sets the chosen tab of both boxes.
+                        var box = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(18, 0, 0, 0) };
+                        box.Children.Add(new TextBlock { Text = Loc.T("Options"), Foreground = Ui.Muted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) });
+                        box.Children.Add(Ui.Segmented("options " + def.Name, options));
+                        row.Children.Add(box);
+                    }
                 }
                 var head = Ui.Stack(row);
                 if (def.Intro != null) head.Children.Add(new TextBlock { Text = Loc.Of(def.Intro), Foreground = Ui.Muted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0) });

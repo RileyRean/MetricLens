@@ -28,10 +28,8 @@ namespace MetricLens.Viewer
             Visibility = Visibility.Collapsed;
             var hide = Ui.Button(Loc.T("Hide"), Loc.T("Hide this list (it also goes away by itself once everything is done)."));
             hide.Click += (s, a) => { _main.Workspace.S.ChecklistHidden = true; _main.Workspace.S.Save(); Visibility = Visibility.Collapsed; OffersSetup = false; };
-            var diag = Ui.Button(Loc.T("Copy diagnostics"), Loc.T("Copy versions, states and the end of both logs to the clipboard, for a bug report."));
-            diag.Click += (s, a) => DiagnosticsReport.Copy(m => { _status.Text = m; _main.Workspace.Say(m); });
             var card = Ui.Card(Ui.Stack(
-                Ui.Title(Loc.T("Getting started"), diag, hide),
+                Ui.Title(Loc.T("Getting started"), hide),
                 Ui.Note(Loc.T("A few things MetricLens needs to record every benchmark by itself. Each line has its next step.")),
                 _rows, _status));
             card.Margin = new Thickness(0);

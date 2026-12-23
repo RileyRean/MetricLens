@@ -74,14 +74,15 @@ namespace MetricLens.Viewer
                 head.Add(go);
                 Children.Add(Ui.Card(Ui.Stack(
                     Ui.Title(Loc.T("Nothing open yet"), head.ToArray()),
-                    Ui.Note(Loc.T("Pick recordings on the Recordings page: double-click one, or select several (Ctrl+click) and press Compare. You can also drop log files on this window, press Open, or Live for what the collector records now.")),
-                    Ui.Note(Loc.T("MetricLens reads its own recordings, RogControl statistics recordings, HWiNFO CSV logs and CSV files whose first column is a time.")),
-                    Ui.Note(Loc.T("Comparing: each run lines up at its anchor (a capture at the benchmark start), so the same moment of every run sits at the same place. Point at a graph and every run's values show next to the cursor.")))));
+                    Ui.Note(Loc.T("1. Press Choose recordings, click two to four runs, then Compare.")),
+                    Ui.Note(Loc.T("2. The runs open next to each other, A on the left, each from the moment its benchmark started. The results on top show what changed.")),
+                    Ui.Note(Loc.T("3. Point at a graph to read every run's values at that moment, or choose Summary on top for the difference in words.")),
+                    Ui.More(Loc.T("Live opens what the collector records now. Open takes files from other places, and you can drop them on this window: MetricLens and RogControl recordings, HWiNFO CSV logs, and CSV files whose first column is a time. For more than four runs, use Many runs above.")))));
                 return;
             }
             Children.Add(RangeRow());
             if (_ws.Groups.Count == 0)
-                Children.Add(Ui.Card(Ui.Note(Loc.T("No sensors chosen. Open the Sensors tab on the left and tick what to show, or press Essentials."))));
+                Children.Add(Ui.Card(Ui.Note(Loc.T("No sensors chosen. Open Shown sensors above and tick what to show, or press Essentials there."))));
             bool stacked = _ws.S.Stacked && _ws.Runs.Count > 1;
             foreach (var g in _ws.Groups) Children.Add(GroupCard(g, stacked));
         }
