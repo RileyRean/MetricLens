@@ -56,7 +56,7 @@ The window is rebuilt after RogControl's new look: fewer places, plainer words, 
 - **Compare's toolbar is shorter**: Report, Copy and Save image are one **Export** menu. Buttons that cannot be used now are hidden instead of grey (Start or Stop of the stress test, Install update).
 - Shortcuts: Ctrl+1 to Ctrl+6 open the six places.
 
-### From the review before
+## 0.5.0
 
 - **Light theme**: the text on blue buttons and chosen options is white again; it was dark on blue and hard to read.
 - **Recordings**: on a narrow window the Open button was cut off the result cards. It is now under the button that compares with the previous run (**vs previous**). The search box no longer cuts its hint and keeps its width.
