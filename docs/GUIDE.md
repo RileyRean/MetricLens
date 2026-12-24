@@ -2,7 +2,7 @@
 
 Every page, setting and file of MetricLens in detail. New here? Start with the [README](../README.md): it has pictures, the first steps and an FAQ.
 
-**On this page:** [The window](#the-window) · [What it does](#what-it-does) · [Logs it reads](#logs-it-reads) · [Translating](#translating-metriclens) · [Requirements](#requirements) · [Updates](#updates) · [Where things are](#where-things-are) · [Recording format](#recording-format) · [Building](#building)
+**On this page:** [The window](#the-window) · [What it does](#what-it-does) · [Logs it reads](#logs-it-reads) · [Translating](#translating-metriclens) · [Requirements](#requirements) · [Installing](#installing) · [Updates](#updates) · [Where things are](#where-things-are) · [Recording format](#recording-format) · [Building](#building)
 
 ## The window
 MetricLens looks like RogControl: calm greys, a menu on the left with six places, and tabs inside a place where it has more than one page.
@@ -154,6 +154,15 @@ Some keys are parts of sentences joined with values or other parts; they start w
 - Optional, downloaded only when you ask: **PresentMon 2.6.0** for frame times (**Get PresentMon**) and **y-cruncher v0.8.7.9547b** for the stress test (**Get y-cruncher**). MetricLens accepts only these exact versions: their sizes and SHA-256 are built into MetricLens and checked before they are put in place and again before every start.
 - Optional, installed by you: **RivaTuner Statistics Server** (with MSI Afterburner) for the in-game overlay, **Cinebench** in Program Files for the stress test, **3DMark** for automatic scores, **RogControl** for its settings in captures.
 
+## Installing
+`MetricLens-Setup.exe` works like RogControl's setup:
+- It always installs to `C:\Program Files\MetricLens`, because only administrators can change files there, and adds a Start menu entry, an optional desktop icon and an entry in Windows' Installed apps.
+- If MetricLens is open, it asks you to quit it first. A collector service that is already there is stopped so its recording closes properly, and runs again with the new files. A copy you unzipped to that folder is replaced; settings and recordings stay.
+- The PawnIO driver and the collector service are set up by MetricLens itself at its first start.
+- Uninstalling removes the program, the service and **Start with Windows**, and asks before it deletes `%ProgramData%\MetricLens` (settings, recordings, logs). Recordings on another drive and PawnIO stay.
+
+Later versions come through [Updates](#updates) inside MetricLens; running a newer setup works too. `MetricLens.zip` holds the same files without the setup: unzip it to `C:\Program Files\MetricLens`.
+
 ## Run the collector without installing it
 To try the collector without installing the service, run `MetricLens.Collector.exe` in an administrator terminal. It collects until you press Ctrl+C.
 
@@ -217,4 +226,4 @@ dotnet test tests/MetricLens.Tests
 ```
 `MetricLensStart.exe`, the small native program that **Start with Windows** runs, is C (`src/MetricLensStart/start.c`) and is built with Visual Studio's C compiler in GitHub Actions: `cl /O1 /MT /DUNICODE /D_UNICODE start.c /link /SUBSYSTEM:WINDOWS`.
 
-The Windows projects also build on Linux and macOS (`EnableWindowsTargeting`), and the tests run anywhere. Release builds come from GitHub Actions: publishing a release (or running the workflow with a tag) attaches `MetricLens.zip` and its SHA-256.
+The Windows projects also build on Linux and macOS (`EnableWindowsTargeting`), and the tests run anywhere. Release builds come from GitHub Actions: publishing a release (or running the workflow with a tag) attaches `MetricLens-Setup.exe` (Inno Setup, `installer/MetricLens.iss`, installed and uninstalled once on the build machine), `MetricLens.zip` and their SHA-256 files. The in-app updater uses the zip.

@@ -115,10 +115,34 @@ jobs:
           $readme = $readme -replace '\]\((docs/images/)', "]($raw`$1" -replace 'src="(docs/|assets/)', "src=`"$raw`$1" -replace '\]\((docs/|CHANGES\.md)', "]($blob`$1"
           Set-Content publish\README.md $readme -NoNewline -Encoding utf8
 
+      # MetricLens-Setup.exe (installer/MetricLens.iss) from the same publish folder. Inno Setup is part of the windows-latest image.
+      - name: Installer
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { Write-Error "Inno Setup 6 not found on this image"; exit 1 }
+          & $iscc /Qp installer\MetricLens.iss
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $h = (Get-FileHash MetricLens-Setup.exe -Algorithm SHA256).Hash.ToLower()
+          "$h  MetricLens-Setup.exe" | Out-File -Encoding ascii MetricLens-Setup.exe.sha256
+
+      # Installs, reinstalls and uninstalls it on this machine, with the collector service; a failure stops the release.
+      - name: Test the installer
+        shell: pwsh
+        run: ./installer/smoke-test.ps1 -Setup "$PWD\MetricLens-Setup.exe" -PublishDir "$PWD\publish"
+
       - uses: actions/upload-artifact@v7
         with:
           name: MetricLens
           path: publish
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: MetricLens-Setup
+          path: |
+            MetricLens-Setup.exe
+            MetricLens-Setup.exe.sha256
+          if-no-files-found: error
 
       - name: Create the release if needed
         if: env.TAG != ''
@@ -141,4 +165,4 @@ jobs:
           Compress-Archive -Path publish\* -DestinationPath MetricLens.zip -Force
           $h = (Get-FileHash MetricLens.zip -Algorithm SHA256).Hash.ToLower()
           "$h  MetricLens.zip" | Out-File -Encoding ascii MetricLens.zip.sha256
-          gh release upload "$env:TAG" MetricLens.zip MetricLens.zip.sha256 --clobber
+          gh release upload "$env:TAG" MetricLens-Setup.exe MetricLens-Setup.exe.sha256 MetricLens.zip MetricLens.zip.sha256 --clobber

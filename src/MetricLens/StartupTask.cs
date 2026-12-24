@@ -66,7 +66,7 @@ namespace MetricLens.Viewer
         {
             string problem = ServiceControl.FolderProblem();
             if (problem != null)
-                return Loc.F("MetricLens starts with Windows with administrator rights, so this only works from a folder that only administrators can change. {0} is not ({1}). Copy the MetricLens folder to {2} and start it from there.", AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar), problem, ServiceControl.SafePlace);
+                return Loc.F("MetricLens starts with Windows with administrator rights, so this only works from a folder that only administrators can change. {0} is not ({1}). Install MetricLens with MetricLens-Setup.exe, which puts it into {2}.", AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar), problem, ServiceControl.SafePlace);
             if (!File.Exists(Exe)) return Loc.T("MetricLensStart.exe is missing next to MetricLens.exe: download MetricLens again.");
             try
             {

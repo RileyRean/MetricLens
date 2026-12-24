@@ -8,6 +8,11 @@ What changed in each version, newest first. The text of a version can be copied 
 - **No more stutter with many cores**: with the graphs of many CPU cores in view, moving the mouse and scrolling stuttered, because every line was painted again for each frame. The lines are now painted once and kept until they change. Every core is still recorded and shown. On the build machine with two runs of 24 cores, a frame while scrolling went from about 700 to 25 ms, and while moving the mouse from about 125 to 25 ms; not measured on a real PC yet.
 - **Clear**: a button on Compare's toolbar that takes every run off at once. No recording is deleted, and **Reopen last comparison** brings them back; only an average you did not save is lost.
 
+### An installer
+- Releases now have **`MetricLens-Setup.exe`**, made like RogControl's. It installs MetricLens to `C:\Program Files\MetricLens`, with a Start menu entry, an optional desktop icon and an uninstaller. It asks you to quit a running MetricLens first, and the collector service is stopped for the new files and started again. Settings and recordings are kept. The zip stays, and in-app updates still use it.
+- Uninstalling removes the collector service and **Start with Windows** too, and asks before it deletes your settings and recordings.
+- The messages about an unsafe program folder point to the installer.
+
 ## 0.6.0
 
 ### Easier to use, from a review of every page

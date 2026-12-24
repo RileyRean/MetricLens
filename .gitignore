@@ -10,3 +10,6 @@ obj/
 
 # Logs and temp
 *.log
+
+# Installer
+MetricLens-Setup.exe*
