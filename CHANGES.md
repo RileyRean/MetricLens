@@ -9,6 +9,8 @@ What changed in each version, newest first. The text of a version can be copied 
 - **Collector, Recorded sensors** has **Use recommended**, which goes back to the sensors and hardware a new installation records. Every core is still recorded, so nothing is missing when you want to look closer. It counts once you save; until then, Discard brings your own choice back.
 - **Fixed**: on Intel CPUs, Essentials also picked every core's temperature and its distance to the limit. Recommended leaves them out, together with Windows' virtual memory and a second average core clock that repeats the first.
 
+## 6.0.1
+
 ### Compare
 - **No more stutter with many cores**: with the graphs of many CPU cores in view, moving the mouse and scrolling stuttered, because every line was painted again for each frame. The lines are now painted once and kept until they change. Every core is still recorded and shown. On the build machine with two runs of 24 cores, a frame while scrolling went from about 700 to 25 ms, and while moving the mouse from about 125 to 25 ms; not measured on a real PC yet.
 - **Clear**: a button on Compare's toolbar that takes every run off at once. No recording is deleted, and **Reopen last comparison** brings them back; only an average you did not save is lost.
