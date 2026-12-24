@@ -73,9 +73,9 @@ Also inside: alerts when something gets too hot, hardware errors marked on the g
 ## First steps
 
 ### Install
-1. Download `MetricLens.zip` from the [latest release](https://github.com/RileyRean/MetricLens/releases/latest).
-2. Unzip it to **`C:\Program Files\MetricLens`**. The recording service needs a folder that only administrators can change ([why?](#why-does-it-have-to-be-in-program-files)).
-3. Start `MetricLens.exe` and press **Set up**. It installs the sensor driver (PawnIO) and the recording service, and asks where to keep the recordings and for how long.
+1. Download `MetricLens-Setup.exe` from the [latest release](https://github.com/RileyRean/MetricLens/releases/latest) and run it. Windows may warn about it ([why?](#windows-warns-me-about-the-download-is-that-normal)).
+2. It installs MetricLens to `C:\Program Files\MetricLens` ([why there?](#why-does-it-have-to-be-in-program-files)), with a Start menu entry and, if you want, a desktop icon.
+3. MetricLens starts. Press **Set up**: it installs the sensor driver (PawnIO) and the recording service, and asks where to keep the recordings and for how long.
 
 Home should now show a green **Recording** bar. .NET is included, so there is nothing else to install.
 
@@ -155,7 +155,7 @@ The recording service runs with full system rights. If its files were in Downloa
 To control the service and save its settings.
 
 #### Windows warns me about the download. Is that normal?
-It can happen: MetricLens is not signed with a paid certificate, so Windows does not know its publisher. Download it only from [this page's releases](https://github.com/RileyRean/MetricLens/releases). Each one comes with a SHA-256 file to check the download against, and the source is all here.
+It can happen: MetricLens is not signed with a paid certificate, so Windows does not know its publisher. Choose **More info**, **Run anyway**. Download it only from [this page's releases](https://github.com/RileyRean/MetricLens/releases). Each one comes with a SHA-256 file to check the download against, and the source is all here.
 
 #### My benchmark or game was not saved. Why?
 - **It is still finishing.** A capture ends one minute after the benchmark does.
@@ -205,10 +205,11 @@ No. MetricLens works on its own. If you do use RogControl, its profile and power
 On Compare, choose **Export**, then **Report…**, and save it as a picture, a web page or CSV. It is one file, and nothing is uploaded.
 
 #### How do I remove it?
-1. Under **Collector**, **Status**, press **Remove service**.
-2. Under **Settings**, **App**, turn off **Start MetricLens when I sign in** if you use it.
-3. Quit MetricLens from the tray icon and delete its folder in Program Files.
-4. Your recordings are still in `C:\ProgramData\MetricLens`, or on the drive you chose. Delete that folder too if you do not want them.
+1. Quit MetricLens from the tray icon.
+2. In Windows, open **Settings**, **Apps**, **Installed apps** and uninstall **MetricLens**. The recording service goes too.
+3. It asks whether to delete your settings and recordings as well. Recordings on another drive you chose always stay: delete that folder yourself if you do not want them.
+
+If MetricLens is not in that list, you unzipped it yourself: run `MetricLens-Setup.exe` once, then uninstall it.
 
 PawnIO stays installed because other tools may use it. You can remove it in Windows' list of installed apps.
 

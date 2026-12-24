@@ -43,7 +43,7 @@ namespace MetricLens.Viewer
         // The text for the user when FolderProblem is not null.
         public static string FolderAdvice(string problem)
         {
-            return Loc.F("The collector service runs with full system rights, so it is only installed from a folder that only administrators can change. {0} is not ({1}). Copy the MetricLens folder to {2} and start MetricLens from there.", AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar), problem, SafePlace);
+            return Loc.F("The collector service runs with full system rights, so it is only installed from a folder that only administrators can change. {0} is not ({1}). Install MetricLens with MetricLens-Setup.exe, which puts it into {2}.", AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar), problem, SafePlace);
         }
 
         public static string Install()
