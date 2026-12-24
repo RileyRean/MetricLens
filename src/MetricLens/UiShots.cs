@@ -541,6 +541,10 @@ namespace MetricLens.Viewer
                 cols.Add(S("/intelcpu/0/temperature/" + c, "Core #" + c, "Intel Core i9-13980HX", "Cpu", "Temperature", "°C").ToSeries());
                 cols.Add(S("/intelcpu/0/load/" + c, "Core #" + c, "Intel Core i9-13980HX", "Cpu", "Load", "%").ToSeries());
             }
+            // The whole CPU's values, in the same order of types: what Recommended shows instead of the cores.
+            cols.Add(S(SensorHub.ClockAvgId, "Core clock (average)", "Intel Core i9-13980HX", "Cpu", "Clock", "MHz").ToSeries());
+            cols.Add(S("/intelcpu/0/temperature/0", "CPU Package", "Intel Core i9-13980HX", "Cpu", "Temperature", "°C").ToSeries());
+            cols.Add(S("/intelcpu/0/load/0", "CPU Total", "Intel Core i9-13980HX", "Cpu", "Load", "%").ToSeries());
             string dir = Paths.CapturesIn(Paths.Root);
             Directory.CreateDirectory(dir);
             var start = DateTime.Today.AddDays(-50 - seed);
