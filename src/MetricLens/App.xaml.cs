@@ -168,6 +168,7 @@ namespace MetricLens.Viewer
             foreach (var f in files) w.Workspace.OpenFile(f);
             // First start, or something MetricLens needs is missing (PawnIO, the collector service): the setup window.
             w.Dispatcher.BeginInvoke(new Action(() => { if (w.IsVisible && SetupWindow.Needed(w.Workspace.S)) new SetupWindow(w).ShowDialog(); }), DispatcherPriority.ApplicationIdle);
+            System.Threading.Tasks.Task.Run(InstalledVersion.Update);
             // A startup task that was deleted in Task Scheduler, or that starts a copy of MetricLens in another folder.
             if (w.Workspace.S.StartWithWindows)
                 System.Threading.Tasks.Task.Run(() => StartupTask.Check()).ContinueWith(t =>

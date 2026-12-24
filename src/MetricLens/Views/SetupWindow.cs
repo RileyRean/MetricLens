@@ -204,7 +204,7 @@ namespace MetricLens.Viewer
                     if (problem != null)
                     {
                         MessageBox.Show(this, ServiceControl.FolderAdvice(problem), Loc.T("Collector service"), MessageBoxButton.OK, MessageBoxImage.Warning);
-                        _status.Text = Loc.F("The service was not installed. Copy the MetricLens folder to {0}, start it from there and run the setup again (Collector, Run setup).", ServiceControl.SafePlace);
+                        _status.Text = Loc.F("The service was not installed. Install MetricLens with MetricLens-Setup.exe, which puts it into {0}, and run this setup again (Collector, Run setup).", ServiceControl.SafePlace);
                         _go.IsEnabled = _later.IsEnabled = true;
                         _running = false;
                         return;

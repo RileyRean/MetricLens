@@ -4,6 +4,13 @@ What changed in each version, newest first. The text of a version can be copied 
 
 ## Unreleased
 
+### An installer
+- Releases now have **`MetricLens-Setup.exe`**, made like RogControl's. It installs MetricLens to `C:\Program Files\MetricLens`, with a Start menu entry, an optional desktop icon and an uninstaller. It asks you to quit a running MetricLens first, and the collector service is stopped for the new files and started again. Settings and recordings are kept. The zip stays, and in-app updates still use it.
+- Uninstalling removes the collector service and **Start with Windows** too, and asks before it deletes your settings and recordings.
+- The messages about an unsafe program folder point to the installer.
+
+## 0.6.0
+
 ### Easier to use, from a review of every page
 Checked with the pictures the build takes of each page, not on a real PC yet.
 - **Compare's tabs are in two groups**: the comparisons (**Up to 4 runs**, before: Graphs, and **Many runs**), then **Options** for what they show (Shown sensors, Custom sensors, Limits).

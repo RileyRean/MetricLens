@@ -234,7 +234,7 @@ namespace MetricLens.Viewer
                 if (problem != null)
                 {
                     Log.Warn("Update not installed into " + dst + ": " + problem);
-                    Set(Loc.F("Update not installed: {0} is not a folder of its own ({1}). The update replaces everything in that folder, so move MetricLens into a folder that holds only MetricLens (C:\\Program Files\\MetricLens) and try again.", dst, problem));
+                    Set(Loc.F("Update not installed: {0} is not a folder of its own ({1}). The update replaces everything in that folder, so install MetricLens with MetricLens-Setup.exe, which puts it into a folder of its own (C:\\Program Files\\MetricLens), and try again.", dst, problem));
                     return false;
                 }
                 string service = await Task.Run(() => ServiceControl.State());
