@@ -4,6 +4,10 @@ What changed in each version, newest first. The text of a version can be copied 
 
 ## Unreleased
 
+### Compare
+- **No more stutter with many cores**: with the graphs of many CPU cores in view, moving the mouse and scrolling stuttered, because every line was painted again for each frame. The lines are now painted once and kept until they change. Every core is still recorded and shown. On the build machine with two runs of 24 cores, a frame while scrolling went from about 700 to 25 ms, and while moving the mouse from about 125 to 25 ms; not measured on a real PC yet.
+- **Clear**: a button on Compare's toolbar that takes every run off at once. No recording is deleted, and **Reopen last comparison** brings them back; only an average you did not save is lost.
+
 ### An installer
 - Releases now have **`MetricLens-Setup.exe`**, made like RogControl's. It installs MetricLens to `C:\Program Files\MetricLens`, with a Start menu entry, an optional desktop icon and an uninstaller. It asks you to quit a running MetricLens first, and the collector service is stopped for the new files and started again. Settings and recordings are kept. The zip stays, and in-app updates still use it.
 - Uninstalling removes the collector service and **Start with Windows** too, and asks before it deletes your settings and recordings.
@@ -57,7 +61,7 @@ The window is rebuilt after RogControl's new look: fewer places, plainer words, 
 - **Compare's toolbar is shorter**: Report, Copy and Save image are one **Export** menu. Buttons that cannot be used now are hidden instead of grey (Start or Stop of the stress test, Install update).
 - Shortcuts: Ctrl+1 to Ctrl+6 open the six places.
 
-### From the review before
+## 0.5.0
 
 - **Light theme**: the text on blue buttons and chosen options is white again; it was dark on blue and hard to read.
 - **Recordings**: on a narrow window the Open button was cut off the result cards. It is now under the button that compares with the previous run (**vs previous**). The search box no longer cuts its hint and keeps its width.

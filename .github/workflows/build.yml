@@ -45,7 +45,7 @@ jobs:
           $out = Join-Path $env:RUNNER_TEMP 'ml-shots'
           $exe = Get-ChildItem -Recurse src/MetricLens/bin/Release -Filter MetricLens.exe | Select-Object -First 1
           $p = Start-Process $exe.FullName -ArgumentList '--ui-shots', $out -PassThru
-          if (-not $p.WaitForExit(120000)) { $p.Kill(); Write-Output 'UI pictures: timed out' } else { Write-Output "UI pictures: viewer ended with $($p.ExitCode)" }
+          if (-not $p.WaitForExit(180000)) { $p.Kill(); Write-Output 'UI pictures: timed out' } else { Write-Output "UI pictures: viewer ended with $($p.ExitCode)" }
           if (Test-Path "$out/error.txt") { Get-Content "$out/error.txt" }
           # How long the window, each page's first visit and opening the demo runs took (the viewer logs "Timing:" lines into viewer.log).
           $log = Get-ChildItem -Recurse $env:METRICLENS_DATA -Filter viewer.log -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName

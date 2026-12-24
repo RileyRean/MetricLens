@@ -442,6 +442,8 @@ namespace MetricLens.Viewer
                 w = App.Shell;
                 await Task.Delay(1500);
 
+                await ManyCores(w, outDir);
+
                 // Home before anything was recorded: no collector, no captures, no sensor list.
                 Json.Write(Paths.State, new CollectorState { Running = false, Updated = DateTime.Now.AddDays(-2) });
                 File.Delete(Paths.Catalog);
@@ -459,6 +461,90 @@ namespace MetricLens.Viewer
                 try { File.WriteAllText(Path.Combine(outDir, "error.txt"), ex.ToString()); } catch { }
             }
             finally { Application.Current.Shutdown(); }
+        }
+
+        // Two runs of a CPU with 24 cores, every core shown: a picture of its graphs, and how long a frame takes there while
+        // the cursor moves, the page scrolls and the graphs are drawn again (a "Timing:" line each in the log). The build
+        // machine has no graphics card, so only the difference between two builds says something.
+        static async Task ManyCores(MainWindow w, string dir)
+        {
+            var files = await Task.Run(() => new[] { MakeCores(1), MakeCores(2) });
+            foreach (var r in w.Workspace.Runs.ToList()) w.Workspace.RemoveRun(r);
+            w.ShowPage("Compare");
+            foreach (var f in files) w.Workspace.OpenFile(f);
+            for (int i = 0; i < 100 && w.Workspace.Runs.Count < 2; i++) await Task.Delay(100);
+            var before = w.Workspace.S.Selected.ToList();
+            w.Workspace.SelectOnly(w.Workspace.AllSeries().Select(s => s.Id).ToList());
+            await Task.Delay(1000);
+            ScrollToHeading(w, "CPU  ·  Clocks (MHz)");
+            await Task.Delay(500);
+            var graphs = FindVisual<ChartsPanel>(w);
+            DependencyObject up = graphs;
+            while (up != null && !(up is System.Windows.Controls.ScrollViewer)) up = VisualTreeHelper.GetParent(up);
+            var scroll = up as System.Windows.Controls.ScrollViewer;
+            if (scroll == null || w.Workspace.Groups.Count == 0) { WriteError(dir, "Many cores: no graphs."); return; }
+            var ws = w.Workspace;
+            double top = scroll.VerticalOffset, span = ws.XMax - ws.XMin;
+            await Frames("cursor moving over the graphs of 24 cores", n => ws.SetCursor(ws.XMin + span * (0.2 + 0.6 * (n % 97) / 97.0)));
+            await Frames("scrolling the graphs of 24 cores", n => scroll.ScrollToVerticalOffset(top + n % 40 * 3));
+            scroll.ScrollToVerticalOffset(top);
+            await Frames("drawing the graphs of 24 cores again", n => ws.FireRedraw());
+            ws.Pin(ws.XMin + span / 2);
+            await Task.Delay(500);
+            Shot(w, dir, "14-compare-many-cores");
+            ws.Unpin();
+            ws.SelectOnly(before);
+            // The Clear button, pressed while another file is still being read: nothing may be left or come after.
+            ws.RemoveRun(ws.Runs[1]);
+            ws.OpenFile(files[1]);
+            ws.ClearRuns();
+            await Task.Delay(1000);
+            if (ws.Runs.Count > 0 || ws.Room != Workspace.MaxRuns) WriteError(dir, "Clear left a run on Compare.");
+            Shot(w, dir, "14b-compare-cleared");
+            foreach (var f in files) File.Delete(f);
+        }
+
+        // Does step(n) once per frame for two seconds and logs the time a frame took.
+        static async Task Frames(string what, Action<int> step)
+        {
+            int n = 0;
+            var done = new TaskCompletionSource<bool>();
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            EventHandler next = (s, a) => { if (watch.ElapsedMilliseconds < 2000) step(n++); else done.TrySetResult(true); };
+            CompositionTarget.Rendering += next;
+            await done.Task;
+            CompositionTarget.Rendering -= next;
+            Log.Info("Timing: " + what + ": " + (watch.Elapsed.TotalMilliseconds / Math.Max(1, n)).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " ms a frame");
+            await Task.Delay(300);
+        }
+
+        // Half an hour with a clock, a temperature and a load for each of 24 cores.
+        static string MakeCores(int seed)
+        {
+            var cols = new List<SeriesInfo>();
+            for (int c = 1; c <= 24; c++)
+            {
+                cols.Add(S("/intelcpu/0/clock/" + c, "Core #" + c, "Intel Core i9-13980HX", "Cpu", "Clock", "MHz").ToSeries());
+                cols.Add(S("/intelcpu/0/temperature/" + c, "Core #" + c, "Intel Core i9-13980HX", "Cpu", "Temperature", "°C").ToSeries());
+                cols.Add(S("/intelcpu/0/load/" + c, "Core #" + c, "Intel Core i9-13980HX", "Cpu", "Load", "%").ToSeries());
+            }
+            string dir = Paths.CapturesIn(Paths.Root);
+            Directory.CreateDirectory(dir);
+            var start = DateTime.Today.AddDays(-50 - seed);
+            string path = Path.Combine(dir, start.ToString("yyyy-MM-dd HH-mm-ss") + " Cores.csv");
+            var rnd = new Random(seed);
+            using (var rec = new RecordingWriter(path, "capture", cols, new[] { new KeyValuePair<string, string>("interval_ms", "1000") }, 0))
+            {
+                var row = new float[cols.Count];
+                for (int t = 0; t < 1800; t++)
+                {
+                    for (int c = 0; c < row.Length; c++)
+                        row[c] = (float)(c % 3 == 0 ? 800 + rnd.NextDouble() * 4600 : c % 3 == 1 ? 45 + c / 6.0 + rnd.NextDouble() * 25 : rnd.NextDouble() * 100);
+                    rec.Write(start.AddSeconds(t), row);
+                }
+                rec.Close("clean");
+            }
+            return path;
         }
 
         static async Task Page(MainWindow w, string dir, string page, string name, int wait = 700)

@@ -415,6 +415,7 @@ namespace MetricLens.Viewer
         async void Open(string path, bool live, int? side)
         {
             string full = Path.GetFullPath(path);
+            int round = _openRound;
             int slot = side ?? FreeSlot();
             if (side.HasValue) _chosen[slot] = full;
             _opening[full] = slot;
@@ -434,6 +435,7 @@ namespace MetricLens.Viewer
                     custom = CustomSensors.Apply(reader.Rec, defs);
                 });
                 read.Stop();
+                if (round != _openRound) return;
                 if (reader.Rec.Count == 0 && !live) throw new InvalidDataException(Loc.T("No samples with a time this program understands."));
                 _opening.Remove(full);
                 if (side.HasValue)
@@ -461,9 +463,10 @@ namespace MetricLens.Viewer
             catch (Exception ex)
             {
                 Log.Warn("Open " + path + ": " + ex);
+                if (round != _openRound) return;
                 Say(Loc.F("Could not open {0}: {1}", Path.GetFileName(path), ex.Message));
             }
-            finally { _opening.Remove(full); }
+            finally { if (round == _openRound) _opening.Remove(full); }
         }
 
         static string Describe(Recording r)
@@ -508,6 +511,23 @@ namespace MetricLens.Viewer
             if (Runs.Count == 0) { Cursor = null; Pinned = false; SelA = SelB = null; Highlight = null; }
             FireRebuild();
         }
+
+        // Compare's Clear button: every run is taken off, and files still being read are not added. The recordings stay, and
+        // LastCompare keeps the runs for "Reopen last comparison".
+        public void ClearRuns()
+        {
+            _openRound++;
+            _opening.Clear();
+            _chosen.Clear();
+            Runs.Clear();
+            BuildGroups();
+            Cursor = null; Pinned = false; SelA = SelB = null; Highlight = null;
+            FireRebuild();
+            Say(Loc.T("Compare is empty again. The recordings themselves are still there."));
+        }
+
+        // Goes up with ClearRuns: a file whose reading began in an earlier round is dropped when it is read.
+        int _openRound;
 
         public void SetAnchor(Run r, Marker m)
         {
