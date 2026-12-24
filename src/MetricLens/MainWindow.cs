@@ -92,6 +92,7 @@ namespace MetricLens.Viewer
             // ---------- Compare page: toolbar, run results, graphs | values ----------
             var open = Ui.Tool(Ui.GlyphOpen, Loc.T("Open"), Loc.T("Open log files (Ctrl+O): MetricLens, RogControl, HWiNFO or CSV. You can also drop files on the window."));
             var live = Ui.Tool(Ui.GlyphLive, Loc.T("Live"), Loc.T("Follow what the collector records right now."));
+            var clear = Ui.Tool(Ui.GlyphClear, Loc.T("Clear"), Loc.T("Take every run off Compare and start again. No recording is deleted, and Reopen last comparison brings them back; only an average you did not save is lost."));
             var stacked = new RadioButton { Content = Loc.T("Side by side"), ToolTip = Loc.T("One column per run, A on the left and B to its right, on the same time window and scales.") };
             var overlay = new RadioButton { Content = Loc.T("Overlay"), ToolTip = Loc.T("All runs in one graph; runs differ by line style.") };
             stacked.IsChecked = Workspace.S.Stacked;
@@ -113,6 +114,7 @@ namespace MetricLens.Viewer
             _capture = Ui.Tool(Ui.GlyphRecord, Loc.T("Capture"), Loc.T("Save a capture now, until you stop it: for a test no benchmark rule catches."));
             open.Click += (s, a) => OpenDialog();
             live.Click += (s, a) => Workspace.OpenLive();
+            clear.Click += (s, a) => Workspace.ClearRuns();
             fit.Click += (s, a) => Workspace.Fit();
             zoomOut.Click += (s, a) => Workspace.Zoom((Workspace.XMin + Workspace.XMax) / 2, 2);
             marker.Click += (s, a) => AddMarker();
@@ -126,7 +128,7 @@ namespace MetricLens.Viewer
                 foreach (var it in items) g.Children.Add(it);
                 return g;
             };
-            tools.Children.Add(toolGroup(new UIElement[] { open, live, extras.Combine }));
+            tools.Children.Add(toolGroup(new UIElement[] { open, live, extras.Combine, clear }));
             var viewTools = toolGroup(new UIElement[] { Ui.Divider(), views, new Border { Width = 8 } });
             tools.Children.Add(viewTools);
             // The graphs' own tools come last: on a small window they are the second row, and with the summary only they go.
@@ -149,7 +151,7 @@ namespace MetricLens.Viewer
             Action needRuns = () =>
             {
                 Func<bool, Visibility> when = on => on ? Visibility.Visible : Visibility.Collapsed;
-                viewTools.Visibility = export.Visibility = when(Workspace.Runs.Count > 0);
+                viewTools.Visibility = export.Visibility = clear.Visibility = when(Workspace.Runs.Count > 0);
                 extras.Combine.Visibility = when(Workspace.Runs.Count > 1);
                 liveTools.Visibility = when(Workspace.Runs.Any(r => r.Live));
             };

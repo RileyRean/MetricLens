@@ -494,7 +494,13 @@ namespace MetricLens.Viewer
             Shot(w, dir, "14-compare-many-cores");
             ws.Unpin();
             ws.SelectOnly(before);
-            foreach (var r in ws.Runs.ToList()) ws.RemoveRun(r);
+            // The Clear button, pressed while another file is still being read: nothing may be left or come after.
+            ws.RemoveRun(ws.Runs[1]);
+            ws.OpenFile(files[1]);
+            ws.ClearRuns();
+            await Task.Delay(1000);
+            if (ws.Runs.Count > 0 || ws.Room != Workspace.MaxRuns) WriteError(dir, "Clear left a run on Compare.");
+            Shot(w, dir, "14b-compare-cleared");
             foreach (var f in files) File.Delete(f);
         }
 

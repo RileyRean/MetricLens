@@ -765,7 +765,8 @@ namespace MetricLens.Viewer
             if (_pens.TryGetValue(key, out p)) return p;
             Brush b = color;
             if (faded) { b = color.Clone(); b.Opacity = 0.22; b.Freeze(); }
-            p = new Pen(b, thick ? 3 : 2) { LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
+            // Round corners only where they can be seen: they take most of the time of painting a line.
+            p = new Pen(b, thick ? 3 : 2) { LineJoin = thick ? PenLineJoin.Round : PenLineJoin.Bevel, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
             if (dash != null) { p.DashStyle = new DashStyle(dash, 0); p.DashCap = PenLineCap.Flat; }
             p.Freeze();
             _pens[key] = p;
@@ -786,7 +787,7 @@ namespace MetricLens.Viewer
                 foreach (var p in LinePoints)
                 {
                     var pt = new Point(p.X, Y(p.V));
-                    if (p.Begin) ctx.BeginFigure(pt, false, false); else ctx.LineTo(pt, true, true);
+                    if (p.Begin) ctx.BeginFigure(pt, false, false); else ctx.LineTo(pt, true, false);
                 }
             geo.Freeze();
             return geo;

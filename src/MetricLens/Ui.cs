@@ -265,7 +265,7 @@ namespace MetricLens.Viewer
         // Segoe MDL2 glyphs used in the toolbar.
         public const string GlyphOpen = "\uE8E5", GlyphLive = "\uE768", GlyphFit = "\uE9A6", GlyphZoomOut = "\uE71F",
             GlyphMarker = "\uE7C1", GlyphRecord = "\uE7C8", GlyphStop = "\uE71A", GlyphSettings = "\uE713",
-            GlyphUpdate = "\uE896", GlyphSave = "\uE74E";
+            GlyphUpdate = "\uE896", GlyphSave = "\uE74E", GlyphClear = "\uE894";
 
         // The one main action of a page or window: a light fill (App.xaml 'Primary').
         public static Button Primary(Button b) { return Styled(b, "Primary"); }
