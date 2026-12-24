@@ -965,26 +965,31 @@ namespace MetricLens.Viewer
         readonly SearchBox _search = new SearchBox(Loc.T("Filter by name, hardware or type"), 360) { Margin = new Thickness(0, 6, 0, 6), HorizontalAlignment = HorizontalAlignment.Left };
         readonly TreeView _tree = new TreeView();
         readonly HashSet<string> _treeOpen = new HashSet<string>(), _treeClosed = new HashSet<string>();
+        readonly RadioButton _rec = new RadioButton { Content = Loc.T("Recommended"), ToolTip = Loc.T("What most people compare: package temperatures, total loads, power, fans and average clocks, without a line for every core. Picked for each run you open.") };
+        readonly RadioButton _own = new RadioButton { Content = Loc.T("My own choice"), ToolTip = Loc.T("The sensors you ticked. They are remembered while Recommended is on.") };
         bool _filling;
         bool _stale = true;
 
         public SensorsPage(Workspace ws)
-            : base(Loc.T("What the graphs show. Essentials picks temperatures, loads, powers, fans and average clocks. A sensor that is not here was not recorded: turn it on in Collector, Recorded sensors."))
+            : base(Loc.T("What the graphs show. Recommended is a good start; tick or untick any sensor below to make it your own choice. This changes only the graphs, never what is recorded. A sensor that is not here was not recorded: turn it on in Collector, Recorded sensors."))
         {
             _ws = ws;
-            var ess = Ui.Button(Loc.T("Essentials"));
             var all = Ui.Button(Loc.T("All"));
             var none = Ui.Button(Loc.T("None"));
-            ess.Click += (s, a) => _ws.SelectOnly(_ws.EssentialIds().ToList());
+            // Click, not Checked: FillTree sets them to what is in use.
+            _rec.Click += (s, a) => { if (!_ws.ShowsRecommended) _ws.ShowRecommended(); };
+            _own.Click += (s, a) => _ws.ShowOwn();
+            var choice = Ui.Segmented("shownsensors", _rec, _own);
+            choice.Margin = new Thickness(0, 0, 14, 6);
             all.Click += (s, a) => _ws.SelectOnly(_ws.AllSeries().Select(x => x.Id).ToList());
             none.Click += (s, a) => _ws.SelectOnly(new string[0]);
             _search.Box.ToolTip = Loc.T("Filter the list by name, hardware or type");
             _search.Search += q => FillTree();
-            // The search and the three choices share a line; it wraps on a narrow window.
+            // The choice, the search and the two buttons share a line; it wraps on a narrow window.
             _search.Margin = new Thickness(0, 0, 14, 6);
-            foreach (var b in new[] { ess, all, none }) b.Margin = new Thickness(0, 0, 8, 6);
+            foreach (var b in new[] { all, none }) b.Margin = new Thickness(0, 0, 8, 6);
             var top = new WrapPanel();
-            foreach (var x in new UIElement[] { _search, ess, all, none }) top.Children.Add(x);
+            foreach (var x in new UIElement[] { choice, _search, all, none }) top.Children.Add(x);
             var dock = new DockPanel();
             DockPanel.SetDock(top, Dock.Top);
             dock.Children.Add(top);
@@ -1002,6 +1007,7 @@ namespace MetricLens.Viewer
             _filling = true;
             try
             {
+                (_ws.ShowsRecommended ? _rec : _own).IsChecked = true;
                 _tree.Items.Clear();
                 string q = _search.Text.Trim();
                 var all = _ws.AllSeries().ToList();

@@ -58,6 +58,9 @@ namespace MetricLens.Viewer
         readonly TextBox _pre = Ui.Number(), _post = Ui.Number(), _min = Ui.Number();
         readonly TextBox _rules = new TextBox { AcceptsReturn = true, Height = 200, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, FontFamily = new System.Windows.Media.FontFamily("Consolas"), TextWrapping = TextWrapping.NoWrap };
 
+        readonly Button _recommend = Ui.Button(Loc.T("Use recommended"), Loc.T("Records what a new installation records."));
+        readonly TextBlock _recommendState = Ui.Status();
+
         // Games, RogControl, hardware errors and alerts.
         readonly CheckBox _gamesOn = Ui.Check(Loc.T("Save a capture when a game is played"));
         readonly TextBox _gameLoad = Ui.Number(), _gameSec = Ui.Number(), _gameIdle = Ui.Number();
@@ -191,7 +194,14 @@ namespace MetricLens.Viewer
             _derived.IsChecked = _s.Derived;
             _search.ToolTip = Loc.T("Filter by name, hardware or type");
             _search.TextChanged += (s, a) => FillTree();
+            _recommend.Click += (s, a) => RecordRecommended();
+            _derived.Click += (s, a) => ShowRecommendedState();
             Add("Recorded sensors",
+                Ui.Card(Ui.Stack(
+                    Ui.Title(Loc.T("Recommended sensors"), _recommend),
+                    Ui.Note(Loc.T("CPU, GPU, memory and battery: temperatures, clocks, loads, power, fans and levels, for every core. Below you can choose your own.")),
+                    _recommendState,
+                    Ui.Note(Loc.T("The graphs show fewer lines than are recorded: choose them in Compare, Shown sensors.")))),
                 Ui.Card(Ui.Stack(
                     Ui.Title(Loc.T("How often")),
                     Ui.Note(Loc.T("Shorter intervals catch short spikes; longer ones cost less CPU time and disk space.")),
@@ -429,9 +439,32 @@ namespace MetricLens.Viewer
             _upState.Foreground = ready ? Ui.Good : Ui.Muted;
         }
 
+        // The Recommended button: the sensors and the hardware of a new installation. Like every change here it counts once
+        // it is saved, so Discard brings the own choice back.
+        void RecordRecommended()
+        {
+            var fresh = new CollectorSettings();
+            foreach (var kv in _hw) kv.Value.IsChecked = (bool)typeof(CollectorSettings).GetProperty(kv.Key).GetValue(fresh);
+            _s.UseRecommendedSensors();
+            _derived.IsChecked = _s.Derived;
+            FillTypes();
+            FillTree();
+            ShowEstimate();
+        }
+
+        void ShowRecommendedState()
+        {
+            var fresh = new CollectorSettings();
+            _s.Derived = _derived.IsChecked == true;
+            bool on = _s.HasRecommendedSensors() && _hw.All(kv => (kv.Value.IsChecked == true) == (bool)typeof(CollectorSettings).GetProperty(kv.Key).GetValue(fresh));
+            _recommendState.Text = on ? Loc.T("The recommended sensors are chosen.") : Loc.T("You have your own choice. Recommended replaces it; until you save, Discard brings it back.");
+            _recommend.IsEnabled = !on;
+        }
+
         // "About 40 MB a day for 120 sensors": a sample line is roughly the time plus ~6 characters per sensor.
         void ShowEstimate()
         {
+            ShowRecommendedState();
             int ms;
             if (!int.TryParse(_interval.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out ms) || ms < 250) { _estimate.Text = ""; return; }
             int cols = _cat != null && _cat.Sensors.Count > 0 ? _cat.Sensors.Count(x => _s.IsRecorded(x) && HardwareTicked(x)) : 100;

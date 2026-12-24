@@ -173,6 +173,22 @@ namespace MetricLens
             return AutoTypes.Contains(s.Type, StringComparer.OrdinalIgnoreCase);
         }
 
+        // The recommended sensors are the ones a new installation records: the default types, every core included, and
+        // MetricLens's own averages. Which hardware is read is chosen with its own switches (the page sets them to their defaults too).
+        public bool HasRecommendedSensors()
+        {
+            return Derived && Include.Count == 0 && Exclude.Count == 0
+                && new HashSet<string>(AutoTypes, StringComparer.OrdinalIgnoreCase).SetEquals(DefaultTypes());
+        }
+
+        public void UseRecommendedSensors()
+        {
+            AutoTypes = DefaultTypes();
+            Include = new List<string>();
+            Exclude = new List<string>();
+            Derived = true;
+        }
+
         // Turns one sensor on or off with the fewest list entries.
         public void SetRecorded(SensorInfo s, bool on)
         {
