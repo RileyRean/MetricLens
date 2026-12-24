@@ -297,7 +297,7 @@ namespace MetricLens.Viewer
             double w = ActualWidth, h = ActualHeight;
             if (w < 10 || h < 10) return null;
             // Graphs scrolled out of view skipped their last redraws: draw them now.
-            foreach (var c in _charts) { c.RefreshAll(); c.NoTooltip = true; c.RefreshLayer(); }
+            foreach (var c in _charts) { c.RefreshAll(); c.ForPicture(true); }
             try
             {
                 UpdateLayout();
@@ -305,7 +305,7 @@ namespace MetricLens.Viewer
             }
             finally
             {
-                foreach (var c in _charts) { c.NoTooltip = false; c.RefreshLayer(); }
+                foreach (var c in _charts) c.ForPicture(false);
             }
         }
 

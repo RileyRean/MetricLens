@@ -21,10 +21,13 @@ namespace MetricLens.Viewer
     // wheel = zoom in or out at the pointer (Shift + wheel scrolls the page); click = pin the cursor (right click or Esc
     // frees it); drag = zoom to the dragged range; right drag = move in time; double click = show everything.
     //
-    // Two layers: the chart itself (grid, times, markers, lines) and a light layer on top (cursor line, dots, tooltip,
-    // dragged range), so moving the mouse redraws only the light layer. The y scale and the line geometries are worked
-    // out again only when the window, the size, the data, a run's alignment or the hidden lines change. A chart scrolled
-    // out of view is drawn when it comes into view again.
+    // Layers, from the back: the chart itself (grid, times), the lines (limit bands, markers, lines), the markers' labels,
+    // and a light layer on top (cursor line, dots, tooltip, dragged range), so moving the mouse redraws only the light
+    // layer. WPF keeps the lines' layer as a bitmap: whatever changes on top of a chart, or scrolls it, makes WPF paint all
+    // of the chart's shapes there again, and without the bitmap it worked out every line's outline anew for each frame,
+    // which stuttered with a CPU's many cores in view. The y scale and the line geometries are worked out again only when
+    // the window, the size, the data, a run's alignment or the hidden lines change. A chart scrolled out of view is drawn
+    // when it comes into view again.
     public sealed class Chart : FrameworkElement
     {
         static Brush Grid;
@@ -50,6 +53,7 @@ namespace MetricLens.Viewer
         bool _selecting, _panning, _down, _hovered;
         double _panLast;
 
+        readonly Drawn _lines = new Drawn(), _labels = new Drawn();
         readonly Layer _layer;
         // Redraws skipped while the chart was out of view.
         bool _linesStale, _layerStale;
@@ -74,6 +78,8 @@ namespace MetricLens.Viewer
             Cursor = Cursors.Cross;
             Focusable = true;
             _layer = new Layer(this) { IsHitTestVisible = false };
+            AddVisualChild(_lines);
+            AddVisualChild(_labels);
             AddVisualChild(_layer);
             // Shown again (another page, a fold opened): draw what was skipped meanwhile.
             IsVisibleChanged += (s, a) => { if (IsVisible) RefreshIfInView(); };
@@ -87,12 +93,46 @@ namespace MetricLens.Viewer
             protected override void OnRender(DrawingContext dc) { _c.RenderLayer(dc); }
         }
 
-        protected override int VisualChildrenCount { get { return 1; } }
+        protected override int VisualChildrenCount { get { return 3; } }
 
         protected override Visual GetVisualChild(int index)
         {
-            if (index != 0) throw new ArgumentOutOfRangeException("index");
-            return _layer;
+            switch (index)
+            {
+                case 0: return _lines;
+                case 1: return _labels;
+                case 2: return _layer;
+                default: throw new ArgumentOutOfRangeException("index");
+            }
+        }
+
+        // A layer the mouse goes through: WPF would compare the pointer with every line at each mouse move.
+        sealed class Drawn : DrawingVisual
+        {
+            protected override HitTestResult HitTestCore(PointHitTestParameters p) { return null; }
+        }
+
+        // The mouse is the chart's own on its whole rectangle, whatever is drawn there.
+        protected override HitTestResult HitTestCore(PointHitTestParameters p)
+        {
+            return new Rect(RenderSize).Contains(p.HitPoint) ? new PointHitTestResult(this, p.HitPoint) : null;
+        }
+
+        // The lines' bitmap has the screen's resolution, or they would look soft on a scaled display. None while the graphs
+        // are saved as a picture, which is larger than the screen.
+        void CacheLines()
+        {
+            if (_picture) { _lines.CacheMode = null; return; }
+            double scale = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+            var now = _lines.CacheMode as BitmapCache;
+            if (now == null || now.RenderAtScale != scale) _lines.CacheMode = new BitmapCache(scale) { SnapsToDevicePixels = true };
+        }
+
+        // Moved to a screen with another scale.
+        protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
+        {
+            base.OnDpiChanged(oldDpi, newDpi);
+            Invalidate(true);
         }
 
         protected override Size MeasureOverride(Size availableSize)
@@ -131,11 +171,16 @@ namespace MetricLens.Viewer
             if (_layerStale) _layer.InvalidateVisual();
         }
 
-        // True while the graphs are saved as a picture: no values box, so a pinned cursor does not cover every graph.
-        public bool NoTooltip;
+        // True while the graphs are saved as a picture: no values box, so a pinned cursor does not cover every graph, and
+        // the lines as shapes, sharp at the picture's size.
+        bool _picture;
 
-        // The cursor layer drawn again now (the values box shows or hides with NoTooltip).
-        public void RefreshLayer() { _layer.InvalidateVisual(); }
+        public void ForPicture(bool on)
+        {
+            _picture = on;
+            CacheLines();
+            _layer.InvalidateVisual();
+        }
 
         // Draws what was skipped, in view or not (before the graphs are saved as a picture).
         public void RefreshAll()
@@ -307,6 +352,15 @@ namespace MetricLens.Viewer
         protected override void OnRender(DrawingContext dc)
         {
             _linesStale = false;
+            CacheLines();
+            using (var lines = _lines.RenderOpen())
+            using (var labels = _labels.RenderOpen())
+                Draw(dc, lines, labels);
+        }
+
+        // dc: the chart itself; over and labelled: the layers of the lines and of the markers' labels (empty without data).
+        void Draw(DrawingContext dc, DrawingContext over, DrawingContext labelled)
+        {
             double w = ActualWidth, h = ActualHeight;
             double pw = w - Left - Right, ph = h - Top - Bottom;
             dc.DrawRectangle(Brushes.Transparent, null, new Rect(0, 0, w, h));
@@ -332,9 +386,9 @@ namespace MetricLens.Viewer
                 dc.DrawText(t, new Point(Left - 6 - t.Width, y - t.Height / 2));
             }
 
-            dc.PushClip(new RectangleGeometry(new Rect(Left, 0, pw, h)));
-            DrawBands(dc, pw, ph);
-            var labels = DrawMarkers(dc, pw, ph);
+            over.PushClip(new RectangleGeometry(new Rect(Left, 0, pw, h)));
+            DrawBands(over, pw, ph);
+            var labels = DrawMarkers(over, pw, ph);
             if (!_geosValid)
             {
                 bool overlay = _only == null && _ws.Runs.Count > 1;
@@ -363,17 +417,19 @@ namespace MetricLens.Viewer
             // The highlighted series last, on top; the others faded while one is highlighted.
             string hl = _ws.Highlight;
             foreach (var l in _geos)
-                if (l.Item1.Id != hl) dc.DrawGeometry(null, PenFor(_ws.ColorOf(l.Item1.Id), l.Item3, hl != null, false), l.Item2);
+                if (l.Item1.Id != hl) over.DrawGeometry(null, PenFor(_ws.ColorOf(l.Item1.Id), l.Item3, hl != null, false), l.Item2);
             if (hl != null)
                 foreach (var l in _geos)
-                    if (l.Item1.Id == hl) dc.DrawGeometry(null, PenFor(_ws.ColorOf(l.Item1.Id), l.Item3, false, true), l.Item2);
+                    if (l.Item1.Id == hl) over.DrawGeometry(null, PenFor(_ws.ColorOf(l.Item1.Id), l.Item3, false, true), l.Item2);
             // The markers' labels over the lines, each on a plate of the card's colour: under a busy line they were unreadable.
+            labelled.PushClip(new RectangleGeometry(new Rect(Left, 0, pw, h)));
             foreach (var l in labels)
             {
-                dc.DrawRoundedRectangle(LabelBack, null, new Rect(l.Item2.X - 2, l.Item2.Y, l.Item1.Width + 4, l.Item1.Height), 2, 2);
-                dc.DrawText(l.Item1, l.Item2);
+                labelled.DrawRoundedRectangle(LabelBack, null, new Rect(l.Item2.X - 2, l.Item2.Y, l.Item1.Width + 4, l.Item1.Height), 2, 2);
+                labelled.DrawText(l.Item1, l.Item2);
             }
-            dc.Pop();
+            labelled.Pop();
+            over.Pop();
         }
 
         // The light layer: dragged range, cursor line with a dot on every line, and the tooltip.
@@ -399,7 +455,7 @@ namespace MetricLens.Viewer
         void DrawTooltip(DrawingContext dc, double h)
         {
             var cur = _ws.Cursor;
-            if (NoTooltip || _selecting || _panning || !cur.HasValue || cur.Value < _ws.XMin || cur.Value > _ws.XMax) return;
+            if (_picture || _selecting || _panning || !cur.HasValue || cur.Value < _ws.XMin || cur.Value > _ws.XMax) return;
             var runs = DrawRuns.ToList();
             int n = runs.Count;
             var list = _g.Series.Where(_ws.Visible).ToList();
