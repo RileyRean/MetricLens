@@ -82,7 +82,7 @@ namespace MetricLens.Viewer
             }
             Children.Add(RangeRow());
             if (_ws.Groups.Count == 0)
-                Children.Add(Ui.Card(Ui.Note(Loc.T("No sensors chosen. Open Shown sensors above and tick what to show, or press Essentials there."))));
+                Children.Add(Ui.Card(Ui.Note(Loc.T("No sensors chosen. Open Shown sensors above and tick what to show, or choose Recommended there."))));
             bool stacked = _ws.S.Stacked && _ws.Runs.Count > 1;
             foreach (var g in _ws.Groups) Children.Add(GroupCard(g, stacked));
         }

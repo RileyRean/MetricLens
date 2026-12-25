@@ -8,7 +8,10 @@ namespace MetricLens.Viewer
     // The viewer's choices, per Windows user: %ProgramData%\MetricLens\users\<SID>\viewer.json.
     public sealed class ViewerSettings
     {
-        // Series shown, by id (the same id in every recording of the same sensor).
+        // Compare, Shown sensors: true = the recommended ones, worked out for the open runs; false = the user's own choice
+        // (Selected). Null in settings saved before there was a choice: Load keeps what the user had.
+        public bool? ShowRecommended { get; set; }
+        // The user's own choice of series, by id (the same id in every recording of the same sensor).
         public List<string> Selected { get; set; } = new List<string>();
         // Colour slot per series id, kept so a series keeps its colour when others are switched on or off.
         public Dictionary<string, int> Colors { get; set; } = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
@@ -95,6 +98,7 @@ namespace MetricLens.Viewer
             if (ReadOnly && _inMemory != null) return _inMemory;
             var s = Json.Read<ViewerSettings>(Paths.ViewerSettings) ?? Legacy() ?? new ViewerSettings();
             if (s.Selected == null) s.Selected = new List<string>();
+            if (!s.ShowRecommended.HasValue) s.ShowRecommended = s.Selected.Count == 0;
             if (s.Collapsed == null) s.Collapsed = new List<string>();
             if (s.RtssValues == null) s.RtssValues = new List<string>(MetricLens.Rtss.RtssText.Default);
             if (s.LastCompare == null) s.LastCompare = new List<LastRun>();

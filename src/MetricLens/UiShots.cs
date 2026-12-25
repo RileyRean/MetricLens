@@ -473,7 +473,6 @@ namespace MetricLens.Viewer
             w.ShowPage("Compare");
             foreach (var f in files) w.Workspace.OpenFile(f);
             for (int i = 0; i < 100 && w.Workspace.Runs.Count < 2; i++) await Task.Delay(100);
-            var before = w.Workspace.S.Selected.ToList();
             w.Workspace.SelectOnly(w.Workspace.AllSeries().Select(s => s.Id).ToList());
             await Task.Delay(1000);
             ScrollToHeading(w, "CPU  ·  Clocks (MHz)");
@@ -493,7 +492,21 @@ namespace MetricLens.Viewer
             await Task.Delay(500);
             Shot(w, dir, "14-compare-many-cores");
             ws.Unpin();
-            ws.SelectOnly(before);
+            // The same runs with the recommended sensors: no line per core, and the own choice (every core) comes back.
+            int every = ws.Selected.Count;
+            ws.ShowRecommended();
+            if (ws.Groups.Count == 0 || ws.Groups.Any(g => g.Series.Any(s => s.Type != "Fan" && s.Name.Contains("#")))) WriteError(dir, "Recommended shows single cores, or nothing.");
+            w.ShowPage("Shown sensors");
+            await Task.Delay(800);
+            Shot(w, dir, "14c-shown-sensors-recommended");
+            ws.ShowOwn();
+            if (ws.Selected.Count != every) WriteError(dir, "The own choice of sensors did not come back: " + ws.Selected.Count + " of " + every + ".");
+            await Task.Delay(500);
+            Shot(w, dir, "14d-shown-sensors-own");
+            ws.ShowRecommended();
+            w.ShowPage("Compare");
+            await Task.Delay(800);
+            Shot(w, dir, "14e-compare-recommended");
             // The Clear button, pressed while another file is still being read: nothing may be left or come after.
             ws.RemoveRun(ws.Runs[1]);
             ws.OpenFile(files[1]);
@@ -528,6 +541,10 @@ namespace MetricLens.Viewer
                 cols.Add(S("/intelcpu/0/temperature/" + c, "Core #" + c, "Intel Core i9-13980HX", "Cpu", "Temperature", "°C").ToSeries());
                 cols.Add(S("/intelcpu/0/load/" + c, "Core #" + c, "Intel Core i9-13980HX", "Cpu", "Load", "%").ToSeries());
             }
+            // The whole CPU's values, in the same order of types: what Recommended shows instead of the cores.
+            cols.Add(S(SensorHub.ClockAvgId, "Core clock (average)", "Intel Core i9-13980HX", "Cpu", "Clock", "MHz").ToSeries());
+            cols.Add(S("/intelcpu/0/temperature/0", "CPU Package", "Intel Core i9-13980HX", "Cpu", "Temperature", "°C").ToSeries());
+            cols.Add(S("/intelcpu/0/load/0", "CPU Total", "Intel Core i9-13980HX", "Cpu", "Load", "%").ToSeries());
             string dir = Paths.CapturesIn(Paths.Root);
             Directory.CreateDirectory(dir);
             var start = DateTime.Today.AddDays(-50 - seed);

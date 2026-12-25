@@ -195,6 +195,7 @@ namespace MetricLens.Viewer
 
         public readonly ViewerSettings S = ViewerSettings.Load();
         public readonly List<Run> Runs = new List<Run>();
+        // The ids of the series shown now: the recommended ones of the open runs, or the user's own choice.
         public readonly HashSet<string> Selected;
         public List<Group> Groups = new List<Group>();
 
@@ -279,7 +280,7 @@ namespace MetricLens.Viewer
 
         public Workspace()
         {
-            Selected = new HashSet<string>(S.Selected, StringComparer.OrdinalIgnoreCase);
+            Selected = new HashSet<string>(ShowsRecommended ? new List<string>() : S.Selected, StringComparer.OrdinalIgnoreCase);
             _live.Tick += (s, a) => LiveTick();
             _live.Start();
         }
@@ -491,8 +492,9 @@ namespace MetricLens.Viewer
             Runs.Add(run);
             Runs.Sort((a, b) => a.Slot.CompareTo(b.Slot));
             AlignParts();
-            // A recording none of whose series are shown starts with the essentials.
-            if (!run.Rec.Series.Any(x => Selected.Contains(x.Info.Id))) SelectEssentials(run.Rec, false);
+            if (ShowsRecommended) SelectRecommended();
+            // With an own choice that has none of its series, the recording would be empty: it adds its recommended ones.
+            else if (!run.Rec.Series.Any(x => Selected.Contains(x.Info.Id))) { AddRecommended(run); SaveSelection(); }
             BuildGroups();
             // Only set the window here: the rebuild below draws once the tables and charts know about the new run.
             // (Drawing first made the values table look for a column the new run did not have yet.)
@@ -505,6 +507,7 @@ namespace MetricLens.Viewer
         public void RemoveRun(Run r)
         {
             Runs.Remove(r);
+            if (ShowsRecommended) SelectRecommended();
             AlignParts();
             BuildGroups();
             // Nothing left to point at: a pinned cursor would keep the next run's charts from following the mouse.
@@ -520,6 +523,7 @@ namespace MetricLens.Viewer
             _opening.Clear();
             _chosen.Clear();
             Runs.Clear();
+            if (ShowsRecommended) SelectRecommended();
             BuildGroups();
             Cursor = null; Pinned = false; SelA = SelB = null; Highlight = null;
             FireRebuild();
@@ -675,59 +679,79 @@ namespace MetricLens.Viewer
                 }
         }
 
+        // Whether the graphs show the recommended sensors or the user's own choice (S.Selected).
+        public bool ShowsRecommended { get { return S.ShowRecommended == true; } }
+
         public void SetSelected(IEnumerable<string> ids, bool on)
         {
+            StartOwnChoice();
             foreach (var id in ids) { if (on) Selected.Add(id); else Selected.Remove(id); }
-            SaveSelection();
-            BuildGroups();
-            FireRebuild();
+            SelectionChanged();
         }
 
         public void SelectOnly(IEnumerable<string> ids)
         {
+            StartOwnChoice();
             foreach (var s in AllSeries()) Selected.Remove(s.Id);
             foreach (var id in ids) Selected.Add(id);
+            SelectionChanged();
+        }
+
+        // The recommended sensors of the open runs. The user's own choice stays in the settings for ShowOwn.
+        public void ShowRecommended()
+        {
+            S.ShowRecommended = true;
+            SelectRecommended();
+            SelectionChanged();
+        }
+
+        // The user's own choice again. Where it has none of the open sensors, it starts from the recommended ones.
+        public void ShowOwn()
+        {
+            if (!ShowsRecommended) return;
+            S.ShowRecommended = false;
+            Selected.Clear();
+            foreach (var id in S.Selected) Selected.Add(id);
+            if (Runs.Count > 0 && !AllSeries().Any(s => Selected.Contains(s.Id))) AddRecommended();
+            SelectionChanged();
+        }
+
+        // A tick while the recommended sensors are shown: the own choice becomes what is shown now, and keeps its sensors
+        // that no open run has.
+        void StartOwnChoice()
+        {
+            if (!ShowsRecommended) return;
+            S.ShowRecommended = false;
+            var open = new HashSet<string>(AllSeries().Select(s => s.Id), StringComparer.OrdinalIgnoreCase);
+            foreach (var id in S.Selected) if (!open.Contains(id)) Selected.Add(id);
+        }
+
+        void SelectionChanged()
+        {
             SaveSelection();
             BuildGroups();
             FireRebuild();
         }
 
-        public void SelectEssentials(Recording rec, bool fire)
+        void SelectRecommended()
         {
-            var list = rec.Series.Select(s => s.Info).ToList();
-            var pick = list.Count <= 12 ? list : list.Where(Essential).ToList();
-            if (pick.Count == 0) pick = list.Take(8).ToList();
-            foreach (var s in pick) Selected.Add(s.Id);
-            SaveSelection();
-            if (fire) { BuildGroups(); FireRebuild(); }
+            Selected.Clear();
+            AddRecommended();
         }
 
-        public IEnumerable<string> EssentialIds()
+        void AddRecommended()
         {
-            var all = AllSeries().ToList();
-            return (all.Count <= 12 ? all : all.Where(Essential)).Select(s => s.Id);
+            foreach (var r in Runs) AddRecommended(r);
         }
 
-        // The values most people look at: package and core temperatures, total loads, package powers, fans, average clocks.
-        public static bool Essential(SeriesInfo s)
+        void AddRecommended(Run r)
         {
-            string id = s.Id ?? "", n = (s.Name ?? "").ToLowerInvariant();
-            if (id.StartsWith(SensorInfo.DerivedPrefix, StringComparison.OrdinalIgnoreCase)) return true;
-            if (id.StartsWith("rog:", StringComparison.OrdinalIgnoreCase)) return !id.StartsWith("rog:core", StringComparison.OrdinalIgnoreCase);
-            switch (s.Type)
-            {
-                case "Temperature": return n.Contains("package") || n.Contains("tctl") || n.StartsWith("gpu core") || n.Contains("hot spot") || n == "cpu" || n.StartsWith("cpu ");
-                case "Load": return n == "cpu total" || n.Contains("total cpu") || n.StartsWith("gpu core") || n == "gpu" || n == "memory";
-                case "Power": return n.Contains("package") || n.StartsWith("gpu power") || n == "gpu" || n.Contains("board power");
-                case "Fan": return true;
-                case "Clock": return n.StartsWith("gpu core") || n.Contains("(avg)") || n.Contains("average");
-            }
-            return false;
+            foreach (var s in Recommended.Pick(r.Rec.Series.Select(x => x.Info))) Selected.Add(s.Id);
         }
 
         void SaveSelection()
         {
-            S.Selected = Selected.ToList();
+            if (!ShowsRecommended) S.Selected = Selected.ToList();
             S.Save();
         }
 
@@ -902,7 +926,8 @@ namespace MetricLens.Viewer
                 if (r.Custom != null) r.Custom.Remove();
                 r.Custom = CustomSensors.Apply(r.Rec, S.CustomSensors);
             }
-            if (show != null) foreach (var id in show) Selected.Add(id);
+            if (ShowsRecommended) SelectRecommended();
+            else if (show != null) foreach (var id in show) Selected.Add(id);
             SaveSelection();
             BuildGroups();
             HiddenVersion++;

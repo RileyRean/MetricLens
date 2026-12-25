@@ -19,7 +19,7 @@ Windows 10 and 11, 64-bit · Intel and AMD CPUs · NVIDIA, AMD and Intel GPUs ·
 <sub>All pictures on this page show made-up sample data. They are taken from the real app by its Windows build.</sub>
 
 > [!NOTE]
-> MetricLens is a young project. Every build starts the window on Windows and runs the tests, but the recording service, the sensor driver and the frame times have not been fully tested on a real PC yet. If something looks wrong, please [open an issue](https://github.com/RileyRean/MetricLens/issues).
+> MetricLens is a young project. Its author runs it all day on their own PC, where everything works, including the recording service, the sensor driver and the frame times. Other PCs have other hardware, so if something looks wrong on yours, please [open an issue](https://github.com/RileyRean/MetricLens/issues).
 
 ## Why MetricLens?
 
