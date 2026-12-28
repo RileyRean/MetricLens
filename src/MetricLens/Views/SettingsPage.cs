@@ -63,7 +63,9 @@ namespace MetricLens.Viewer
 
         // Games, RogControl, hardware errors and alerts.
         readonly CheckBox _gamesOn = Ui.Check(Loc.T("Save a capture when a game is played"));
-        readonly TextBox _gameLoad = Ui.Number(), _gameSec = Ui.Number(), _gameIdle = Ui.Number();
+        readonly CheckBox _gameByLoad = Ui.Check(Loc.T("Notice other games by their load"));
+        readonly StackPanel _foundGames = new StackPanel();
+        readonly TextBox _gameLoad = Ui.Number(), _gameCpu = Ui.Number(), _gameSec = Ui.Number(), _gameIdle = Ui.Number();
         readonly TextBox _gameList = MultiLine(110), _gameFolders = MultiLine(150), _gameIgnore = MultiLine(150);
         readonly CheckBox _rog = Ui.Check(Loc.T("Add RogControl's settings to each capture"));
         readonly CheckBox _whea = Ui.Check(Loc.T("Watch for hardware errors (WHEA) and mark them in the recordings"));
@@ -732,19 +734,26 @@ namespace MetricLens.Viewer
         UIElement GamesCard()
         {
             _gamesOn.IsChecked = _s.CaptureGames;
+            _gameByLoad.IsChecked = _s.GameByLoad;
+            _gameCpu.Text = _s.GameCpuLoad.ToString(CultureInfo.InvariantCulture);
             _gameLoad.Text = _s.GameGpuLoad.ToString(CultureInfo.InvariantCulture);
             _gameSec.Text = _s.GameSeconds.ToString(CultureInfo.InvariantCulture);
             _gameIdle.Text = _s.GameIdleSeconds.ToString(CultureInfo.InvariantCulture);
             _gameList.Text = RulesText(_s.Games);
             _gameFolders.Text = Lines(_s.GameFolders);
             _gameIgnore.Text = Lines(_s.GameIgnore);
+            FillFound();
             return Ui.Card(Ui.Stack(
                 Ui.Title(Loc.T("Game captures")),
-                Ui.Note(Loc.T("Games are captured like benchmarks and named by their folder.")),
+                Ui.Note(Loc.T("Games are captured like benchmarks and named by their folder. A game from Steam, Epic, Ubisoft, EA, Battle.net, Tarkov and other known folders counts however light it is.")),
                 _gamesOn,
+                _gameByLoad,
                 Ui.Advanced(Ui.Stack(
-                    Ui.Row(Loc.T("GPU load at or above"), _gameLoad, Text(Loc.T("% for")), _gameSec, Text(Loc.T("s: a program from a game folder counts as a game"))),
-                    Ui.Row(Loc.T("GPU load below that for"), _gameIdle, Text(Loc.T("s (or the game closes): the capture ends")))), Loc.T("When a game starts and ends")),
+                    Ui.Row(Loc.T("A program anywhere counts when it uses at least"), _gameLoad, Text(Loc.T("% of the GPU or")), _gameCpu, Text(Loc.T("% of the processor for")), _gameSec, Text(Loc.T("s"))),
+                    Ui.Row(Loc.T("The capture ends when the game closes or draws nothing for"), _gameIdle, Text(Loc.T("s")))), Loc.T("When a game starts and ends")),
+                Ui.Advanced(Ui.Stack(
+                    Ui.Note(Loc.T("Noticed by their load and remembered: from then on they are captured as soon as they run, however light they are.")),
+                    _foundGames), Loc.T("Games found by their load")),
                 Ui.Advanced(Ui.Stack(
                     Ui.Note(Loc.T("Games anywhere on the PC, one per line like the benchmark programs: Name = process, process (for example Minecraft = javaw). A line starting with # is off.")),
                     _gameList), Loc.T("Games by name")),
@@ -753,9 +762,30 @@ namespace MetricLens.Viewer
                     Ui.Note(Loc.T("One per line. A part of a path (\\steamapps\\common\\) matches anywhere; a full folder (D:\\Games\\) matches programs inside it. The folder right after it names the game.")),
                     _gameFolders,
                     Ui.Section(Loc.T("Not games")),
-                    Ui.Note(Loc.T("Programs in game folders that are not the game: launchers, crash reporters, anti-cheat, installers. One name per line, * matches any text.")),
+                    Ui.Note(Loc.T("Programs that never count as a game: launchers, anti-cheat, tools from Steam. Browsers, video and 3D programs are left out without being listed. One name per line, * matches any text.")),
                     _gameIgnore), Loc.T("Game folders and exceptions")),
-                Ui.More(Loc.T("A program from a game folder counts as a game when it started shortly before the GPU got busy and the GPU stays busy for a while, and its capture ends when the GPU idles. A game listed by name counts as soon as it runs and ends when it closes. The collector is a service: it sees which programs run, not which window is in front, so a game left open in the background is captured while it keeps the GPU busy."))));
+                Ui.More(Loc.T("A game listed by name counts as soon as it runs and ends when it closes. A program from a game folder counts as soon as it draws on the GPU, usually within half a minute; the time before the start is in the capture. Any other program counts when its own load stays high; the processor counts only for a program that also draws. The collector is a service: it sees which programs run and what they use, not which window is in front, so a game left open in the background is captured while it draws."))));
+        }
+
+        // The games the collector found by their load, except those that are on "Not games" by now.
+        void FillFound()
+        {
+            _foundGames.Children.Clear();
+            var ignore = ParseLines(_gameIgnore.Text);
+            foreach (var g in FoundGames.Load().Games.Where(g => !GameWatcher.Ignored(g.Process, ignore)).OrderBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase))
+            {
+                var process = g.Process;
+                var not = Ui.Button(Loc.T("Not a game"), Loc.F("Adds {0} to the programs that never count as a game.", process));
+                not.Margin = new Thickness(0, 0, 10, 0);
+                not.Click += (o, a) =>
+                {
+                    _gameIgnore.Text = Lines(ParseLines(_gameIgnore.Text).Concat(new[] { process }));
+                    FillFound();
+                };
+                var row = Ui.Row("", not, new TextBlock { Text = g.Name + "  ·  " + process + ".exe", ToolTip = g.Path, VerticalAlignment = VerticalAlignment.Center });
+                _foundGames.Children.Add(row);
+            }
+            if (_foundGames.Children.Count == 0) _foundGames.Children.Add(Ui.Note(Loc.T("None yet.")));
         }
 
         UIElement RogCard()
@@ -815,6 +845,8 @@ namespace MetricLens.Viewer
             if (err.Length == 0) t.Benchmarks = rules; else no(Loc.F("Benchmark programs: {0}", err));
 
             t.CaptureGames = _gamesOn.IsChecked == true;
+            t.GameByLoad = _gameByLoad.IsChecked == true;
+            if (Int(_gameCpu, 1, 100, out a)) t.GameCpuLoad = a; else no(Loc.T("The processor load for games must be 1 to 100 %."));
             if (Int(_gameLoad, 1, 100, out a)) t.GameGpuLoad = a; else no(Loc.T("The GPU load for games must be 1 to 100 %."));
             if (Int(_gameSec, 0, 3600, out a)) t.GameSeconds = a; else no(Loc.T("The time for games must be 0 to 3600 s."));
             if (Int(_gameIdle, 5, 3600, out a)) t.GameIdleSeconds = a; else no(Loc.T("The idle time that ends a game's capture must be 5 to 3600 s."));

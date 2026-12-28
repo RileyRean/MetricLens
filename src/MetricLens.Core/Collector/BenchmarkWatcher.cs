@@ -10,6 +10,8 @@ namespace MetricLens.Collector
         public string Name = "";
         public string Process = "";
         public bool Started;
+        // A game that was noticed by its load for the first time (GameWatcher).
+        public bool NewlyFound;
     }
 
     // Finds running benchmarks by process name and reports when one starts or ends.

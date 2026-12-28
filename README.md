@@ -161,7 +161,7 @@ It can happen: MetricLens is not signed with a paid certificate, so Windows does
 - **It is still finishing.** A capture ends one minute after the benchmark does.
 - **It was very short.** Runs under 10 seconds are left out.
 - **MetricLens does not know the program.** It knows 3DMark, PCMark, Cinebench, Geekbench, Unigine, FurMark, OCCT, Prime95, y-cruncher and Corona. Add others under **Collector**, **Captures**.
-- **The game is not in a known folder, or hardly loads the GPU.** Games are noticed in the usual Steam, Epic, GOG, Xbox, Riot, Ubisoft, EA, Battle.net and Rockstar folders, once the GPU is at 60 % load for a minute. You can add a game by name or a folder on the same page.
+- **MetricLens does not know the game yet.** Games in the usual Steam, Epic, GOG, Xbox, Riot, Ubisoft, EA, Origin, Battle.net, Rockstar and Tarkov folders are captured however light they are. A game anywhere else is noticed once it uses 40 % of the GPU or 25 % of the processor for a minute, and remembered from then on. A light game in an unusual folder has to be added by name or folder on the same page.
 
 **Start capture** (F9) records anything, until you stop it.
 
