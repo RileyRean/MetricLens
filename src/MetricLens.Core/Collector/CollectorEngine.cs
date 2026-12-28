@@ -85,8 +85,6 @@ namespace MetricLens.Collector
         readonly AlertEvaluator _alerts = new AlertEvaluator();
         readonly GameWatcher _games = new GameWatcher();
         readonly List<CollectorNotice> _notices = new List<CollectorNotice>();
-        // GPU load columns for the game heuristic (the busiest one counts).
-        int[] _gpuLoadCols = new int[0];
         string _alertsKey = "";
 
         CollectorSettings _s;
@@ -181,6 +179,7 @@ namespace MetricLens.Collector
             _s = CollectorSettings.Load();
             if (!existed) _s.Save();
             _settingsWrite = SettingsTime();
+            _games.Found = FoundGames.Load();
             MarkPrevious();
             OpenSensors(null);
             OpenSession("");
@@ -328,12 +327,6 @@ namespace MetricLens.Collector
             if (!same) { _ring.Clear(); _spare = null; }
             _alertsKey = "";
             BindAlerts();
-            var gpu = new List<int>();
-            for (int i = 0; i < _cols.Count; i++)
-                if (_cols[i].Type == "Load" && Units.Category(_cols[i].ToSeries()) == Units.Gpu) gpu.Add(i);
-            // The core or 3D engine load where the GPU has one; otherwise every GPU load.
-            var main = gpu.Where(i => (_cols[i].Name ?? "").IndexOf("core", StringComparison.OrdinalIgnoreCase) >= 0 || (_cols[i].Name ?? "").IndexOf("3D", StringComparison.OrdinalIgnoreCase) >= 0).ToList();
-            _gpuLoadCols = (main.Count > 0 ? main : gpu).ToArray();
         }
 
         // ---------- alerts and hardware errors ----------
@@ -426,15 +419,6 @@ namespace MetricLens.Collector
         {
             _notices.Add(new CollectorNotice { Time = _wall, Kind = kind, Text = text });
             if (_notices.Count > CollectorNotice.Keep) _notices.RemoveRange(0, _notices.Count - CollectorNotice.Keep);
-        }
-
-        // The busiest GPU's load in this poll's row, NaN when there is none.
-        float GpuLoad(float[] row)
-        {
-            float v = float.NaN;
-            foreach (int i in _gpuLoadCols)
-                if (i < row.Length && !float.IsNaN(row[i]) && (float.IsNaN(v) || row[i] > v)) v = row[i];
-            return v;
         }
 
         // The process list for this scan: with paths when games are captured.
@@ -654,9 +638,14 @@ namespace MetricLens.Collector
                         var procs = GameProcesses();
                         var names = new List<string>(procs.Count);
                         foreach (var p in procs) names.Add(p.Name);
+                        var g = _games.Scan(_s, procs, now, _cap != null && !_cap.Manual && _cap.Source != "game");
+                        if (g != null)
+                        {
+                            if (g.NewlyFound) SaveFound(g);
+                            Benchmark(g, true);
+                        }
+                        // After the games: a game that gives way to a benchmark ends in its own capture first.
                         foreach (var ch in _bench.Scan(_s.Benchmarks, names)) Benchmark(ch, false);
-                        var g = _games.Scan(_s, procs, GpuLoad(row), now);
-                        if (g != null) Benchmark(g, true);
                     }
                     else foreach (var ch in _bench.Scan(_s.Benchmarks, _processes())) Benchmark(ch, false);
                 }
@@ -752,6 +741,15 @@ namespace MetricLens.Collector
 
         // ---------- benchmarks and captures ----------
 
+        // A game noticed by its load is kept for the next time (FoundGames).
+        void SaveFound(BenchmarkChange g)
+        {
+            Log.Info("Game found by its load: " + g.Name + " (" + g.Process + ")");
+            _games.Found.Games[_games.Found.Games.Count - 1].Found = _wall;
+            try { _games.Found.Save(); }
+            catch (Exception ex) { Log.Warn("Found games not saved: " + ex.Message); }
+        }
+
         // A benchmark or (game) a game started or ended.
         void Benchmark(BenchmarkChange ch, bool game)
         {
@@ -762,6 +760,9 @@ namespace MetricLens.Collector
             if (ch.Started)
             {
                 if (!game && !_s.AutoCapture) return;
+                // Another game (or the game after its launcher), or a benchmark, within the time after a game gets its own capture.
+                if (_cap != null && _cap.Source == "game" && !_cap.Manual && _cap.IdleSince.HasValue && (_cap.Name != ch.Name || _cap.Process != ch.Process))
+                    FinishCapture("clean", false);
                 if (_cap == null) StartCapture(ch.Name, ch.Process, false, game ? "game" : "");
                 if (_cap == null) return;
                 SafeCapture(c => c.W.Event(_wall, text));

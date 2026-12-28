@@ -22,7 +22,8 @@ namespace MetricLens
     // within a poll when the file changes.
     public sealed class CollectorSettings
     {
-        public int Version { get; set; } = 1;
+        // 2: games are found by their own load and drawing (Normalize brings older files up to date).
+        public int Version { get; set; } = 2;
 
         // ---------- sampling ----------
         public int IntervalMs { get; set; } = 1000;
@@ -62,13 +63,17 @@ namespace MetricLens
         public List<BenchmarkRule> Benchmarks { get; set; } = DefaultBenchmarks();
 
         // ---------- game captures (GameWatcher) ----------
-        // Games get captures like benchmarks: a process matching Games at once, or a process from one of GameFolders while
-        // the GPU load stays at or above GameGpuLoad % for GameSeconds (until it stays below for GameIdleSeconds). GameIgnore:
-        // launchers and helpers in those folders.
+        // Games get captures like benchmarks: a process matching Games at once; a program from one of GameFolders as soon as it
+        // draws, however light it is; and, with GameByLoad, any other program that uses at least GameGpuLoad % of the GPU or
+        // GameCpuLoad % of the processor over GameSeconds, which is remembered (FoundGames). GameIgnore: programs that never count.
         public bool CaptureGames { get; set; } = true;
-        public int GameGpuLoad { get; set; } = 60;
+        public bool GameByLoad { get; set; } = true;
+        // The program's own load, not the PC's. The limits are RogControl's: videos, browsers and the desktop stay below 40 %
+        // of the GPU, and one busy background program below a quarter of the processor.
+        public int GameGpuLoad { get; set; } = 40;
+        public int GameCpuLoad { get; set; } = 25;
         public int GameSeconds { get; set; } = 60;
-        // A game found by its folder (not a named one) ends when the GPU load stays below GameGpuLoad this long.
+        // A game that is not in Games ends when it draws nothing for this long.
         public int GameIdleSeconds { get; set; } = 60;
         public List<string> GameFolders { get; set; } = DefaultGameFolders();
         public List<BenchmarkRule> Games { get; set; } = new List<BenchmarkRule>();
@@ -131,7 +136,8 @@ namespace MetricLens
                 // \XboxGames\ by default.
                 @"\steamapps\common\", @"\Epic Games\", @"\GOG Galaxy\Games\", @"\GOG Games\", @"\XboxGames\",
                 @"\Riot Games\", @"\Ubisoft Game Launcher\games\",
-                @"\EA Games\", @"\Electronic Arts\", @"\Battle.net\", @"\Rockstar Games\"
+                @"\EA Games\", @"\Electronic Arts\", @"\Battle.net\", @"\Rockstar Games\",
+                @"\Origin Games\", @"\Ubisoft Games\", @"\Battlestate Games\"
             };
         }
 
@@ -148,9 +154,36 @@ namespace MetricLens
                 "EABackground*", "EAConnect*", "Link2EA*", "EACefSubProcess*", "EALocalHost*", "EAAntiCheat*", "EOSOverlay*",
                 "EpicOnlineServices*", "*Service", "*Svc", "SocialClub*", "Rockstar*Launcher*", "RockstarErrorHandler*",
                 "Uplay*", "UbisoftExtension*", "GalaxyCommunication*", "GalaxyPeer*", "vgc", "vgtray", "*WebHelper*", "steam",
-                "BlizzardBrowser*"
+                "BlizzardBrowser*", "BsgLauncher*", "LeagueClient*", "Riot Client*",
+                // Tools from Steam that draw all day.
+                "wallpaper32", "wallpaper64", "webwallpaper*", "wallpaperservice*", "ui32", "vrserver", "vrmonitor", "vrcompositor",
+                "vrdashboard", "vrwebhelper", "steamtours", "LosslessScaling", "Soundpad", "Rainmeter"
             };
         }
+
+        // Programs that draw or work hard and are never a game, in a game folder or not (Steam sells some of them). Not a setting,
+        // so it grows with updates; a game that has one of these names can still be listed by name.
+        public static readonly string[] NeverGames =
+        {
+            // Browsers, players, streaming and calls,
+            "chrome", "msedge", "msedgewebview2", "firefox", "brave", "opera", "vivaldi", "arc", "librewolf", "waterfox", "thorium",
+            "zen", "discord*", "spotify", "vlc", "mpv*", "mpc-hc*", "mpc-be*", "PotPlayer*", "plex*", "obs64", "obs32", "Streamlabs*",
+            "MedalEncoder", "Medal", "parsecd", "sunshine", "moonlight", "TeamViewer*", "AnyDesk", "NVIDIA*", "nvcontainer",
+            "RadeonSoftware", "ShareX", "Zoom", "ms-teams", "Teams", "slack", "Telegram", "WhatsApp*", "Signal", "Webex*", "CiscoCollab*", "Skype",
+            // video, pictures, 3D and CAD,
+            "HandBrake*", "ffmpeg", "StaxRip", "Resolve", "fuscript", "Adobe*", "AfterFX", "Photoshop", "Illustrator", "Lightroom*",
+            "Media Encoder", "Topaz*", "blender*", "3dsmax", "maya", "Cinema 4D", "Houdini*", "KeyShot*", "acad", "Revit", "SLDWORKS",
+            "Fusion360", "FreeCAD", "PrusaSlicer", "prusa-slicer", "OrcaSlicer", "orca-slicer", "bambu-studio", "Cura", "UltiMaker-Cura",
+            // tools of developers, archives, virtual machines and AI,
+            "devenv", "Code", "Cursor", "rider64", "idea64", "pycharm64", "studio64", "UnrealEditor*", "UE4Editor*", "Unity", "Unity Hub",
+            "godot*", "msbuild", "cl", "clang*", "rustc", "gcc", "link", "7z*", "WinRAR", "vmware*", "VirtualBox*", "ollama*",
+            "LM Studio", "claude",
+            // and tests, scanners and RogControl and MetricLens themselves.
+            "MsMpEng", "Wireshark", "HWiNFO*", "GPU-Z*", "cpuz*", "MSIAfterburner", "RTSS*", "MetricLens*", "RogControl*"
+        };
+
+        // What games and other programs alike are run with: these count in a game folder or by name, not by their load.
+        public static readonly string[] Runtimes = { "java", "python*", "node", "dotnet" };
 
         // Alert rules a new installation starts with (all can be changed or removed in Settings, Alerts).
         public static List<AlertRule> DefaultAlerts()
@@ -221,8 +254,19 @@ namespace MetricLens
             if (GameIgnore == null) GameIgnore = DefaultGameIgnore();
             if (Games == null) Games = new List<BenchmarkRule>();
             if (Alerts == null) Alerts = DefaultAlerts();
+            if (Version < 2)
+            {
+                // Before, these two were for game folders and the load of the whole GPU; now they are for programs nobody knows, so
+                // low values set for light games would let everything in. The lists are saved whole, so what the defaults
+                // gained since is added to them once.
+                GameGpuLoad = GameGpuLoad == 60 ? 40 : Math.Max(40, GameGpuLoad);
+                GameSeconds = Math.Max(60, GameSeconds);
+                GameFolders = GameFolders.Union(DefaultGameFolders(), StringComparer.OrdinalIgnoreCase).ToList();
+                GameIgnore = GameIgnore.Union(DefaultGameIgnore(), StringComparer.OrdinalIgnoreCase).ToList();
+                Version = 2;
+            }
             GameFolders = GameFolders.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x.Trim()).Take(100).ToList();
-            GameIgnore = GameIgnore.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x.Trim()).Take(200).ToList();
+            GameIgnore = GameIgnore.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x.Trim()).Take(500).ToList();
             Games.RemoveAll(b => b == null);
             foreach (var b in Games)
             {
@@ -234,6 +278,7 @@ namespace MetricLens
             if (Alerts.Count > 50) Alerts.RemoveRange(50, Alerts.Count - 50);
             foreach (var a in Alerts) a.Normalize();
             GameGpuLoad = Clamp(GameGpuLoad, 1, 100);
+            GameCpuLoad = Clamp(GameCpuLoad, 1, 100);
             GameSeconds = Clamp(GameSeconds, 0, 3600);
             GameIdleSeconds = Clamp(GameIdleSeconds, 5, 3600);
             IntervalMs = Clamp(IntervalMs, 250, 60000);

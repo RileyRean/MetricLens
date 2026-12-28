@@ -340,7 +340,7 @@ namespace MetricLens.Tests
 
         static CollectorSettings GameSettings()
         {
-            return new CollectorSettings { CaptureGames = true, GameGpuLoad = 60, GameSeconds = 10 }.Normalize();
+            return new CollectorSettings { CaptureGames = true, GameSeconds = 10 }.Normalize();
         }
 
         [Fact]
@@ -383,106 +383,312 @@ namespace MetricLens.Tests
             s.Games.Add(new BenchmarkRule("Minecraft", "javaw", "Minecraft*"));
             var w = new GameWatcher();
             var procs = new List<ProcInfo> { new ProcInfo("explorer", @"C:\Windows\explorer.exe"), new ProcInfo("javaw", @"C:\Java\bin\javaw.exe") };
-            var ch = w.Scan(s, procs, float.NaN, T0);
+            var ch = w.Scan(s, procs, T0);
             Assert.True(ch.Started);
             Assert.Equal("Minecraft", ch.Name);
             Assert.Equal("javaw", ch.Process);
-            Assert.Null(w.Scan(s, procs, 0, T0.AddSeconds(2)));
+            Assert.Null(w.Scan(s, procs, T0.AddSeconds(2)));
             procs.RemoveAt(1);
-            ch = w.Scan(s, procs, 0, T0.AddSeconds(4));
+            ch = w.Scan(s, procs, T0.AddSeconds(4));
             Assert.False(ch.Started);
             Assert.Equal("Minecraft", ch.Name);
             Assert.Null(w.Running);
         }
 
-        [Fact]
-        public void ABackgroundProcessInAGameFolderIsNotAGameWhenSomethingElseLoadsTheGpu()
+        static readonly ProcInfo Explorer = new ProcInfo("explorer", @"C:\Windows\explorer.exe", 3, 1);
+
+        // Scans every 2 s from one time to another; the first change, or null.
+        static BenchmarkChange Run(GameWatcher w, CollectorSettings s, IList<ProcInfo> procs, int from, int to)
+        {
+            for (int t = from; t <= to; t += 2)
+            {
+                var ch = w.Scan(s, procs, T0.AddSeconds(t));
+                if (ch != null) return ch;
+            }
+            return null;
+        }
+
+        [Theory]
+        [InlineData(@"D:\SteamLibrary\steamapps\common\Stardew Valley\Stardew Valley.exe", "Stardew Valley")]
+        [InlineData(@"C:\Program Files (x86)\Ubisoft\Ubisoft Game Launcher\games\Trackmania\Trackmania.exe", "Trackmania")]
+        [InlineData(@"C:\Program Files (x86)\Origin Games\Peggle\Peggle.exe", "Peggle")]
+        [InlineData(@"C:\Battlestate Games\EFT\EscapeFromTarkov.exe", "EFT")]
+        [InlineData(@"E:\Escape from Tarkov\EscapeFromTarkov.exe", "Escape from Tarkov")]
+        [InlineData(@"C:\Program Files (x86)\Hearthstone\Hearthstone.exe", "Hearthstone")]
+        [InlineData(@"C:\Program Files (x86)\World of Warcraft\_retail_\Wow.exe", "World of Warcraft")]
+        public void ALightGameFromAGameFolderCountsAsSoonAsItDraws(string path, string name)
         {
             var s = GameSettings();
             var w = new GameWatcher();
-            // A launcher's helper that is not on the ignore list runs all day from a game folder.
-            var bg = new ProcInfo("EAProxyHost", @"C:\Program Files\Electronic Arts\EA Desktop\EAProxyHost.exe");
-            Assert.False(GameWatcher.Ignored(bg.Name, s.GameIgnore));
-            var procs = new List<ProcInfo> { bg, new ProcInfo("explorer", @"C:\Windows\explorer.exe") };
-            Assert.Null(w.Scan(s, procs, 0, T0));
-            // Hours later something unrelated (a video render, a benchmark not listed) loads the GPU for a long time.
-            for (int t = 0; t < 1800; t += 2) Assert.Null(w.Scan(s, procs, 95, T0.AddHours(3).AddSeconds(t)));
-            Assert.Null(w.Running);
-            // Then a game starts from a game folder: it is the game, not the helper listed before it.
-            var game = new ProcInfo("eldenring", @"D:\SteamLibrary\steamapps\common\ELDEN RING\Game\eldenring.exe");
-            procs.Add(game);
-            var at = T0.AddHours(4);
-            BenchmarkChange start = null;
-            for (int t = 0; t <= 30 && start == null; t += 2) start = w.Scan(s, procs, 95, at.AddSeconds(t));
-            Assert.NotNull(start);
-            Assert.Equal("eldenring", start.Process);
+            var game = new ProcInfo("game", path);
+            var procs = new List<ProcInfo> { Explorer, game };
+            // Its use is not known yet, then it draws a little.
+            Assert.Null(Run(w, s, procs, 0, 20));
+            game.Gpu = 2;
+            game.Cpu = 1;
+            var ch = w.Scan(s, procs, T0.AddSeconds(22));
+            Assert.True(ch.Started);
+            Assert.Equal(name, ch.Name);
+            Assert.False(ch.NewlyFound);
+            Assert.Null(Run(w, s, procs, 24, 600));
+            procs.Remove(game);
+            Assert.False(w.Scan(s, procs, T0.AddSeconds(602)).Started);
         }
 
         [Fact]
-        public void AGameFoundByItsFolderEndsWhenTheGpuIdles()
+        public void ALaunchersServiceThatDrawsNothingIsNotAGame()
+        {
+            var s = GameSettings();
+            var w = new GameWatcher();
+            var bg = new ProcInfo("EAProxyHost", @"C:\Program Files\Electronic Arts\EA Desktop\EAProxyHost.exe", 0, 2);
+            Assert.False(GameWatcher.Ignored(bg.Name, s.GameIgnore));
+            var procs = new List<ProcInfo> { bg, Explorer };
+            Assert.Null(Run(w, s, procs, 0, 3600));
+            procs.Add(new ProcInfo("eldenring", @"D:\SteamLibrary\steamapps\common\ELDEN RING\Game\eldenring.exe", 95, 10));
+            Assert.Equal("ELDEN RING", w.Scan(s, procs, T0.AddSeconds(3602)).Name);
+        }
+
+        [Fact]
+        public void WithoutGpuCountersTheProcessorTellsWhetherAGameWorks()
+        {
+            var s = GameSettings();
+            var w = new GameWatcher();
+            var game = new ProcInfo("game", @"D:\Steam\steamapps\common\Celeste\Celeste.exe", float.NaN, 0.1f);
+            var procs = new List<ProcInfo> { game };
+            Assert.Null(Run(w, s, procs, 0, 30));
+            game.Cpu = 3;
+            Assert.Equal("Celeste", w.Scan(s, procs, T0.AddSeconds(32)).Name);
+        }
+
+        [Fact]
+        public void AGameThatDrawsNothingEndsAndIsFoundAgain()
         {
             var s = GameSettings();
             s.GameIdleSeconds = 60;
             var w = new GameWatcher();
-            var game = new ProcInfo("eldenring", @"D:\SteamLibrary\steamapps\common\ELDEN RING\Game\eldenring.exe");
-            Assert.Null(w.Scan(s, new List<ProcInfo>(), 0, T0));
+            var game = new ProcInfo("eldenring", @"D:\SteamLibrary\steamapps\common\ELDEN RING\Game\eldenring.exe", 90, 10);
             var procs = new List<ProcInfo> { game };
-            BenchmarkChange start = null;
-            int t = 2;
-            for (; t <= 40 && start == null; t += 2) start = w.Scan(s, procs, 90, T0.AddSeconds(t));
-            Assert.NotNull(start);
-            // A short dip (a loading screen) does not end it; idling for GameIdleSeconds does, though the game still runs.
-            Assert.Null(w.Scan(s, procs, 10, T0.AddSeconds(100)));
-            Assert.Null(w.Scan(s, procs, 90, T0.AddSeconds(130)));
-            Assert.Null(w.Scan(s, procs, 10, T0.AddSeconds(140)));
-            Assert.Null(w.Scan(s, procs, float.NaN, T0.AddSeconds(170)));
-            var end = w.Scan(s, procs, 10, T0.AddSeconds(200));
-            Assert.NotNull(end);
+            Assert.True(w.Scan(s, procs, T0).Started);
+            // A light menu does not end it, nor does a short pause or a reading that is missing.
+            game.Gpu = 1;
+            Assert.Null(Run(w, s, procs, 2, 300));
+            game.Gpu = 0;
+            Assert.Null(Run(w, s, procs, 302, 340));
+            game.Gpu = game.Cpu = float.NaN;
+            Assert.Null(Run(w, s, procs, 342, 500));
+            game.Gpu = game.Cpu = 0;
+            var end = Run(w, s, procs, 502, 600);
             Assert.False(end.Started);
             Assert.Null(w.Running);
-            // Played again later: found again, though its process started long before.
-            BenchmarkChange again = null;
-            for (t = 0; t <= 30 && again == null; t += 2) again = w.Scan(s, procs, 90, T0.AddHours(2).AddSeconds(t));
-            Assert.NotNull(again);
-            Assert.True(again.Started);
-            // A game named in the settings keeps its capture while it runs, idle or not.
-            s.Games.Add(new BenchmarkRule("Elden Ring", "eldenring"));
-            var w2 = new GameWatcher();
-            Assert.True(w2.Scan(s, procs, 90, T0).Started);
-            for (int i = 1; i < 100; i++) Assert.Null(w2.Scan(s, procs, 0, T0.AddSeconds(i * 10)));
-            Assert.Equal("Elden Ring", w2.Running);
+            game.Gpu = 5;
+            Assert.True(Run(w, s, procs, 602, 610).Started);
+            // Off in the settings while it runs: it ends.
+            s.CaptureGames = false;
+            Assert.False(w.Scan(s, procs, T0.AddSeconds(612)).Started);
+            Assert.Null(w.Scan(s, procs, T0.AddSeconds(614)));
+        }
+
+        [Theory]
+        [InlineData(45, 5, true)]
+        [InlineData(5, 30, true)]
+        [InlineData(30, 20, false)]
+        // Hard work without drawing is not a game: compilers, archivers.
+        [InlineData(0, 90, false)]
+        public void AProgramAnywhereCountsByItsOwnLoadAndIsRemembered(float gpu, float cpu, bool counts)
+        {
+            var s = GameSettings();
+            s.GameSeconds = 60;
+            var w = new GameWatcher();
+            var p = new ProcInfo("factorio", @"E:\Hry\Factorio\bin\x64\factorio.exe", gpu, cpu);
+            var procs = new List<ProcInfo> { Explorer, p };
+            Assert.Null(Run(w, s, procs, 0, 50));
+            var ch = Run(w, s, procs, 52, 300);
+            Assert.Equal(counts, ch != null);
+            Assert.Equal(counts ? 1 : 0, w.Found.Games.Count);
+            if (!counts) return;
+            Assert.Equal("Factorio", ch.Name);
+            Assert.True(ch.NewlyFound);
+            w.Found.Save();
+            // Next time at once, light or not, unless it is on the list of programs that are not games.
+            p.Gpu = 2;
+            p.Cpu = 1;
+            ch = new GameWatcher { Found = FoundGames.Load() }.Scan(s, procs, T0);
+            Assert.Equal("Factorio", ch.Name);
+            Assert.False(ch.NewlyFound);
+            s.GameIgnore.Add("factorio");
+            Assert.Null(Run(new GameWatcher { Found = FoundGames.Load() }, s, procs, 0, 100));
         }
 
         [Fact]
-        public void AProcessFromAGameFolderIsAGameOnlyWhileTheGpuWorksLongEnough()
+        public void AShortLoadAndProgramsThatAreNotGamesDoNotCount()
+        {
+            var s = GameSettings();
+            s.GameSeconds = 60;
+            var p = new ProcInfo("viewer", @"E:\Tools\Viewer\viewer.exe", 90, 10);
+            var w = new GameWatcher();
+            Assert.Null(Run(w, s, new List<ProcInfo> { p }, 0, 30));
+            p.Gpu = 1;
+            Assert.Null(Run(w, s, new List<ProcInfo> { p }, 32, 300));
+
+            s.Games.Add(new BenchmarkRule("Off", "offgame") { Enabled = false });
+            foreach (var no in new[]
+            {
+                new ProcInfo("chrome", @"C:\Program Files\Google\Chrome\Application\chrome.exe", 80, 40),
+                new ProcInfo("blender", @"C:\Program Files\Blender Foundation\Blender 4.2\blender.exe", 80, 40),
+                new ProcInfo("dwm", @"C:\Windows\System32\dwm.exe", 80, 40),
+                new ProcInfo("offgame", @"D:\Hry\Off\offgame.exe", 80, 40),
+                new ProcInfo("aida64", @"C:\Program Files\AIDA64\aida64.exe", 80, 40),
+                new ProcInfo("nopath", "", 80, 40),
+            }) Assert.Null(Run(new GameWatcher(), s, new List<ProcInfo> { no }, 0, 200));
+            // Beside a benchmark, and with the option off.
+            p.Gpu = 90;
+            Assert.Null(Run(new GameWatcher(), s, new List<ProcInfo> { p, new ProcInfo("3DMark", @"D:\3DMark\3DMark.exe") }, 0, 200));
+            s.GameByLoad = false;
+            Assert.Null(Run(new GameWatcher(), s, new List<ProcInfo> { p }, 0, 200));
+        }
+
+        [Fact]
+        public void ARealGameTakesOverFromSomethingLight()
         {
             var s = GameSettings();
             var w = new GameWatcher();
-            var game = new ProcInfo("eldenring", @"D:\SteamLibrary\steamapps\common\ELDEN RING\Game\eldenring.exe");
-            var launcher = new ProcInfo("start_protected_game", @"D:\SteamLibrary\steamapps\common\ELDEN RING\Game\start_protected_game.exe");
-            var bench = new ProcInfo("3DMarkTimeSpy", @"D:\SteamLibrary\steamapps\common\3DMark\bin\x64\3DMarkTimeSpy.exe");
-            s.GameIgnore.Add("start_protected_game");
-            // Benchmarks are captured as benchmarks, never as games; the launcher is ignored.
-            for (int t = 0; t < 30; t += 2) Assert.Null(w.Scan(s, new List<ProcInfo> { bench, launcher }, 99, T0.AddSeconds(t)));
-            var procs = new List<ProcInfo> { launcher, game };
-            BenchmarkChange start = null;
-            int at = -1;
-            for (int t = 0; t <= 40; t += 2)
+            var tool = new ProcInfo("pet", @"D:\Steam\steamapps\common\Desktop Pet\pet.exe", 2, 1);
+            var procs = new List<ProcInfo> { tool };
+            Assert.Equal("Desktop Pet", w.Scan(s, procs, T0).Name);
+            procs.Add(new ProcInfo("eldenring", @"D:\Steam\steamapps\common\ELDEN RING\Game\eldenring.exe", 90, 10));
+            Assert.False(Run(w, s, procs, 2, 40).Started);
+            Assert.Equal("ELDEN RING", Run(w, s, procs, 42, 44).Name);
+            Assert.Null(Run(w, s, procs, 46, 300));
+        }
+
+        [Theory]
+        // Heavy on the processor only, and outside every game folder: neither may wait for the light one, or take turns with it.
+        [InlineData(@"D:\Steam\steamapps\common\Sim\sim.exe", 5, 35)]
+        [InlineData(@"D:\Hry\Sim\sim.exe", 95, 10)]
+        public void ALightProgramNeverHidesAGameThatWorksHard(string path, float gpu, float cpu)
+        {
+            var s = GameSettings();
+            var w = new GameWatcher();
+            var pet = new ProcInfo("pet", @"D:\Steam\steamapps\common\Pet\pet.exe", 8, 1);
+            var procs = new List<ProcInfo> { pet, new ProcInfo("sim", path, gpu, cpu) };
+            Assert.Equal("Pet", w.Scan(s, new List<ProcInfo> { pet }, T0).Name);
+            Assert.False(Run(w, s, procs, 2, 30).Started);
+            Assert.Equal("Sim", Run(w, s, procs, 32, 34).Name);
+            Assert.Null(Run(w, s, procs, 36, 600));
+            Assert.Equal("Sim", w.Running);
+            // Left in the background, it gives way to the next one, and at once to a game listed by name.
+            procs[1].Gpu = procs[1].Cpu = 1;
+            procs.Add(new ProcInfo("next", @"D:\Steam\steamapps\common\Next\next.exe", 90, 10));
+            Assert.False(Run(w, s, procs, 602, 640).Started);
+            Assert.Equal("Next", Run(w, s, procs, 642, 646).Name);
+            procs[2].Gpu = 2;
+            Assert.Null(Run(w, s, procs, 648, 700));
+            s.Games.Add(new BenchmarkRule("Named", "named"));
+            procs.Add(new ProcInfo("named", ""));
+            Assert.False(w.Scan(s, procs, T0.AddSeconds(702)).Started);
+            Assert.Equal("Named", w.Scan(s, procs, T0.AddSeconds(704)).Name);
+        }
+
+        [Fact]
+        public void WithoutGpuCountersNoUnknownProgramIsFoundByItsLoad()
+        {
+            var p = new ProcInfo("worker", @"D:\Build\worker.exe", float.NaN, 90);
+            Assert.Null(Run(new GameWatcher(), GameSettings(), new List<ProcInfo> { p }, 0, 300));
+        }
+
+        [Fact]
+        public void ARuntimeCountsInAGameFolderOnly()
+        {
+            var s = GameSettings();
+            Assert.NotNull(Run(new GameWatcher(), s, new List<ProcInfo> { new ProcInfo("java", @"D:\Steam\steamapps\common\G\jre\bin\java.exe", 50, 5) }, 0, 100));
+            Assert.Null(Run(new GameWatcher(), s, new List<ProcInfo> { new ProcInfo("java", @"D:\Java\bin\java.exe", 50, 5) }, 0, 100));
+        }
+
+        [Fact]
+        public void AStoreGameIsKnownAfterItsUpdate()
+        {
+            var f = new FoundGames();
+            f.Add(new FoundGame { Name = "Studio.Game", Process = "game", Path = @"D:\WindowsApps\Studio.Game_1.0.0.0_x64__abc\game.exe" });
+            Assert.NotNull(f.ByPath(@"D:\WindowsApps\Studio.Game_1.2.0.0_x64__abc\game.exe"));
+            Assert.Null(f.ByPath(@"D:\WindowsApps\Studio.Other_1.0.0.0_x64__abc\game.exe"));
+        }
+
+        [Fact]
+        public void ABenchmarkBesideALightGameGetsItsOwnCapture()
+        {
+            new CollectorSettings { PreRollSeconds = 2, PostRollSeconds = 5, MinBenchmarkSeconds = 0, FlushToDiskSeconds = 0 }.Save();
+            var clock = T0;
+            var procs = new List<ProcInfo> { new ProcInfo("pet", @"D:\Steam\steamapps\common\Pet\pet.exe", 5, 1) };
+            var e = new CollectorEngine(_ => new SetSensors(), () => new List<string>()) { Now = () => clock, ScanSeconds = 1, ProcessList = () => procs };
+            e.Start();
+            for (int i = 0; i < 50; i++)
             {
-                // Low load at 6 s starts the time again; without GPU sensors (NaN) it never counts.
-                float load = t == 6 ? 30 : t == 8 ? float.NaN : 90;
-                var ch = w.Scan(s, procs, load, T0.AddSeconds(t));
-                if (ch != null && start == null) { start = ch; at = t; }
+                if (i == 15) procs.Add(new ProcInfo("Cinebench", @"D:\Cinebench\Cinebench.exe", 5, 90));
+                if (i == 25) procs.RemoveAt(1);
+                e.Tick();
+                clock = clock.AddSeconds(1);
             }
-            Assert.NotNull(start);
-            Assert.Equal(20, at);
-            Assert.Equal("ELDEN RING", start.Name);
-            Assert.Equal("eldenring", start.Process);
-            // Off in the settings while it runs: it ends.
-            s.CaptureGames = false;
-            var end = w.Scan(s, procs, 90, T0.AddSeconds(50));
-            Assert.False(end.Started);
-            Assert.Null(w.Scan(s, procs, 90, T0.AddSeconds(52)));
+            e.Stop("clean");
+            var caps = Directory.GetFiles(Paths.Captures).Select(f => RecordingReader.Load(f)).ToList();
+            Assert.Equal(new[] { "Cinebench", "Pet", "Pet" }, caps.Select(c => c.Benchmark).OrderBy(x => x));
+            // With the time after its end, and without the game that goes on.
+            Assert.InRange(caps.Single(c => c.Benchmark == "Cinebench").Duration, 14, 22);
+        }
+
+        [Theory]
+        [InlineData(@"D:\WindowsApps\Studio.Game_1.0.0.0_x64__abc\game.exe", "Studio.Game")]
+        [InlineData(@"D:\Hry\Factorio\bin\x64\factorio.exe", "Factorio")]
+        [InlineData(@"D:\Hry\game.exe", "game")]
+        [InlineData(@"D:\game.exe", "game")]
+        [InlineData(@"D:\Shooter\Binaries\Win64\Shooter-Win64-Shipping.exe", "Shooter")]
+        [InlineData(@"C:\Users\Someone\game.exe", "game")]
+        [InlineData(@"C:\Users\Someone\Desktop\bin\game.exe", "game")]
+        public void AFoundGameIsNamedByItsFolder(string path, string name)
+        {
+            string file = path.Substring(path.LastIndexOf('\\') + 1);
+            Assert.Equal(name, GameWatcher.NameByPath(new ProcInfo(file.Substring(0, file.Length - 4), path)));
+        }
+
+        [Theory]
+        [InlineData("pid_1234_luid_0x00000000_0x0000C85A_phys_0_eng_0_engtype_3D", 1234)]
+        [InlineData("pid_77_luid_0x0_0x1_phys_0_eng_4_engtype_Graphics_1", 77)]
+        [InlineData("pid_1234_luid_0x0_0x1_phys_0_eng_5_engtype_Cuda", 0)]
+        [InlineData("pid_1234_luid_0x0_0x1_phys_0_eng_5_engtype_VideoDecode", 0)]
+        [InlineData("pid_x_engtype_3D", 0)]
+        [InlineData("", 0)]
+        [InlineData(null, 0)]
+        public void OnlyDrawingEnginesCount(string engine, int pid) { Assert.Equal(pid, ProcessUsage.EnginePid(engine)); }
+
+        [Fact]
+        public void WindowsTellsWhatThisProcessUses()
+        {
+            if (!OperatingSystem.IsWindows()) return;
+            var me = new[] { Environment.ProcessId };
+            ProcessUsage.Read(me);
+            var until = DateTime.UtcNow.AddSeconds(1);
+            while (DateTime.UtcNow < until) { }
+            ProcessUsage.Read(me);
+            ProcUse use;
+            Assert.True(ProcessUsage.Latest(me).TryGetValue(Environment.ProcessId, out use));
+            Assert.InRange(use.Cpu, 0.1f, 100.5f);
+        }
+
+        [Fact]
+        public void AnotherGameRightAfterOneGetsItsOwnCapture()
+        {
+            new CollectorSettings { PreRollSeconds = 2, PostRollSeconds = 30, MinBenchmarkSeconds = 0, FlushToDiskSeconds = 0 }.Save();
+            var clock = T0;
+            var procs = new List<ProcInfo> { new ProcInfo("a", @"D:\Steam\steamapps\common\First\a.exe", 5, 1) };
+            var e = new CollectorEngine(_ => new SetSensors(), () => new List<string>()) { Now = () => clock, ScanSeconds = 1, ProcessList = () => procs };
+            e.Start();
+            for (int i = 0; i < 40; i++)
+            {
+                if (i == 15) procs[0] = new ProcInfo("b", @"D:\Steam\steamapps\common\Second\b.exe", 5, 1);
+                e.Tick();
+                clock = clock.AddSeconds(1);
+            }
+            e.Stop("clean");
+            Assert.Equal(new[] { "First", "Second" }, Directory.GetFiles(Paths.Captures).Select(f => RecordingReader.Load(f).Benchmark).OrderBy(x => x));
         }
 
         [Fact]
@@ -499,9 +705,8 @@ namespace MetricLens.Tests
             e.Start();
             for (int i = 0; i < 30; i++)
             {
-                if (i == 3) procs.Add(new ProcInfo("Cyberpunk2077", @"D:\Steam\steamapps\common\Cyberpunk 2077\bin\x64\Cyberpunk2077.exe"));
+                if (i == 3) procs.Add(new ProcInfo("Cyberpunk2077", @"D:\Steam\steamapps\common\Cyberpunk 2077\bin\x64\Cyberpunk2077.exe", 3));
                 if (i == 20) procs.RemoveAt(1);
-                sensors.GpuLoad = i >= 3 ? 97 : 2;
                 e.Tick();
                 if (i == 12) Assert.Equal("Cyberpunk 2077", CollectorState.Load().Game);
                 clock = clock.AddSeconds(1);
@@ -645,6 +850,24 @@ namespace MetricLens.Tests
             Assert.Contains(l.Alerts, a => a.IsWhea && a.Enabled);
             Assert.Equal(CollectorSettings.DefaultGameFolders(), l.GameFolders);
             Assert.Empty(l.Games);
+
+            // Lists saved whole by an older version get what the defaults gained since, once; own entries stay.
+            File.WriteAllText(Paths.Settings, "{ \"Version\": 1, \"GameGpuLoad\": 60, \"GameFolders\": [ \"E:\\\\Games\\\\\" ], \"GameIgnore\": [ \"mine\" ] }");
+            l = CollectorSettings.Load();
+            Assert.Equal(40, l.GameGpuLoad);
+            Assert.Equal(@"E:\Games\", l.GameFolders[0]);
+            Assert.Contains(@"\Battlestate Games\", l.GameFolders);
+            Assert.Contains("mine", l.GameIgnore);
+            Assert.Contains("wallpaper64", l.GameIgnore);
+            l.GameIgnore.Remove("wallpaper64");
+            l.Save();
+            Assert.DoesNotContain("wallpaper64", CollectorSettings.Load().GameIgnore);
+
+            // Low limits were for game folders only; now they would let every program in.
+            File.WriteAllText(Paths.Settings, "{ \"Version\": 1, \"GameGpuLoad\": 15, \"GameSeconds\": 5 }");
+            l = CollectorSettings.Load();
+            Assert.Equal(40, l.GameGpuLoad);
+            Assert.Equal(60, l.GameSeconds);
 
             // Nulls and nonsense from a hand-edited file are repaired.
             File.WriteAllText(Paths.Settings, "{ \"Alerts\": null, \"GameFolders\": null, \"Games\": null, \"GameIgnore\": null, \"GameGpuLoad\": 500, \"GameSeconds\": -4 }");

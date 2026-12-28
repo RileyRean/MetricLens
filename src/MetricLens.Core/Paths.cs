@@ -25,6 +25,7 @@ namespace MetricLens
 
         public static string Settings { get { return Path.Combine(Root, "settings.json"); } }
         public static string State { get { return Path.Combine(Root, "state.json"); } }
+        public static string FoundGames { get { return Path.Combine(Root, "found-games.json"); } }
         public static string Catalog { get { return Path.Combine(Root, "sensors.json"); } }
         // Sessions and captures in the data folder (the default recordings folder).
         public static string Sessions { get { return SessionsIn(Root); } }

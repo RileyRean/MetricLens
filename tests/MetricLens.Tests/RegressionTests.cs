@@ -237,9 +237,8 @@ namespace MetricLens.Tests
             e.Start();
             for (int i = 0; i < 40; i++)
             {
-                if (i == 3) procs.Add(new ProcInfo("Cyberpunk2077", @"D:\Steam\steamapps\common\Cyberpunk 2077\bin\x64\Cyberpunk2077.exe"));
+                if (i == 3) procs.Add(new ProcInfo("Cyberpunk2077", @"D:\Steam\steamapps\common\Cyberpunk 2077\bin\x64\Cyberpunk2077.exe", 97));
                 if (i == 20) procs.RemoveAt(1);
-                sensors.GpuLoad = i >= 3 ? 97 : 2;
                 e.Tick();
                 clock = clock.AddSeconds(1);
                 if (i == 15) Assert.NotEqual("", CollectorState.Load().CapturePath);

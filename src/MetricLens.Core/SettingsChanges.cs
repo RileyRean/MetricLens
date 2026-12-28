@@ -49,6 +49,8 @@ namespace MetricLens
             Value("Shortest run", s => s.MinBenchmarkSeconds + " s");
             Switch("Frame times", s => s.RecordFrames);
             Switch("Game captures", s => s.CaptureGames);
+            Switch("Notice other games by their load", s => s.GameByLoad);
+            Value("Processor load of a game", s => s.GameCpuLoad + " %");
             Value("GPU load of a game", s => s.GameGpuLoad + " %");
             Value("Time until a game counts", s => s.GameSeconds + " s");
             Value("Idle time that ends a game", s => s.GameIdleSeconds + " s");

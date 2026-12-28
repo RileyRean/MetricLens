@@ -4,6 +4,15 @@ What changed in each version, newest first. The text of a version can be copied 
 
 ## Unreleased
 
+### Games are noticed more easily
+- **Light games are captured too.** A game from a known game folder counts as soon as it draws on the graphics card, however little it uses. Before, the whole GPU had to be at 60 % for a minute. The idea is RogControl's: where a game is installed is enough. Launcher services in those folders draw nothing, so they do not count.
+- **More folders are known**: Origin, more of Ubisoft's, Escape from Tarkov (`Battlestate Games`), and the Battle.net games, which are installed straight into Program Files (Diablo, Overwatch, World of Warcraft, Hearthstone, StarCraft and others).
+- **Games anywhere else are noticed by their load**: a program that uses 40 % of the GPU or 25 % of the processor for a minute is captured and remembered. From then on it is captured as soon as it runs. **Collector, Captures, Games found by their load** lists them, with a **Not a game** button. The limits can be changed there, or the whole thing switched off.
+- Browsers, video players, recording, video and 3D programs, developer tools and Windows itself never count. The processor counts only for a program that also draws, so compilers and archivers do not.
+- A game's capture ends when it closes or draws nothing for a minute, no longer when the GPU load drops. Another game or a benchmark started right after it gets a capture of its own, and something light in the background does not hide a game that works hard.
+- Your own game folders and exceptions stay; the new defaults are added to them once. The GPU limit now starts at 40 % instead of 60 %, and lower limits set for light games go up to 40 % for a minute, because they now count for every program on the PC.
+- Not tried in a real game yet.
+
 ### Recommended sensors
 - **Compare, Shown sensors** has a choice: **Recommended** or **My own choice**. Recommended shows what most people compare: package temperatures, total loads, power, fans and average clocks, without a line for every core. It is picked again for each run you open, also from another PC. Tick or untick any sensor to make your own choice; it is remembered while Recommended is on. New installations start with Recommended; who already used MetricLens keeps the sensors shown so far until they choose it. It replaces **Essentials**.
 - **Collector, Recorded sensors** has **Use recommended**, which goes back to the sensors and hardware a new installation records. Every core is still recorded, so nothing is missing when you want to look closer. It counts once you save; until then, Discard brings your own choice back.

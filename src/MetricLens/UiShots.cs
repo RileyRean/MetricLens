@@ -362,6 +362,12 @@ namespace MetricLens.Viewer
                 await Page(w, outDir, "Collector", "5-collector-status", 1500);
                 await Page(w, outDir, "Recorded sensors", "5b-collector-sensors");
                 await Page(w, outDir, "Captures", "5c-collector-captures");
+                OpenFoldOut(w, "When a game starts and ends");
+                OpenFoldOut(w, "Games found by their load");
+                await Task.Delay(300);
+                ScrollToHeading(w, "Game captures");
+                await Task.Delay(300);
+                Shot(w, outDir, "5c-collector-captures-games");
                 ScrollToHeading(w, "Frame times");
                 await Task.Delay(300);
                 Shot(w, outDir, "5c-collector-captures-end");
@@ -588,6 +594,14 @@ namespace MetricLens.Viewer
 
         // Scrolls the shown settings page so the heading with this (English) text is at the top: two pictures of one
         // section show its different parts.
+        // Opens the fold-out with this header.
+        static void OpenFoldOut(DependencyObject root, string header)
+        {
+            DependencyObject up = FindText(root, header);
+            while (up != null && !(up is System.Windows.Controls.Expander)) up = VisualTreeHelper.GetParent(up);
+            if (up != null) ((System.Windows.Controls.Expander)up).IsExpanded = true;
+        }
+
         static void ScrollToHeading(DependencyObject root, string text)
         {
             var heading = FindText(root, text);
@@ -703,6 +717,10 @@ namespace MetricLens.Viewer
             catalog.Add(new SensorInfo { Id = "/ram/data/0", Name = "Memory Used", Hardware = "Total Memory", HardwareType = "Memory", Type = "Data", Unit = "GB", Value = 12.4 });
             catalog.Add(new SensorInfo { Id = "/ram/data/1", Name = "Memory Available", Hardware = "Total Memory", HardwareType = "Memory", Type = "Data", Unit = "GB", Value = 19.3 });
             Json.Write(Paths.Catalog, new SensorCatalog { Updated = DateTime.Now, Sensors = catalog });
+            var found = new FoundGames();
+            found.Add(new FoundGame { Name = "Factorio", Process = "factorio", Path = @"D:\Hry\Factorio\bin\x64\factorio.exe", Found = DateTime.Now });
+            found.Add(new FoundGame { Name = "OpenTTD", Process = "openttd", Path = @"D:\Hry\OpenTTD\openttd.exe", Found = DateTime.Now });
+            found.Save();
             Json.Write(Paths.State, new CollectorState
             {
                 Running = true, Pid = Environment.ProcessId, Version = "0.0.2", AsService = true, Started = DateTime.Now.AddHours(-3), Updated = DateTime.Now.AddHours(1),
